@@ -21,6 +21,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   Telegram for Phase 6, no apt in agent containers.
 - Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
   the last 48 h, and the simulator must stay at 0 incidents for target 100.
+- Forecast (ADR 0022): log backfill for slots without readings; weekly need = next 5 h per-slot P90 + the
+  highest same stretch of past weeks (`predictor/span.py`).
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
   `backend/surplus/runner/` with care: merged code runs on the host.

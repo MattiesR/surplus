@@ -97,6 +97,19 @@ def test_weekly_target_bounds(bad: float) -> None:
         BudgetConfig(max_weekly_pct=90, final_weekly_pct=80)
 
 
+def test_weekly_need_replaces_the_inflated_slot_sum_after_the_near_term() -> None:
+    """ADR 0022: the next 5 h keep their per-slot P90s, the rest comes from whole past weeks."""
+    wf = flat("seven_day", NOW, NOW + timedelta(days=3), 0.5)  # 0.5 per slot = 144 ppw over three days
+    base = plan(inputs(weekly_forecast=wf, weekly_used=10.0))
+    assert base.weekly.manual_future > 100 and base.weekly.surplus == 0
+    p = plan(inputs(weekly_forecast=wf, weekly_used=10.0, weekly_need=20.0))
+    # 5 h = 20 slots of 0.5, plus the slot already running at 9:07
+    assert 0.5 * 20 + 20 <= p.weekly.manual_future <= 0.5 * 21 + 20
+    assert p.weekly.surplus > 0
+    huge = plan(inputs(weekly_forecast=wf, weekly_used=10.0, weekly_need=500.0))
+    assert huge.weekly.manual_future == base.weekly.manual_future  # never above the slot sum
+
+
 def test_window_capacity() -> None:
     cfg = BudgetConfig()
     assert window_capacity(10, 20, False, cfg) == 45  # 100 - 10 - 20 - 25

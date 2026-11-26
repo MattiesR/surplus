@@ -33,6 +33,7 @@ from surplus.optimizer.budget import (
     window_capacity,
 )
 from surplus.predictor.baseline import SlotForecast, slot_floor
+from surplus.predictor.span import NEAR_TERM
 
 FIVE_HOURS = timedelta(hours=5)
 DEFAULT_BUDGET = BudgetConfig()
@@ -52,6 +53,10 @@ class PlanInputs:
     weekly_per_five: float  # ppw per pp5
     config: BudgetConfig = DEFAULT_BUDGET
     weekly_trend: float = 1.0  # budget.usage_trend of this week so far
+    # The user's need from `now + NEAR_TERM` until the weekly reset, from whole past weeks (predictor.span,
+    # ADR 0022), in ppw; the near term keeps its per-slot P90s. None: not enough observed weeks, so the sum
+    # of the per-slot P90s is used for the whole stretch (the cautious cold start).
+    weekly_need: float | None = None
 
 
 @dataclass(frozen=True)
@@ -135,9 +140,14 @@ def plan(inputs: PlanInputs) -> Plan:
     weekly_reset = project_reset(ensure_utc(inputs.weekly_reset), "seven_day", now)
     bounds = window_bounds(now, inputs.five_reset, weekly_reset)
     five_cum, weekly_cum = _Cumulative(inputs.five_forecast), _Cumulative(inputs.weekly_forecast)
+    slot_sum = weekly_cum.total(now, weekly_reset)
+    manual_future = slot_sum
+    if inputs.weekly_need is not None:
+        near = weekly_cum.total(now, min(now + NEAR_TERM, weekly_reset))
+        manual_future = min(slot_sum, near + max(0.0, inputs.weekly_need))
     weekly = weekly_budget(
         inputs.weekly_used,
-        weekly_cum.total(now, weekly_reset),
+        manual_future,
         inputs.confidence,
         weekly_reset - now,
         cfg,

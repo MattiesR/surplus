@@ -61,6 +61,9 @@ class SlotObservation:
 
     slot_start: datetime
     manual_pct: float
+    # From logged tokens only, for a slot without readings (before Surplus ran, or while it was down):
+    # usage Claude Code cannot see (claude.ai, phone) is missing from it (ADR 0022).
+    estimated: bool = False
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.manual_pct) or self.manual_pct < 0:
@@ -172,6 +175,12 @@ class SeasonalBaseline:
     basis: tuple[SlotBasis, ...]
     history_days: float  # observed (completed, distinct) slots, in days
     cold_start: bool
+    estimated_days: float = 0.0  # the part of history_days estimated from logs only (ADR 0022)
+
+    @property
+    def confidence_days(self) -> float:
+        """History for the confidence score: estimated days count half, they miss invisible usage."""
+        return self.history_days - 0.5 * self.estimated_days
 
     def slot(self, slot_start: datetime) -> SlotForecast:
         start = slot_floor(slot_start)
@@ -229,10 +238,13 @@ def fit_baseline(
             raise ValueError("template values must be finite and >= 0")
 
     by_slot: dict[datetime, float] = defaultdict(float)
+    measured: set[datetime] = set()
     for o in observations:
         start = slot_floor(o.slot_start)
         if start + SLOT <= now:
             by_slot[start] += o.manual_pct
+            if not o.estimated:
+                measured.add(start)
 
     how: dict[int, list[tuple[float, float]]] = defaultdict(list)  # hour-of-week → (value, decay weight)
     tod: dict[int, list[tuple[float, float]]] = defaultdict(list)  # time-of-day → (value, decay weight)
@@ -284,4 +296,5 @@ def fit_baseline(
         basis=tuple(basis),
         history_days=history / timedelta(days=1),
         cold_start=cold_start,
+        estimated_days=(SLOT * (len(by_slot) - len(measured))) / timedelta(days=1),
     )

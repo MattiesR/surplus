@@ -56,10 +56,16 @@ from surplus.domain.models import (
     TokenCounts,
     UsageSnapshot,
 )
+from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR
 from surplus.predictor.activity import RECENT_JUMP, Activity, ReadingRise, user_activity
 from surplus.predictor.baseline import SeasonalBaseline, SlotObservation, fit_baseline
 from surplus.predictor.cost_model import CostModelFit, build_windows, estimate_pct, fit_cost_model
-from surplus.predictor.observations import CostedEvent, user_slot_observations
+from surplus.predictor.observations import (
+    CostedEvent,
+    estimated_slot_observations,
+    user_slot_observations,
+)
+from surplus.predictor.span import UsageHistory
 from surplus.predictor.template import WorkingHours, template_for
 from surplus.preferences import get_working_hours
 
@@ -94,6 +100,7 @@ class Collector:
         # A fit without coefficients stores nothing; remember the attempt so it is not retried every tick.
         self.last_cost_fit_at: datetime | None = None
         self._baselines: dict[str, SeasonalBaseline] = {}
+        self._histories: dict[str, UsageHistory] = {}
         self.after_ingest: list[Callable[[], Awaitable[object]]] = []
 
     # ------------------------------------------------------------------ ingestion
@@ -225,16 +232,52 @@ class Collector:
     # ------------------------------------------------------------------ predictor inputs (plan §6)
 
     def user_observations(self, bucket: str, history: timedelta = FORECAST_HISTORY) -> list[SlotObservation]:
-        """Per-slot user usage of `bucket` over the last `history` (ADR 0011)."""
+        """Per-slot user usage of `bucket` over the last `history` (ADR 0011), plus slots without readings
+        estimated from the Claude Code logs (ADR 0022)."""
         now = self.clock.now()
         with self.sm() as session:
             readings, raw = observation_inputs(session, bucket, now - history, now)
             fit = latest_cost_model(session, bucket)
+            backfill = self._backfill_estimator(session, bucket)
         events = [
             CostedEvent(ts, estimate_pct(fit, [(model, tokens)]) if fit else None, agent)
             for ts, model, tokens, agent in raw
         ]
-        return user_slot_observations(bucket, readings, events, now)
+        measured = user_slot_observations(bucket, readings, events, now)
+        first_manual = min((ts for ts, _, _, agent in raw if not agent), default=None)
+        if backfill is None or first_manual is None:
+            return measured
+        estimated = estimated_slot_observations(
+            [CostedEvent(ts, backfill(model, tokens), agent) for ts, model, tokens, agent in raw],
+            [o.slot_start for o in measured],
+            first_manual,
+            now,
+        )
+        return sorted(measured + estimated, key=lambda o: o.slot_start)
+
+    @staticmethod
+    def _backfill_estimator(
+        session: Session, bucket: str
+    ) -> Callable[[str, TokenCounts], float | None] | None:
+        """Tokens → % of `bucket` for log-only slots, from a trustworthy cost model only (ADR 0022).
+
+        The weekly fit needs many weeks to become trustworthy; until then the 5-hour fit times the
+        conservative conversion prior stands in. Without a trustworthy model there is no backfill.
+        """
+        fit = latest_cost_model(session, bucket)
+        if fit is not None and not fit.low_confidence:
+            own = fit
+            return lambda model, tokens: estimate_pct(own, [(model, tokens)])
+        if bucket != FIVE_HOUR:
+            five = latest_cost_model(session, FIVE_HOUR)
+            if five is not None and not five.low_confidence:
+
+                def via_five(model: str, tokens: TokenCounts) -> float | None:
+                    pct = estimate_pct(five, [(model, tokens)])
+                    return None if pct is None else pct * WEEKLY_PER_FIVE_PRIOR
+
+                return via_five
+        return None
 
     def working_hours(self) -> WorkingHours | None:
         with self.sm() as session:
@@ -258,6 +301,7 @@ class Collector:
         for old in [k for k in self._baselines if k.startswith(f"{bucket}|")]:
             del self._baselines[old]
         self._baselines[key] = model
+        self._histories[bucket] = UsageHistory.build(obs)
         log.info(
             "forecast.fitted",
             bucket=bucket,
@@ -267,6 +311,11 @@ class Collector:
             template=spec or None,
         )
         return model
+
+    def usage_history(self, bucket: str) -> UsageHistory:
+        """The observations behind the current forecast, for whole-week stretches (ADR 0022)."""
+        self.forecast_model(bucket)
+        return self._histories[bucket]
 
     def week_start_model(self, bucket: str, week_start: datetime) -> SeasonalBaseline:
         """The baseline as it was at the start of this week: the reference of the weekly trend (ADR 0012).

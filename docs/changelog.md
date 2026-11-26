@@ -32,6 +32,14 @@
   card. Above 90, agents may fill the week up to the target in the last 48 h before the weekly reset, and
   the reserve shrinks to 15% of itself. Automatic runs get a weekly hard stop of weekly used plus the
   planned surplus. Simulator with target 100: 98% light, 97% irregular, 0 incidents (also in `make check`).
+- Forecast from history (ADR 0022):
+  - Slots without readings are filled from the Claude Code logs, with a trustworthy cost model. Six
+    weeks of history on day one instead of a cold start; estimated days count half for confidence.
+  - The weekly need after the next 5 h comes from whole past weeks (`predictor/span.py`) instead of
+    summed per-slot P90s.
+  - The trend also compares against past weeks.
+  - On the user's machine the predicted need dropped from 655% to about 70% of the week. Simulator:
+    0 incidents.
 
 **Phase 5 status:** all features are built. The DoD also needs a week of real unattended running: turn on
 automatic runs (`surplus auto on`) and install the service.

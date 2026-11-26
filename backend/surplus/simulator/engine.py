@@ -27,6 +27,7 @@ from surplus.optimizer.budget import BudgetConfig, usage_trend, weekly_cap
 from surplus.optimizer.planner import PlanInputs, plan
 from surplus.predictor.baseline import SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.confidence import ConfidenceInputs, confidence
+from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
 from surplus.predictor.template import parse_working_hours, template_for
 from surplus.simulator.profiles import SLOT, Profile
 
@@ -47,6 +48,7 @@ class SimConfig:
     max_run_slots: int = 8  # a run lasts at most 2 h
     budget: BudgetConfig = field(default_factory=BudgetConfig)
     working_hours: str | None = None  # the cold-start template (ADR 0015)
+    span_need: bool = True  # the weekly need from whole past weeks (ADR 0022); False: per-slot P90 sum
 
 
 @dataclass(frozen=True)
@@ -124,6 +126,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
     t5 = template_for(hours, FIVE_HOUR) if hours else None
     tw = template_for(hours, SEVEN_DAY) if hours else None
     week_model = None  # the weekly forecast as it was at the last weekly reset (the trend's reference)
+    history = UsageHistory.build([])
     run: _Run | None = None
     active = False
 
@@ -149,6 +152,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             f5, fw = b5.forecast(t, horizon), bw.forecast(t, horizon)
             f_starts = [f.slot_start for f in f5]
             history_days = b5.history_days
+            history = UsageHistory.build(obsw)
         # ---- dispatcher (agents only after the warm-up)
         if evaluating and run is None and not active:
             k = bisect.bisect_left(f_starts, t)
@@ -157,6 +161,8 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             predicted_so_far = (
                 sum(f.p90_pct for f in week_model.forecast(week_start, t)) if week_model else 0.0
             )
+            if cfg.span_need and (past := span_need(history.past_spans(week_start, t))) is not None:
+                predicted_so_far = min(predicted_so_far, past)  # busier than any past week: trend > 1
             trend = usage_trend(user_week, predicted_so_far)
             p = plan(
                 PlanInputs(
@@ -172,6 +178,9 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                     weekly_per_five=r,
                     config=cfg.budget,
                     weekly_trend=trend,
+                    weekly_need=span_need(history.past_spans(min(t + NEAR_TERM, next_week), next_week))
+                    if cfg.span_need
+                    else None,
                 )
             )
             if p.allowed_now >= cfg.min_run_pct:

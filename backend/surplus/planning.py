@@ -21,6 +21,7 @@ from surplus.optimizer.planner import Plan, PlanInputs, anchor_drift, plan
 from surplus.predictor.baseline import SlotForecast
 from surplus.predictor.confidence import Confidence, ConfidenceInputs, confidence
 from surplus.predictor.cost_model import CoefficientSource, CostModelFit
+from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
 
 log = structlog.get_logger(__name__)
 WEEK = timedelta(weeks=1)
@@ -73,7 +74,7 @@ class PlanService:
         fit5, fitw = self.collector.cost_model(FIVE_HOUR), self.collector.cost_model(SEVEN_DAY)
         conf = confidence(
             ConfidenceInputs(
-                history_days=min(m5.history_days, mw.history_days),
+                history_days=min(m5.confidence_days, mw.confidence_days),
                 r_squared=fit5.r2 if fit5 else None,
                 cost_low_confidence=fit5.low_confidence if fit5 else True,
                 reading_age=now - min(five.ts, week.ts),
@@ -81,7 +82,9 @@ class PlanService:
         )
         trustworthy = bool(fit5 and fitw and not fit5.low_confidence and not fitw.low_confidence)
         conversion = weekly_per_five_from_fits(_fitted(fit5), _fitted(fitw), trustworthy)
-        trend = self._trend(weekly_reset)
+        history = self.collector.usage_history(SEVEN_DAY)
+        need = span_need(history.past_spans(min(now + NEAR_TERM, weekly_reset), weekly_reset))
+        trend = self._trend(weekly_reset, history)
         activity = self.collector.activity()
         p = plan(
             PlanInputs(
@@ -97,6 +100,7 @@ class PlanService:
                 weekly_per_five=conversion.weekly_per_five,
                 weekly_trend=trend,
                 config=BudgetConfig.for_target(target),
+                weekly_need=need,
             )
         )
         drift = anchor_drift(self._previous, five.resets_at)
@@ -116,12 +120,14 @@ class PlanService:
             five_used=five.used_pct,
             weekly_used=week.used_pct,
             weekly_target=target,
+            weekly_need=None if need is None else round(need, 2),
             weekly_cap=p.weekly.cap,
         )
         return LivePlan(p, None, conf, conversion, trend, activity.active, tuple(f5), drift)
 
-    def _trend(self, weekly_reset: datetime) -> float:
-        """This week's user usage so far against the forecast made at the week's start."""
+    def _trend(self, weekly_reset: datetime, history: UsageHistory) -> float:
+        """This week's user usage so far against the forecast made at the week's start, or against the most
+        any past week had used by this point, whichever is lower (ADR 0022)."""
         week_start = weekly_reset - WEEK
         now = self.clock.now()
         if now - week_start < timedelta(hours=1):
@@ -131,4 +137,7 @@ class PlanService:
         )
         reference = self.collector.week_start_model(SEVEN_DAY, week_start)
         predicted = sum(f.p90_pct for f in reference.forecast(week_start, now))
+        past = span_need(history.past_spans(week_start, now))
+        if past is not None:
+            predicted = min(predicted, past)
         return usage_trend(observed, predicted)

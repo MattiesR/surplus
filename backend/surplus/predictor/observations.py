@@ -13,6 +13,10 @@ over-estimating the user is the safe direction.
 
 A completed slot is *observed* when at least half of it is covered; it is then reported, with 0 if nothing
 happened. Uncovered slots are left out: "not observed" is different from "no usage" (ADR 0010).
+
+`estimated_slot_observations` fills the slots without readings (before Surplus ran, or while it was down)
+from the Claude Code logs alone, so the forecast starts with weeks of history instead of a cold start
+(ADR 0022). Such a slot is marked `estimated`: it cannot contain claude.ai or phone use.
 """
 
 from __future__ import annotations
@@ -116,4 +120,31 @@ def user_slot_observations(
     for s in sorted(covered):
         if s + SLOT <= now and covered[s] >= MIN_COVERAGE * SLOT.total_seconds():
             out.append(SlotObservation(s, max(0.0, usage.get(s, 0.0))))
+    return out
+
+
+def estimated_slot_observations(
+    events: Iterable[CostedEvent],
+    measured: Iterable[datetime],
+    start: datetime,
+    now: datetime,
+) -> list[SlotObservation]:
+    """Every completed slot from `start` to `now` that `measured` does not cover, with the estimated percent
+    of the manual events in it (0 if none). Empty when any manual event has no estimate: guessing 0 for it
+    would under-estimate the user."""
+    now = ensure_utc(now)
+    manual = [e for e in events if not e.is_agent]
+    if any(e.pct is None for e in manual):
+        return []
+    usage: dict[datetime, float] = {}
+    for e in manual:
+        s = slot_floor(ensure_utc(e.ts))
+        usage[s] = usage.get(s, 0.0) + (e.pct or 0.0)
+    skip = {slot_floor(ensure_utc(m)) for m in measured}
+    out = []
+    cur = slot_floor(ensure_utc(start))
+    while cur + SLOT <= now:
+        if cur not in skip:
+            out.append(SlotObservation(cur, max(0.0, usage.get(cur, 0.0)), estimated=True))
+        cur += SLOT
     return out
