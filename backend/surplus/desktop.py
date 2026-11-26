@@ -182,12 +182,16 @@ def monitors() -> list[Monitor]:
 
 
 def default_bounds(screens: list[Monitor], max_w: int = 1440, max_h: int = 1000) -> Rect | None:
-    """Pure: a window well inside the primary screen, centred (room for panels and the title bar)."""
+    """Pure: a window that fits well inside *every* screen, centred on the primary one.
+
+    GNOME opens a new window on the screen with the mouse pointer, whatever position is asked for, so the size
+    must fit the smallest screen (room for panels and the title bar).
+    """
     if not screens:
         return None
     screen = next((m for m in screens if m.primary), screens[0]).rect
-    w = min(max_w, int(screen.w * 0.85))
-    h = min(max_h, int(screen.h * 0.8))
+    w = min([max_w] + [int(m.rect.w * 0.85) for m in screens])
+    h = min([max_h] + [int(m.rect.h * 0.8) for m in screens])
     return Rect(screen.x + (screen.w - w) // 2, screen.y + (screen.h - h) // 2, w, h)
 
 
@@ -196,23 +200,37 @@ def _placements(node: object) -> list[Rect]:
         return []
     if all(isinstance(node.get(k), int) for k in ("left", "top", "right", "bottom")):
         return [Rect(node["left"], node["top"], node["right"] - node["left"], node["bottom"] - node["top"])]
-    return [r for v in node.values() for r in _placements(v)]
+    return [r for k, v in node.items() if k != "DevToolsApp" for r in _placements(v)]
 
 
-def saved_placement_fits(profile: Path, screens: list[Monitor]) -> bool:
-    """Did the browser remember a window that lies fully on one screen? (It remembers what you last chose.)"""
+def saved_placement(profile: Path) -> Rect | None:
+    """The window size and position the browser remembered for the dashboard (what you last chose)."""
     try:
         prefs = json.loads((profile / "Default" / "Preferences").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
+        return None
     saved = _placements(prefs.get("browser", {}).get("app_window_placement", {}))
-    return bool(saved) and all(any(m.rect.contains(r) for m in screens) for r in saved)
+    return saved[0] if saved else None
+
+
+def choose_bounds(saved: Rect | None, screens: list[Monitor]) -> Rect | None:
+    """Pure: your last placement if it lies fully on one screen (its size capped to fit every screen), else a
+    default that fits every screen.
+
+    Always explicit: left to itself, the browser has opened the window on the laptop screen, taller than it,
+    with its title bar out of reach, even when the remembered placement was fine (ADR 0020).
+    """
+    default = default_bounds(screens)
+    if saved is not None and default is not None and any(m.rect.contains(saved) for m in screens):
+        # Your position, but never larger than fits the smallest screen (GNOME may open it on any screen).
+        return Rect(saved.x, saved.y, min(saved.w, default.w), min(saved.h, default.h))
+    return default
 
 
 def browser_command(browser: Browser, url: str, profile: Path, bounds: Rect | None = None) -> list[str]:
     """Pure. `url` must carry a one-time code, never the API token (the command line is public).
 
-    `bounds` overrides the remembered window placement; pass it only when that placement does not fit.
+    `bounds` overrides the browser's own choice of window placement.
     """
     cmd = [
         str(browser.path),
@@ -228,11 +246,8 @@ def browser_command(browser: Browser, url: str, profile: Path, bounds: Rect | No
 
 
 def window_bounds(profile: Path) -> Rect | None:
-    """None keeps the size you last gave the window; otherwise a size that fits the primary screen."""
-    screens = monitors()
-    if not screens or saved_placement_fits(profile, screens):
-        return None
-    return default_bounds(screens)
+    """Where the window opens; None only when the screens are unknown (then the browser decides)."""
+    return choose_bounds(saved_placement(profile), monitors())
 
 
 def launch(cmd: list[str]) -> None:

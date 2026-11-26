@@ -141,7 +141,9 @@ def test_parse_monitors() -> None:
 def test_default_bounds_fit_the_primary_screen() -> None:
     screens = desktop.parse_monitors(XRANDR)
     b = desktop.default_bounds(screens)
-    assert b == desktop.Rect(560, 220, 1440, 1000) and screens[0].rect.contains(b)
+    assert b == desktop.Rect(560, 288, 1440, 864) and all(
+        m.rect.w >= b.w and m.rect.h >= b.h for m in screens
+    )
     small = [desktop.Monitor("x", desktop.Rect(0, 0, 1366, 768), True)]
     sb = desktop.default_bounds(small)
     assert sb is not None and small[0].rect.contains(sb) and sb.h <= 768 * 0.8
@@ -155,13 +157,30 @@ def _prefs(profile: Path, left: int, top: int, right: int, bottom: int) -> None:
     (profile / "Default/Preferences").write_text(json.dumps(data))
 
 
-def test_saved_placement_is_kept_only_when_it_fits(tmp_path: Path) -> None:
+def test_placement_is_always_explicit_and_on_a_screen(tmp_path: Path) -> None:
     screens = desktop.parse_monitors(XRANDR)
-    assert not desktop.saved_placement_fits(tmp_path, screens)  # nothing saved yet
+    default = desktop.default_bounds(screens)
+    assert desktop.saved_placement(tmp_path) is None
+    assert desktop.choose_bounds(None, screens) == default  # nothing saved yet: still explicit
     _prefs(tmp_path, 2560, 37, 3737, 1440)  # taller than the laptop screen, top above it (the real bug)
-    assert not desktop.saved_placement_fits(tmp_path, screens)
-    _prefs(tmp_path, 100, 100, 1500, 1100)
-    assert desktop.saved_placement_fits(tmp_path, screens)
+    saved = desktop.saved_placement(tmp_path)
+    assert saved == desktop.Rect(2560, 37, 1177, 1403)
+    assert desktop.choose_bounds(saved, screens) == default
+    _prefs(tmp_path, 100, 100, 1300, 900)  # a size you chose that fits: kept, and passed explicitly
+    chosen = desktop.choose_bounds(desktop.saved_placement(tmp_path), screens)
+    assert chosen == desktop.Rect(100, 100, 1200, 800)
+    _prefs(tmp_path, 0, 0, 2560, 1440)  # maximized on the big screen: capped so the laptop screen fits it too
+    capped = desktop.choose_bounds(desktop.saved_placement(tmp_path), screens)
+    assert capped == desktop.Rect(0, 0, 1440, 864)
+    assert desktop.choose_bounds(None, []) is None  # unknown screens: the browser decides
+
+
+def test_devtools_placement_is_ignored(tmp_path: Path) -> None:
+    (tmp_path / "Default").mkdir()
+    devtools = {"left": 0, "top": 0, "right": 10, "bottom": 10}
+    data = {"browser": {"app_window_placement": {"DevToolsApp": devtools}}}
+    (tmp_path / "Default/Preferences").write_text(json.dumps(data))
+    assert desktop.saved_placement(tmp_path) is None
 
 
 def test_bounds_go_on_the_command_line() -> None:

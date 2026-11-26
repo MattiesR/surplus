@@ -26,8 +26,8 @@
 - `surplus app` (ADR 0020): the dashboard in its own window (Chromium app mode, own profile) with an
   app-menu launcher and icon (`surplus app --install`; `surplus install` adds it too). It signs in with a
   one-time 60-second code from `POST /api/auth/code`, so the API token never appears on a command line.
-  It starts the service when it is down. The dashboard has a favicon. A remembered window that does not fit
-  on a screen is replaced by one that fits the primary screen.
+  It starts the service when it is down. The dashboard has a favicon. The window size is always passed
+  explicitly and fits the smallest screen (GNOME opens it under the mouse pointer).
 - Weekly target (ADR 0021): `surplus target 50-100`, `PUT /api/preferences/weekly-target` and a dashboard
   card. Above 90, agents may fill the week up to the target in the last 48 h before the weekly reset, and
   the reserve shrinks to 15% of itself. Automatic runs get a weekly hard stop of weekly used plus the
