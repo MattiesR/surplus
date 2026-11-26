@@ -28,6 +28,10 @@
   one-time 60-second code from `POST /api/auth/code`, so the API token never appears on a command line.
   It starts the service when it is down. The dashboard has a favicon. A remembered window that does not fit
   on a screen is replaced by one that fits the primary screen.
+- Weekly target (ADR 0021): `surplus target 50-100`, `PUT /api/preferences/weekly-target` and a dashboard
+  card. Above 90, agents may fill the week up to the target in the last 48 h before the weekly reset, and
+  the reserve shrinks to 15% of itself. Automatic runs get a weekly hard stop of weekly used plus the
+  planned surplus. Simulator with target 100: 98% light, 97% irregular, 0 incidents (also in `make check`).
 
 **Phase 5 status:** all features are built. The DoD also needs a week of real unattended running: turn on
 automatic runs (`surplus auto on`) and install the service.

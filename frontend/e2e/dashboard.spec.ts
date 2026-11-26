@@ -80,6 +80,17 @@ test("automatic runs are off by default and can be switched", async ({ page }) =
   await expect(card.getByTestId("control-headline")).toContainText("Automatic runs are off");
 });
 
+test("the weekly target can be raised to 100 and back", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const card = page.getByRole("region", { name: "Weekly target" });
+  await expect(card.getByRole("radio", { name: "90%" })).toHaveAttribute("aria-checked", "true");
+  await card.getByRole("radio", { name: "100%" }).click();
+  await expect(card.getByRole("radio", { name: "100%" })).toHaveAttribute("aria-checked", "true");
+  await expect(card.getByText(/48 h before the weekly reset/)).toBeVisible();
+  await card.getByRole("radio", { name: "90%" }).click();
+  await expect(card.getByText("Agents never take the week past 90%.")).toBeVisible();
+});
+
 test("the inbox is reachable from the nav and by shortcut", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Inbox/ }).click();

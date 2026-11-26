@@ -49,6 +49,7 @@ Useful commands:
 | `surplus status` | Current usage and reset times |
 | `surplus hours "mon-fri 09:00-18:00"` | Your usual working hours, a starting point until Surplus has history |
 | `surplus auto on\|off` | Turn automatic agent runs on or off |
+| `surplus target 100` | How full the week may end (default 90; above 90 only in the last 48 h) |
 | `surplus pause 4h` / `surplus resume` | Pause and resume all agent runs |
 | `surplus link` | Print a sign-in link for a normal browser tab |
 | `surplus uninstall` | Remove the service and the launcher; your data stays |

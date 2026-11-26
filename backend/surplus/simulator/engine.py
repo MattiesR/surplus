@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 
 from surplus.clock import FakeClock
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
-from surplus.optimizer.budget import BudgetConfig, usage_trend
+from surplus.optimizer.budget import BudgetConfig, usage_trend, weekly_cap
 from surplus.optimizer.planner import PlanInputs, plan
 from surplus.predictor.baseline import SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.confidence import ConfidenceInputs, confidence
@@ -181,9 +181,8 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
         if run is not None and active:
             run = None
             result.kill_switch_stops += 1
-        if run is not None and (
-            five_used >= cfg.budget.max_five_hour_pct or weekly_used >= cfg.budget.max_weekly_pct
-        ):
+        week_cap = weekly_cap(next_week - t, cfg.budget)
+        if run is not None and (five_used >= cfg.budget.max_five_hour_pct or weekly_used >= week_cap):
             run = None
             result.hard_stops += 1
         # ---- the agent spends first (conservative), capped by the hard stops
@@ -192,7 +191,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                 cfg.run_rate,
                 run.budget - run.spent,
                 cfg.budget.max_five_hour_pct - five_used,
-                (cfg.budget.max_weekly_pct - weekly_used) / r,
+                (week_cap - weekly_used) / r,
             )
             a5 = max(0.0, a5)
             five_used += a5

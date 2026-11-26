@@ -218,17 +218,27 @@ class RunService:
 
     # ------------------------------------------------------------------ preflight
 
-    def project_limits(self, meta: repo.ProjectMeta | None) -> Limits:
-        """The project's hard stops (ADR 0008), else the global ones."""
+    def project_limits(self, meta: repo.ProjectMeta | None, weekly_cap: float | None = None) -> Limits:
+        """The project's hard stops (ADR 0008), else the global ones.
+
+        `weekly_cap` is the plan's weekly hard stop for an automatic run (the user's weekly target, ADR 0021):
+        it replaces the global default, but a stricter cap in project.md still wins.
+        """
         five = meta.max_five_hour_pct if meta and meta.max_five_hour_pct is not None else None
         week = meta.max_weekly_pct if meta and meta.max_weekly_pct is not None else None
+        default_week = weekly_cap if weekly_cap is not None else self.settings.run_max_weekly_pct
         return Limits(
             five if five is not None else self.settings.run_max_five_hour_pct,
-            week if week is not None else self.settings.run_max_weekly_pct,
+            min(week, default_week) if week is not None else default_week,
         )
 
     def preflight(
-        self, project_id: str, task_id: str, model: str | None = None, effort: str | None = None
+        self,
+        project_id: str,
+        task_id: str,
+        model: str | None = None,
+        effort: str | None = None,
+        weekly_cap: float | None = None,
     ) -> Preflight:
         problems: list[str] = []
         warnings: list[str] = []
@@ -236,7 +246,7 @@ class RunService:
         meta = snap.meta
         chosen_model = model or (meta.model if meta else "sonnet")
         chosen_effort = effort or (meta.effort if meta else None)
-        limits = self.project_limits(meta)
+        limits = self.project_limits(meta, weekly_cap)
         if meta is None:
             problems.append("project.md has errors; fix them first")
         elif meta.status != repo.ProjectStatus.ACTIVE:
@@ -338,15 +348,17 @@ class RunService:
         trigger: str = "manual",
         budget: float | None = None,
         mode: str = "work",
+        weekly_cap: float | None = None,
     ) -> RunRow:
         """Start a run. `budget` (pp of the 5-hour window, the planner's allowed_now) lowers the run's hard
-        stop to the current usage plus the budget, so the live enforcement stops it there."""
+        stop to the current usage plus the budget, so the live enforcement stops it there. `weekly_cap` is the
+        plan's weekly hard stop (automatic runs only)."""
         async with self._start_lock:
             if not await self.runtime.image_exists(self.settings.runner_image):
                 raise PreflightError(
                     [f"runner image {self.settings.runner_image} is missing: run `surplus runner build`"]
                 )
-            pf = await asyncio.to_thread(self.preflight, project_id, task_id, model, effort)
+            pf = await asyncio.to_thread(self.preflight, project_id, task_id, model, effort, weekly_cap)
             if not pf.ok:
                 raise PreflightError(pf.problems)
             snap = self.projects.snapshot(project_id)

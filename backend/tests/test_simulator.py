@@ -9,7 +9,7 @@ from datetime import datetime
 
 import pytest
 
-from surplus.optimizer.budget import usage_trend
+from surplus.optimizer.budget import BudgetConfig, usage_trend
 from surplus.simulator.engine import WEEKLY_RESET, SimConfig, simulate
 from surplus.simulator.profiles import PROFILES, SLOT, Profile
 
@@ -24,11 +24,25 @@ def test_profile_has_no_user_blocked_incidents(name: str) -> None:
         assert res.utilisation >= 0.75, res.summary()
 
 
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_weekly_target_100_fills_the_week_without_incidents(name: str) -> None:
+    """ADR 0021: with target 100 the week ends fuller than with 90, and the user is still never blocked."""
+    full = simulate(PROFILES[name], SimConfig(weeks=4, budget=BudgetConfig.for_target(100)))
+    base = simulate(PROFILES[name], SimConfig(weeks=4))
+    assert full.incidents == [], full.summary()
+    assert full.utilisation >= base.utilisation
+    assert all(w.total_pct <= 100 for w in full.weeks)
+    if name == "light":
+        assert full.utilisation >= 0.97, full.summary()
+
+
 def test_more_seeds_stay_clean() -> None:
     for name, profile in PROFILES.items():
         for seed in (2, 3):
             res = simulate(profile, SimConfig(weeks=2, seed=seed))
             assert res.incidents == [], f"{name} seed {seed}: {res.summary()}"
+            full = simulate(profile, SimConfig(weeks=2, seed=seed, budget=BudgetConfig.for_target(100)))
+            assert full.incidents == [], f"{name} seed {seed}, target 100: {full.summary()}"
 
 
 def test_sudden_change_of_habits_is_caught_by_the_weekly_trend() -> None:

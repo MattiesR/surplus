@@ -89,11 +89,17 @@ class Dispatcher:
         active = [ActiveRun(r.id, r.trigger) for r in self.runs.active_runs()]
         fresh = self.runs.resets_fresh()
         allowed: float | None = None
+        week_cap: float | None = None
         possible = enabled and pause is None and not activity.active and not active and fresh
         if possible and self.planner:
             # Only plan when a start is possible: the plan reads weeks of history.
             live = await asyncio.to_thread(self.planner.current)
             allowed = live.plan.allowed_now if live.plan else None
+            if live.plan:
+                # The run's weekly hard stop: the plan's room this week, never past the weekly cap (ADR 0021),
+                # so a run that costs more than the conversion assumed cannot eat the user's forecast.
+                wk = live.plan.weekly
+                week_cap = min(wk.cap, 100.0 - wk.free + wk.surplus)
         decision = guard(
             activity,
             pause.describe() if pause else None,
@@ -112,7 +118,7 @@ class Dispatcher:
         self._check_breakers()
         started: RunRow | None = None
         if allow_start and decision.auto_start and allowed is not None:
-            started, why = await self._start_auto(allowed)
+            started, why = await self._start_auto(allowed, week_cap)
             decision = GuardDecision(decision.stops, decision.auto_start, f"{decision.reason}; {why}")
         changed = decision.reason != self._last_reason or bool(decision.stops) or started is not None
         self.status = DispatcherStatus(now, activity, pause, decision, self.status.tripped, enabled)
@@ -204,7 +210,7 @@ class Dispatcher:
             ).all()
         return {p: float(v or 0.0) for p, v in rows}
 
-    async def _start_auto(self, allowed: float) -> tuple[RunRow | None, str]:
+    async def _start_auto(self, allowed: float, week_cap: float | None = None) -> tuple[RunRow | None, str]:
         now = self.clock.now()
         self._backoff = {k: t for k, t in self._backoff.items() if t > now}
         cands = [c for c in self.candidates() if (c.project_id, c.task_id) not in self._backoff]
@@ -216,7 +222,12 @@ class Dispatcher:
         c = sel.choice
         try:
             row = await self.runs.start(
-                c.project_id, c.task_id, trigger="auto", budget=allowed, mode=c.mode.value
+                c.project_id,
+                c.task_id,
+                trigger="auto",
+                budget=allowed,
+                mode=c.mode.value,
+                weekly_cap=week_cap,
             )
         except PreflightError as exc:
             self._backoff[(c.project_id, c.task_id)] = now + AUTO_BACKOFF

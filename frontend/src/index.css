@@ -74,6 +74,11 @@ body {
 .btn:disabled {
   opacity: 0.5;
 }
+.btn[aria-checked="true"] {
+  border-color: var(--text-primary);
+  background: var(--surface-0);
+  font-weight: 600;
+}
 
 input.field {
   border: 1px solid var(--border);

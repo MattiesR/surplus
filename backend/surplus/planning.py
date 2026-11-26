@@ -10,12 +10,13 @@ from datetime import datetime, timedelta
 import structlog
 from sqlalchemy.orm import Session, sessionmaker
 
+from surplus import preferences
 from surplus.clock import Clock
 from surplus.collector.reset_watcher import project_reset
 from surplus.collector.service import Collector
 from surplus.collector.store import latest_readings
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
-from surplus.optimizer.budget import Conversion, usage_trend, weekly_per_five_from_fits
+from surplus.optimizer.budget import BudgetConfig, Conversion, usage_trend, weekly_per_five_from_fits
 from surplus.optimizer.planner import Plan, PlanInputs, anchor_drift, plan
 from surplus.predictor.baseline import SlotForecast
 from surplus.predictor.confidence import Confidence, ConfidenceInputs, confidence
@@ -56,6 +57,7 @@ class PlanService:
         now = self.clock.now()
         with self.sm() as session:
             readings = {r.bucket: r for r in latest_readings(session)}
+            target = preferences.weekly_target(session)
         five, week = readings.get(FIVE_HOUR), readings.get(SEVEN_DAY)
         missing = [
             name for name, r in (("5-hour", five), ("weekly", week)) if r is None or r.resets_at is None
@@ -94,6 +96,7 @@ class PlanService:
                 user_active=activity.active,
                 weekly_per_five=conversion.weekly_per_five,
                 weekly_trend=trend,
+                config=BudgetConfig.for_target(target),
             )
         )
         drift = anchor_drift(self._previous, five.resets_at)
@@ -112,6 +115,8 @@ class PlanService:
             user_active=activity.active,
             five_used=five.used_pct,
             weekly_used=week.used_pct,
+            weekly_target=target,
+            weekly_cap=p.weekly.cap,
         )
         return LivePlan(p, None, conf, conversion, trend, activity.active, tuple(f5), drift)
 

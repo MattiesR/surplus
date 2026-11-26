@@ -134,3 +134,12 @@ def test_pause_and_resume_via_api(authed: TestClient) -> None:
     r = authed.post("/api/control/pause", json={}, headers=csrf)
     assert r.json()["paused_indefinitely"] is True
     assert authed.post("/api/control/resume", headers=csrf).json()["paused"] is False
+
+
+def test_weekly_target_preference(authed: TestClient) -> None:
+    assert authed.get("/api/preferences").json()["weekly_target"] == 90
+    h = {CSRF_HEADER: authed.cookies[CSRF_COOKIE]}
+    r = authed.put("/api/preferences/weekly-target", json={"target": 100}, headers=h)
+    assert r.status_code == 200 and r.json()["weekly_target"] == 100
+    assert authed.get("/api/preferences").json()["weekly_target"] == 100
+    assert authed.put("/api/preferences/weekly-target", json={"target": 120}, headers=h).status_code == 422

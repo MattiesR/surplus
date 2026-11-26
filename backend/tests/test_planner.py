@@ -12,6 +12,7 @@ from surplus.optimizer.budget import (
     BudgetConfig,
     sweep_factor,
     weekly_budget,
+    weekly_cap,
     window_capacity,
     window_reserve,
 )
@@ -67,6 +68,33 @@ def test_sweep_shrinks_the_reserve_step_by_step() -> None:
     assert sweep_factor(timedelta(hours=24), cfg) == pytest.approx(0.5)
     assert sweep_factor(timedelta(hours=23, minutes=10), cfg) == pytest.approx(0.5)  # hourly steps
     assert sweep_factor(timedelta(minutes=5), cfg) == cfg.sweep_floor
+
+
+def test_weekly_target_up_to_90_is_the_hard_stop_all_week() -> None:
+    cfg = BudgetConfig.for_target(85)
+    assert weekly_cap(timedelta(days=5), cfg) == 85 and weekly_cap(timedelta(hours=1), cfg) == 85
+    assert BudgetConfig.for_target(90) == BudgetConfig()
+
+
+def test_weekly_target_above_90_only_in_the_sweep() -> None:
+    """ADR 0021: 90 until 48 h before the reset, then the target; the reserve shrinks further but not to 0."""
+    cfg = BudgetConfig.for_target(100)
+    assert weekly_cap(timedelta(hours=49), cfg) == 90
+    assert weekly_cap(timedelta(hours=47), cfg) == 100
+    early = weekly_budget(80, 0, 1.0, timedelta(days=3), cfg)
+    assert early.cap == 90 and early.surplus == 10
+    late = weekly_budget(80, 0, 1.0, timedelta(minutes=30), cfg)
+    assert late.cap == 100 and late.reserve == pytest.approx(10 * 0.15)
+    assert late.surplus == pytest.approx(20 - 1.5)
+    assert weekly_budget(80, 0, 1.0, timedelta(minutes=30), BudgetConfig()).surplus == 10  # the 90 stop binds
+
+
+@pytest.mark.parametrize("bad", [49.0, 100.5])
+def test_weekly_target_bounds(bad: float) -> None:
+    with pytest.raises(ValueError, match="weekly target"):
+        BudgetConfig.for_target(bad)
+    with pytest.raises(ValueError, match="final_weekly_pct"):
+        BudgetConfig(max_weekly_pct=90, final_weekly_pct=80)
 
 
 def test_window_capacity() -> None:

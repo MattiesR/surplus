@@ -109,6 +109,8 @@ export const api = {
   plan: () => request<PlanOut>("/api/plan"),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
+  setWeeklyTarget: (target: number) =>
+    request<Preferences>("/api/preferences/weekly-target", json("PUT", { target })),
   inbox: () => request<InboxQuestion[]>("/api/inbox"),
   answer: (body: S["AnswerIn"]) => request<InboxQuestion[]>("/api/inbox/answer", json("POST", body)),
   runPrompt: (id: number) => request<{ text: string }>(`/api/runs/${id}/prompt`),

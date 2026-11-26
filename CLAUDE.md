@@ -19,6 +19,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   service). DoD still needs a week of real unattended running, which the user starts. Next: Phase 6 (Telegram).
 - Plan §16 answered (ADR 0015): project model for auto runs, working hours mon-fri 09-18 (`surplus hours`),
   Telegram for Phase 6, no apt in agent containers.
+- Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
+  the last 48 h, and the simulator must stay at 0 incidents for target 100.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
   `backend/surplus/runner/` with care: merged code runs on the host.
@@ -28,7 +30,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|install|uninstall|link|app …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|target|install|uninstall|link|app …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 

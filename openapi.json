@@ -1673,6 +1673,48 @@
         }
       }
     },
+    "/api/preferences/weekly-target": {
+      "put": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Put Weekly Target",
+        "description": "How full the week may end (ADR 0021). The plan picks it up on its next computation.",
+        "operationId": "put_weekly_target_api_preferences_weekly_target_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeeklyTargetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/plan": {
       "get": {
         "tags": [
@@ -2798,13 +2840,19 @@
           "timezone": {
             "type": "string",
             "title": "Timezone"
+          },
+          "weekly_target": {
+            "type": "number",
+            "title": "Weekly Target",
+            "description": "How full the week may end, in %; above 90 only in the last 48 h before the reset"
           }
         },
         "type": "object",
         "required": [
           "working_hours",
           "working_hours_text",
-          "timezone"
+          "timezone",
+          "weekly_target"
         ],
         "title": "PreferencesOut"
       },
@@ -4820,6 +4868,21 @@
           "reasons"
         ],
         "title": "WeeklyOut"
+      },
+      "WeeklyTargetIn": {
+        "properties": {
+          "target": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 50.0,
+            "title": "Target"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "title": "WeeklyTargetIn"
       },
       "WindowOut": {
         "properties": {
