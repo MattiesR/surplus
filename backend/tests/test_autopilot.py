@@ -151,8 +151,8 @@ def test_cli_auto(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_a_simulated_stretch_of_the_day(env: Env, paths: Paths) -> None:
-    """Minute ticks with a fake clock: start, the user arrives (kill switch), no starts while they work,
-    a new start once they have been idle for 10 minutes."""
+    """Minute ticks with a fake clock: start, the user arrives (kill switch): the running agent goes on
+    (ADR 0023) but nothing new starts while they work; a new start once they have been idle for 10 minutes."""
     from datetime import timedelta
 
     from test_guard_rails import slow_agent
@@ -173,10 +173,10 @@ async def test_a_simulated_stretch_of_the_day(env: Env, paths: Paths) -> None:
     env.clock.advance(timedelta(minutes=1))
     manual_event(env)  # the user starts working
     env.clock.advance(timedelta(minutes=1))
-    stop = await d.loop_tick()
-    assert [s.run_id for s in stop.stops] == [1]
+    held = await d.loop_tick()
+    assert held.stops == () and not held.auto_start
     await settle(env)
-    assert env.svc.get(1).exit_reason == "user_active"
+    assert env.svc.get(1).exit_reason == "completed"
 
     for minute in range(9):  # still active: activity counts for 10 minutes
         env.clock.advance(timedelta(minutes=1))

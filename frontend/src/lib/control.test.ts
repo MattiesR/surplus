@@ -31,7 +31,10 @@ describe("controlHeadline", () => {
     expect(controlHeadline({ ...base, auto_enabled: false }, now).text).toBe("Automatic runs are off");
   });
   it("shows the kill switch when the user is active", () => {
-    expect(controlHeadline({ ...base, user_active: true }, now).tone).toBe("warning");
+    expect(controlHeadline({ ...base, user_active: true }, now)).toEqual({
+      tone: "warning",
+      text: "You are active: no new automatic runs start",
+    });
   });
   it("is calm otherwise, and only promises agent work when a start is allowed", () => {
     expect(controlHeadline(base, now)).toEqual({ tone: "ok", text: "Not paused, and you are idle" });

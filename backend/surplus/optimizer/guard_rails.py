@@ -2,9 +2,12 @@
 
 Every tick (right after log ingestion, so within a minute of the user's activity):
 - **global pause** → every active run wraps up, nothing starts;
-- **kill switch**: the user is active → runs that *Surplus* started (`trigger == "auto"`) wrap up, and no
-  automatic run starts. Runs the user started by hand keep going (the user chose them; ADR 0014) but the
-  start panel warns;
+- **kill switch**: the user is active → no automatic run starts. Runs already going keep working: their
+  hard stops (current usage + `allowed_now` when they started, ADR 0017) leave the user's P90 forecast and
+  the reserve free, so a question in a chat is paid from the user's own room and does not cost the agent its
+  work (ADR 0023). Only when the readings are not fresh, so those hard stops cannot see the user's spend, do
+  runs that *Surplus* started (`trigger == "auto"`) wrap up. Runs the user started by hand always keep going
+  (the user chose them; ADR 0014);
 - automatic starts additionally need the user's opt-in (ADR 0017), `allowed_now >= min_run_pct`, fresh reset
   times and a free slot.
 Hard stops at the 5-hour and weekly caps are enforced live by the runner on every reading.
@@ -56,6 +59,10 @@ def guard(
         return GuardDecision(stops, False, pause_text)
     if activity.active:
         detail = activity.reason or "you are active"
+        if resets_fresh:
+            keep = "; running agents keep to their hard stops" if active else ""
+            return GuardDecision((), False, f"kill switch: {detail}: no new automatic runs{keep}")
+        detail = f"{detail}, and no fresh readings to hold the hard stops"
         stops = tuple(Stop(r.id, ExitReason.USER_ACTIVE, detail) for r in active if r.trigger == "auto")
         return GuardDecision(stops, False, f"kill switch: {detail}")
     if not auto_enabled:

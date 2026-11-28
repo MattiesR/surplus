@@ -1,7 +1,8 @@
 """The dispatcher tick (plan §7.3): the thin shell around `optimizer.guard_rails`.
 
-It runs right after every log ingestion (so the kill switch acts within one tick, 60 s by default, of the
-user's activity) and after a pause or resume from the API. When the user has turned automatic runs on
+It runs right after every log ingestion (so the kill switch holds back new runs within one tick, 60 s by
+default, of the user's activity; running agents keep to their hard stops, ADR 0023) and after a pause or
+resume from the API. When the user has turned automatic runs on
 (ADR 0017) and the guard rails allow a start, it selects a task (ADR 0016) and starts it with the plan's
 `allowed_now` as its budget.
 """

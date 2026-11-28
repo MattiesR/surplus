@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from fixtures.fake_runtime import init, limits, report_block, result, text
+from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 from test_runner_service import Env, commit_hello, env, git_identity  # noqa: F401 - fixtures
 from typer.testing import CliRunner
@@ -16,7 +17,7 @@ from typer.testing import CliRunner
 from surplus.collector.service import Collector
 from surplus.collector.store import insert_events
 from surplus.config import Paths, Settings
-from surplus.db.models import RunRow
+from surplus.db.models import LimitReadingRow, RunRow
 from surplus.dispatcher import Dispatcher
 from surplus.domain.models import TokenCounts, UsageEvent, UsageSourceKind
 from surplus.optimizer import control
@@ -42,10 +43,22 @@ def test_pause_stops_every_run_and_blocks_starts() -> None:
     assert not d.auto_start
 
 
-def test_kill_switch_stops_automatic_runs_only() -> None:
+def test_kill_switch_blocks_starts_but_running_agents_keep_going() -> None:
+    """ADR 0023: a question in a chat is paid from the user's own room; running agents keep to their hard
+    stops instead of losing their work."""
     d = guard(BUSY, None, RUNS, 50.0, True, 1)
-    assert [(s.run_id, s.reason) for s in d.stops] == [(2, ExitReason.USER_ACTIVE)]
+    assert d.stops == ()
     assert not d.auto_start and d.reason.startswith("kill switch")
+    assert "no new automatic runs" in d.reason and "keep to their hard stops" in d.reason
+    idle = guard(BUSY, None, [], 50.0, True, 1)
+    assert not idle.auto_start and "keep to their" not in idle.reason
+
+
+def test_kill_switch_stops_automatic_runs_without_fresh_readings() -> None:
+    """Stale readings: the hard stops cannot see the user's spend, so Surplus's own runs wrap up."""
+    d = guard(BUSY, None, RUNS, 50.0, False, 1)
+    assert [(s.run_id, s.reason) for s in d.stops] == [(2, ExitReason.USER_ACTIVE)]
+    assert not d.auto_start and "no fresh readings" in d.stops[0].detail
 
 
 @pytest.mark.parametrize(
@@ -161,18 +174,38 @@ def manual_event(e: Env, at_offset: timedelta = timedelta(0)) -> None:
         )
 
 
-async def test_kill_switch_wraps_up_an_automatic_run_on_the_next_tick(env: Env, paths: Paths) -> None:
-    """DoD: the kill switch pauses within 60 s of manual activity. The tick runs right after each
-    ingestion (every `tick_seconds`, 60 by default), and one tick is enough."""
+async def test_a_question_in_a_chat_does_not_stop_an_automatic_run(env: Env, paths: Paths) -> None:
+    """T-022 / ADR 0023: the user asks Claude something while an agent works. The kill switch holds back
+    new runs within one tick (60 s), but the running agent finishes its work within its hard stops."""
     assert Settings().tick_seconds <= 60
+    d = dispatcher(env, paths)
+    env.runtime.line_delay = 0.02
+    env.runtime.agents.append(slow_agent)
+    row = await env.svc.start("demo", "T-001", trigger="auto")
+    await wait_running(env, row.id)
+    manual_event(env)
+    env.clock.advance(timedelta(seconds=59))  # the next tick, at most a minute after the activity
+    decision = await d.tick()
+    assert decision.stops == () and not decision.auto_start
+    assert "no new automatic runs" in decision.reason and "keep to their hard stops" in decision.reason
+    assert d.status.activity is not None and d.status.activity.active
+    await asyncio.wait_for(env.svc._tasks[row.id], 30)
+    assert env.svc.get(row.id).exit_reason == "completed"
+
+
+async def test_kill_switch_wraps_up_an_automatic_run_when_readings_are_stale(env: Env, paths: Paths) -> None:
+    """Without fresh readings the hard stops cannot protect the user's room: the kill switch wraps the
+    automatic run up on the next tick (within 60 s of the activity)."""
     d = dispatcher(env, paths)
     env.runtime.line_delay = 0.05
     env.runtime.agents.append(slow_agent)
     row = await env.svc.start("demo", "T-001", trigger="auto")
     await wait_running(env, row.id)
     assert (await d.tick()).stops == ()  # idle user: nothing happens
+    with env.sm.begin() as s:
+        s.execute(delete(LimitReadingRow))  # no reading with reset times any more
     manual_event(env)
-    env.clock.advance(timedelta(seconds=59))  # the next tick, at most a minute after the activity
+    env.clock.advance(timedelta(seconds=59))
     decision = await d.tick()
     assert [s.run_id for s in decision.stops] == [row.id]
     await asyncio.wait_for(env.svc._tasks[row.id], 30)

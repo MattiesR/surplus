@@ -6,7 +6,9 @@ and the hard stops. Time advances in 15-min steps:
 
 1. resets: the 5-hour window on its grid, the week on Wednesday 20:00;
 2. dispatcher: when no run is active and the user is idle, plan; start a run if `allowed_now` is big enough;
-3. guard rails: the kill switch stops a run when the user became active, hard stops end it at the caps;
+3. guard rails: hard stops end a run at the caps. A run's 5-hour stop is absolute (usage at its start +
+   `allowed_now`, as in the runner), so it keeps going while the user is active and the user's own spend
+   brings that stop closer: the kill switch only blocks new starts (ADR 0023, readings are always fresh here);
 4. the agent spends (before the user, the conservative order), then the user's demand is served.
 
 A **user-blocked incident** is a slot where the user's demand could not be served because a limit was at
@@ -77,7 +79,7 @@ class SimResult:
     incidents: list[Incident] = field(default_factory=list)
     self_blocked: int = 0  # the user alone exhausted a limit: not Surplus's doing
     runs: int = 0
-    kill_switch_stops: int = 0
+    runs_through_activity: int = 0  # runs that kept working while the user was active (ADR 0023)
     hard_stops: int = 0
 
     @property
@@ -90,16 +92,17 @@ class SimResult:
             f"(user {sum(w.user_pct for w in self.weeks) / max(1, len(self.weeks)):.0f}% + agents "
             f"{sum(w.agent_pct for w in self.weeks) / max(1, len(self.weeks)):.0f}% a week), "
             f"{len(self.incidents)} user-blocked incidents, {self.runs} runs, "
-            f"{self.kill_switch_stops} kill-switch stops, "
+            f"{self.runs_through_activity} kept going while you worked, "
             f"{self.self_blocked} slots where you blocked yourself"
         )
 
 
 @dataclass
 class _Run:
-    budget: float
+    cap5: float  # the absolute 5-hour hard stop: usage at the start + allowed_now
     spent: float = 0.0
     slots: int = 0
+    shared: bool = False  # the user was active while it ran
 
 
 def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
@@ -184,12 +187,12 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                 )
             )
             if p.allowed_now >= cfg.min_run_pct:
-                run = _Run(budget=p.allowed_now)
+                run = _Run(cap5=five_used + p.allowed_now)
                 result.runs += 1
-        # ---- guard rails: kill switch and hard stops
-        if run is not None and active:
-            run = None
-            result.kill_switch_stops += 1
+        # ---- guard rails: hard stops (the kill switch only blocks starts: the dispatcher above)
+        if run is not None and active and not run.shared:
+            run.shared = True
+            result.runs_through_activity += 1
         week_cap = weekly_cap(next_week - t, cfg.budget)
         if run is not None and (five_used >= cfg.budget.max_five_hour_pct or weekly_used >= week_cap):
             run = None
@@ -198,7 +201,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
         if run is not None:
             a5 = min(
                 cfg.run_rate,
-                run.budget - run.spent,
+                run.cap5 - five_used,
                 cfg.budget.max_five_hour_pct - five_used,
                 (week_cap - weekly_used) / r,
             )
@@ -210,7 +213,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             agent_week_total += a5 * r
             run.spent += a5
             run.slots += 1
-            if run.spent >= run.budget - EPS or run.slots >= cfg.max_run_slots:
+            if five_used >= run.cap5 - EPS or run.slots >= cfg.max_run_slots:
                 run = None
         # ---- the user's demand
         d5 = demand[i]
