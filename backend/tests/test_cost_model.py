@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -18,12 +19,15 @@ from surplus.predictor.cost_model import (
     FitWindow,
     TokenEvent,
     build_windows,
+    drop_invisible_windows,
     estimate_pct,
     fit_cost_model,
     model_family,
     nnls,
     r_squared,
+    with_surface_invisible,
 )
+from surplus.collector.split import SurfacePoint
 
 from conftest import T0
 
@@ -324,3 +328,105 @@ def test_end_to_end_recovery_from_readings_and_events() -> None:
     assert not fit.low_confidence
     for f, a in TRUE.items():
         assert fit.coefficients[f].pct_per_weighted_token == pytest.approx(a, rel=1e-3)
+
+
+# ------------------------------------------------------------------------------- invisible usage (ADR 0023)
+
+WEEKLY_TRUE = {"opus": 5e-6}  # small weekly coefficient: a few percent per window
+
+
+def _with_invisible(windows: list[FitWindow], every: int, extra: float) -> list[FitWindow]:
+    """Every `every`-th window also carries `extra` points of usage the logs do not show."""
+    return [
+        FitWindow(w.bucket, w.start, w.end, w.delta_pct + (extra if k % every == 0 else 0.0), w.tokens)
+        for k, w in enumerate(windows)
+    ]
+
+
+def test_unexplained_rises_are_dropped_from_the_weekly_fit(clock: FakeClock) -> None:
+    clean = _synthetic_windows(60, WEEKLY_TRUE, noise_sd=0.05, seed=5, bucket=SEVEN_DAY)
+    dirty = _with_invisible(clean, every=6, extra=4.0)
+    plain = fit_cost_model(SEVEN_DAY, dirty, clock)
+    filtered = fit_cost_model(SEVEN_DAY, dirty, clock, drop_invisible=True)
+    true = WEEKLY_TRUE["opus"]
+    # Without the filter the invisible usage inflates the coefficient; with it the fit is back near the truth.
+    assert plain.coefficients["opus"].pct_per_weighted_token > 1.1 * true
+    assert filtered.coefficients["opus"].pct_per_weighted_token == pytest.approx(true, rel=0.05)
+    assert filtered.n_windows == 50
+    assert filtered.r2 is not None and plain.r2 is not None and filtered.r2 > plain.r2
+    assert any("rose more than their tokens explain" in r for r in filtered.reasons)
+
+
+def test_kept_windows_are_exactly_the_clean_ones() -> None:
+    clean = _synthetic_windows(40, WEEKLY_TRUE, seed=9, bucket=SEVEN_DAY)
+    dirty = _with_invisible(clean, every=5, extra=3.0)
+    kept, reasons = drop_invisible_windows(dirty)
+    assert [w.start for w in kept] == [w.start for k, w in enumerate(dirty) if k % 5 != 0]
+    assert reasons == ["dropped 8 windows that rose more than their tokens explain"]
+
+
+def test_rounding_noise_within_tolerance_is_kept() -> None:
+    # Whole-percent readings: up to one point off either way is not invisible usage.
+    clean = _synthetic_windows(40, WEEKLY_TRUE, seed=4, bucket=SEVEN_DAY)
+    rng = np.random.default_rng(4)
+    noisy = [
+        FitWindow(w.bucket, w.start, w.end, max(0.0, w.delta_pct + float(rng.uniform(-0.9, 0.9))), w.tokens)
+        for w in clean
+    ]
+    kept, reasons = drop_invisible_windows(noisy)
+    assert len(kept) == 40
+    assert reasons == []
+
+
+def test_too_many_unexplained_windows_keep_every_window() -> None:
+    # More windows look unexplained than `max_share` allows: the model is off, so keep them all
+    # (over-estimates spend, the safe direction).
+    dirty = _with_invisible(_synthetic_windows(40, WEEKLY_TRUE, seed=9, bucket=SEVEN_DAY), every=5, extra=3.0)
+    kept, reasons = drop_invisible_windows(dirty, max_share=0.1)
+    assert kept == dirty
+    assert reasons == ["8 of 40 windows unexplained by tokens: kept all (conservative)"]
+
+
+def test_residual_trimming_needs_enough_windows() -> None:
+    clean = _synthetic_windows(5, WEEKLY_TRUE, seed=3, bucket=SEVEN_DAY)
+    dirty = _with_invisible(clean, every=2, extra=4.0)
+    kept, reasons = drop_invisible_windows(dirty)
+    assert kept == dirty
+    assert reasons == []
+
+
+def test_measured_invisible_usage_is_always_dropped(clock: FakeClock) -> None:
+    clean = _synthetic_windows(20, WEEKLY_TRUE, seed=2, bucket=SEVEN_DAY)
+    # A small measured rise (below the residual tolerance) still marks the window.
+    marked = [replace(w, invisible_pct=0.3 if k < 3 else 0.0) for k, w in enumerate(clean)]
+    kept, reasons = drop_invisible_windows(marked)
+    assert [w.start for w in kept] == [w.start for w in clean[3:]]
+    assert reasons == ["dropped 3 windows with measured invisible usage"]
+    fit = fit_cost_model(SEVEN_DAY, marked, clock, drop_invisible=True)
+    assert fit.n_windows == 17
+    assert "dropped 3 windows with measured invisible usage" in fit.reasons
+
+
+def test_filter_is_off_by_default(clock: FakeClock) -> None:
+    dirty = _with_invisible(_synthetic_windows(40, WEEKLY_TRUE, seed=6, bucket=SEVEN_DAY), every=4, extra=4.0)
+    assert fit_cost_model(SEVEN_DAY, dirty, clock).n_windows == 40
+
+
+def test_with_surface_invisible_measures_the_rise_per_window() -> None:
+    h = timedelta(hours=1)
+    windows = [
+        FitWindow(SEVEN_DAY, T0, T0 + h, 1.0, {"opus": TokenCounts(input=1)}),
+        FitWindow(SEVEN_DAY, T0 + h, T0 + 2 * h, 1.0, {"opus": TokenCounts(input=1)}),
+        FitWindow(SEVEN_DAY, T0 + 2 * h, T0 + 3 * h, 1.0, {"opus": TokenCounts(input=1)}),
+        FitWindow(SEVEN_DAY, T0 - 2 * h, T0 - h, 1.0, {"opus": TokenCounts(input=1)}),  # before any point
+    ]
+    surfaces = [
+        SurfacePoint(T0, 2.0),
+        SurfacePoint(T0 + h, 2.0),
+        SurfacePoint(T0 + 90 * timedelta(minutes=1), 3.5),  # chat between readings: counts at the end
+        SurfacePoint(T0 + 2 * h, 3.5),
+        SurfacePoint(T0 + 3 * h, 0.0),  # dropped (reset): unknown
+    ]
+    out = with_surface_invisible(windows, surfaces)
+    assert [w.invisible_pct for w in out] == [0.0, 1.5, None, None]
+    assert [w.start for w in out] == [w.start for w in windows]
