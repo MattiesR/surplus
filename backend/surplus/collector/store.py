@@ -345,6 +345,11 @@ def latest_cost_model(session: Session, bucket: str) -> CostModelFit | None:
     )
 
 
+def cost_model_buckets(session: Session) -> list[str]:
+    """Buckets with at least one stored cost model fit."""
+    return list(session.scalars(select(CostModelRow.bucket).distinct().order_by(CostModelRow.bucket)))
+
+
 def latest_cost_model_fit_at(session: Session) -> datetime | None:
     return session.scalar(select(func.max(CostModelRow.ts_fitted)))
 

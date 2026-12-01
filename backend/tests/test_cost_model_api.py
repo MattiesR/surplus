@@ -1,0 +1,102 @@
+"""GET /api/cost-model (T-013): coefficients, R², the low-confidence flag and the last fit time."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from surplus.api.app import create_app
+from surplus.api.auth import load_or_create_token
+from surplus.clock import FakeClock
+from surplus.collector.service import COST_MODEL_REFIT_EVERY, Collector
+from surplus.collector.store import save_cost_model
+from surplus.config import Paths, Settings
+from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, TokenCounts
+from surplus.predictor.cost_model import MIN_WINDOWS, R2_THRESHOLD, FitWindow, fit_cost_model
+
+from conftest import T0
+
+BASE = "http://127.0.0.1:8765"
+OPUS = 1e-5
+
+
+@pytest.fixture
+def client(paths: Paths, clock: FakeClock) -> Iterator[TestClient]:
+    app = create_app(paths, Settings(), clock, background=False)
+    with TestClient(app, base_url=BASE) as c:
+        token = load_or_create_token(paths.api_token_file)
+        assert c.get(f"/auth?token={token}", follow_redirects=False).status_code == 303
+        yield c
+
+
+def _collector(client: TestClient) -> Collector:
+    collector = client.app.state.collector  # type: ignore[attr-defined]
+    assert isinstance(collector, Collector)
+    return collector
+
+
+def _windows(bucket: str, n: int) -> list[FitWindow]:
+    return [
+        FitWindow(bucket, T0, T0, OPUS * 100 * k, {"opus": TokenCounts(input=100 * k)})
+        for k in range(1, n + 1)
+    ]
+
+
+def test_requires_auth(paths: Paths, clock: FakeClock) -> None:
+    app = create_app(paths, Settings(), clock, background=False)
+    with TestClient(app, base_url=BASE) as c:
+        assert c.get("/api/cost-model").status_code == 401
+
+
+def test_empty_before_any_fit(client: TestClient) -> None:
+    body = client.get("/api/cost-model").json()
+    assert body["fits"] == []
+    assert body["last_fit_at"] is None
+    assert body["next_fit_at"] is None
+    assert body["r2_threshold"] == R2_THRESHOLD
+    assert body["min_windows"] == MIN_WINDOWS
+    assert body["refit_every_hours"] == COST_MODEL_REFIT_EVERY.total_seconds() / 3600
+
+
+def test_reports_latest_fit_per_bucket(client: TestClient, clock: FakeClock) -> None:
+    collector = _collector(client)
+    with collector.sm.begin() as session:
+        save_cost_model(session, fit_cost_model(SEVEN_DAY, _windows(SEVEN_DAY, 3), clock))
+        save_cost_model(session, fit_cost_model(FIVE_HOUR, _windows(FIVE_HOUR, 2), clock))
+    clock.advance(timedelta(hours=1))
+    with collector.sm.begin() as session:
+        save_cost_model(session, fit_cost_model(FIVE_HOUR, _windows(FIVE_HOUR, 10), clock))
+
+    body = client.get("/api/cost-model").json()
+    assert [f["bucket"] for f in body["fits"]] == [FIVE_HOUR, SEVEN_DAY]
+    five, week = body["fits"]
+
+    # The newer 5-hour fit wins: enough windows, exact data → trustworthy.
+    assert five["n_windows"] == 10
+    assert five["low_confidence"] is False
+    assert five["r2"] == pytest.approx(1.0)
+    assert five["weights"]["input"] == 1.0
+    coefs = {c["family"]: c for c in five["coefficients"]}
+    assert [c["family"] for c in five["coefficients"]] == ["haiku", "sonnet", "opus", "other"]
+    assert coefs["opus"]["source"] == "fit"
+    assert coefs["opus"]["pct_per_weighted_token"] == pytest.approx(OPUS, rel=1e-6)
+    assert coefs["opus"]["n_windows"] == 10
+    assert coefs["haiku"]["source"] == "prior"
+
+    # Too few windows: flagged, with the reason.
+    assert week["low_confidence"] is True
+    assert any("only 3 windows" in r for r in week["reasons"])
+
+    latest = T0 + timedelta(hours=1)
+    assert body["last_fit_at"].startswith(latest.isoformat()[:19])
+    assert body["next_fit_at"].startswith((latest + COST_MODEL_REFIT_EVERY).isoformat()[:19])
+
+
+def test_last_fit_counts_attempts_that_stored_nothing(client: TestClient, clock: FakeClock) -> None:
+    assert _collector(client).refit_cost_models() == []
+    body = client.get("/api/cost-model").json()
+    assert body["fits"] == []
+    assert body["last_fit_at"].startswith(T0.isoformat()[:19])
