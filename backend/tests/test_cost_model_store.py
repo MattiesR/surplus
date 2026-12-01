@@ -15,6 +15,7 @@ from surplus.collector.store import (
     cost_model_inputs,
     insert_events,
     insert_readings,
+    insert_snapshot,
     latest_cost_model,
     save_cost_model,
 )
@@ -23,10 +24,13 @@ from surplus.db.models import CostModelRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import (
     FIVE_HOUR,
+    SEVEN_DAY,
     LimitReading,
     ReadingSource,
+    SurfaceShare,
     TokenCounts,
     UsageEvent,
+    UsageSnapshot,
     UsageSourceKind,
 )
 from surplus.predictor.cost_model import (
@@ -177,3 +181,68 @@ def test_activity_from_manual_events(sm: sessionmaker[Session], paths: Paths, cl
     clock.set(T0 - timedelta(minutes=8))
     a = col.activity()
     assert a.active and "manual Claude Code use 4 min ago" in (a.reason or "")
+
+
+# ------------------------------------------------------------------ invisible usage in the weekly fit (ADR 0023)
+
+WEEKLY_OPUS = 2e-7  # % of the weekly limit per weighted opus token
+
+
+def _seed_weekly(sm: sessionmaker[Session]) -> None:
+    """Two days of 15-min weekly readings; every 8th window also has 1.5 points of chat (invisible) usage,
+    which the probe's surface breakdown shows."""
+    rng = np.random.default_rng(5)
+    start = T0 - timedelta(days=2)
+    reset = T0 + timedelta(days=3)
+    used = chat = 0.0
+    events = []
+    for k in range(4 * 48):
+        ts = start + timedelta(minutes=15 * k)
+        with sm.begin() as session:
+            insert_snapshot(
+                session,
+                UsageSnapshot(
+                    ts=ts,
+                    subscription_type="max",
+                    readings=[
+                        LimitReading(
+                            ts=ts, bucket=SEVEN_DAY, used_pct=used, resets_at=reset, source=ReadingSource.PROBE
+                        )
+                    ],
+                    weekly_breakdown=[
+                        SurfaceShare(key="claude_code", display_name="Claude Code", pct_of_limit=used - chat),
+                        SurfaceShare(key="chat", display_name="Chat", pct_of_limit=chat),
+                    ],
+                ),
+            )
+        t = TokenCounts(input=int(rng.integers(1, 20_000)), output=int(rng.integers(0, 200_000)))
+        events.append(
+            UsageEvent(
+                message_id=f"w{k}",
+                ts=ts + timedelta(minutes=3),
+                source=UsageSourceKind.CC_LOG,
+                session_id="s",
+                model="claude-opus-5-5",
+                tokens=t,
+            )
+        )
+        used += WEEKLY_OPUS * PRICE_RATIO_WEIGHTS.apply(t)
+        if k % 8 == 0:
+            used += 1.5
+            chat += 1.5
+    with sm.begin() as session:
+        insert_events(session, events)
+
+
+def test_weekly_refit_drops_windows_with_invisible_usage(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    _seed_weekly(sm)
+    (fit,) = _collector(sm, paths, clock).refit_cost_models()
+    assert fit.bucket == SEVEN_DAY
+    assert fit.coefficients["opus"].pct_per_weighted_token == pytest.approx(WEEKLY_OPUS, rel=1e-3)
+    assert fit.n_windows == 4 * 48 - 1 - 24
+    assert "dropped 24 windows with measured invisible usage" in fit.reasons
+    stored = _collector(sm, paths, clock).cost_model(SEVEN_DAY)
+    assert stored is not None
+    assert stored.reasons == fit.reasons
