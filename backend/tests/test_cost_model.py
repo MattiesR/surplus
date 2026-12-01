@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from surplus.clock import FakeClock
+from surplus.collector.split import SurfacePoint
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, LimitReading, ReadingSource, TokenCounts
 from surplus.predictor.cost_model import (
     FAMILIES,
@@ -27,7 +28,6 @@ from surplus.predictor.cost_model import (
     r_squared,
     with_surface_invisible,
 )
-from surplus.collector.split import SurfacePoint
 
 from conftest import T0
 

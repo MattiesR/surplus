@@ -28,6 +28,6 @@ margins when R² < 0.7. Several details were open.
 
 ## Consequences
 - The fitted percent includes usage Claude Code cannot see (claude.ai chat etc.). That shows up as a lower R²
-  and therefore wider margins, not as a silent bias. Filtering windows with invisible usage is a follow-up.
+  and therefore wider margins, not as a silent bias. Weekly fits now drop windows with invisible usage (ADR 0023).
 - For model-scoped buckets (`weekly_model:<name>`) the prior charges other families too; this over-estimates
   agent spend, which is the safe direction.

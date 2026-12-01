@@ -50,7 +50,7 @@ MAX_WINDOW = timedelta(hours=6)
 RESET_TOLERANCE = timedelta(minutes=5)
 
 # Invisible-usage filter (ADR 0023). A window is "unexplained" when its rise exceeds the prediction by more
-# than max(INVISIBLE_ABS_TOL, INVISIBLE_REL_TOL × prediction). Readings are whole percent, so two readings
+# than max(INVISIBLE_ABS_TOL, INVISIBLE_REL_TOL * prediction). Readings are whole percent, so two readings
 # can be off by up to one point from rounding alone: the absolute tolerance must cover that.
 INVISIBLE_ABS_TOL = 1.0
 INVISIBLE_REL_TOL = 0.5
@@ -326,7 +326,7 @@ def drop_invisible_windows(
 
     1. Measured: the probe's surface breakdown shows the invisible share rising during the window.
     2. Unexplained: the rise exceeds the NNLS prediction from the remaining windows by more than
-       `max(abs_tol, rel_tol × prediction)`. Invisible usage only ever adds to a rise, so the test is
+       `max(abs_tol, rel_tol * prediction)`. Invisible usage only ever adds to a rise, so the test is
        one-sided. It is repeated until the kept set is stable (a dropped window may come back), only runs
        with at least `min_windows` windows, and gives up (keeps everything) when more than `max_share` of
        the windows look unexplained: then the model is off, and keeping them over-estimates spend.
@@ -347,10 +347,9 @@ def drop_invisible_windows(
     for _ in range(MAX_TRIM_ROUNDS):
         pred = x @ _solve(x[keep], y[keep])
         unexplained = y - pred > np.maximum(abs_tol, rel_tol * pred)
-        if unexplained.sum() > max_share * len(rest):
-            reasons.append(
-                f"{int(unexplained.sum())} of {len(rest)} windows unexplained by tokens: kept all (conservative)"
-            )
+        n_bad = int(unexplained.sum())
+        if n_bad > max_share * len(rest):
+            reasons.append(f"{n_bad} of {len(rest)} windows unexplained by tokens: kept all (conservative)")
             return rest, reasons
         if np.array_equal(~unexplained, keep):
             break

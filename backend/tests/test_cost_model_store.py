@@ -206,7 +206,11 @@ def _seed_weekly(sm: sessionmaker[Session]) -> None:
                     subscription_type="max",
                     readings=[
                         LimitReading(
-                            ts=ts, bucket=SEVEN_DAY, used_pct=used, resets_at=reset, source=ReadingSource.PROBE
+                            ts=ts,
+                            bucket=SEVEN_DAY,
+                            used_pct=used,
+                            resets_at=reset,
+                            source=ReadingSource.PROBE,
                         )
                     ],
                     weekly_breakdown=[
