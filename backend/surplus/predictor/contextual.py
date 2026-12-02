@@ -3,7 +3,8 @@
 It forecasts the user's usage of one bucket per 15-min slot over the next few hours, from a forecast origin
 (the moment the forecast is made). Features, all known at the origin:
 
-- the target slot's time of day and weekday (local time), and how many slots ahead of the origin it is;
+- the target slot's time of day and weekday (local time), how many slots ahead of the origin it is, and the
+  origin's time of day;
 - the user's usage in the last 1 h, 4 h and 24 h before the origin;
 - this week's usage so far (since Monday 00:00 local) minus the average of past weeks at the same point.
 
@@ -31,7 +32,16 @@ FloatArray = npt.NDArray[np.float64]
 IntArray = npt.NDArray[np.int64]
 
 HORIZON_SLOTS = 20  # 5 hours: the window whose forecast sets agents' hard stops
-FEATURES = ("time_of_day", "weekday", "lead", "last_1h", "last_4h", "last_24h", "week_vs_normal")
+FEATURES = (
+    "time_of_day",
+    "weekday",
+    "lead",
+    "origin_time_of_day",
+    "last_1h",
+    "last_4h",
+    "last_24h",
+    "week_vs_normal",
+)
 SLOTS_PER_WEEK = 7 * SLOTS_PER_DAY
 PAST_WEEKS = 4  # weeks averaged for "normal" week-so-far usage
 
@@ -65,9 +75,7 @@ class UsageSeries:
     tz: tzinfo
 
     @classmethod
-    def build(
-        cls, observations: Iterable[SlotObservation], end: datetime, tz: tzinfo = UTC
-    ) -> UsageSeries:
+    def build(cls, observations: Iterable[SlotObservation], end: datetime, tz: tzinfo = UTC) -> UsageSeries:
         """Completed slots before `end` only; several observations of one slot are summed."""
         stop = slot_floor(end)
         by_slot: dict[datetime, float] = {}
@@ -128,7 +136,10 @@ def feature_row(
     series: UsageSeries, lags: tuple[float, float, float, float], target: datetime, lead: int
 ) -> list[float]:
     local = ensure_utc(target).astimezone(series.tz)
-    return [float(local.hour * 4 + local.minute // 15), float(local.weekday()), float(lead), *lags]
+    tod = local.hour * 4 + local.minute // 15
+    # The origin's time of day lets one split read the lags in context ("nothing by 12:00" means a day off).
+    origin_tod = (tod - lead) % SLOTS_PER_DAY
+    return [float(tod), float(local.weekday()), float(lead), float(origin_tod), *lags]
 
 
 def training_set(

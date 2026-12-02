@@ -17,6 +17,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from surplus.clock import Clock, FakeClock
 from surplus.collector import reset_watcher
+from surplus.collector.forecast_store import (
+    latest_backtest,
+    latest_backtest_at,
+    save_backtest,
+    save_forecast,
+    stored_forecasts,
+)
 from surplus.collector.sources.probe import ProbeError, run_probe
 from surplus.collector.sources.statusline import ingest_spool
 from surplus.collector.split import (
@@ -58,6 +65,7 @@ from surplus.domain.models import (
 )
 from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR
 from surplus.predictor.activity import RECENT_JUMP, Activity, ReadingRise, user_activity
+from surplus.predictor.backtest import BACKTEST_WEEKS, BacktestReport, backtest, stored_loss, with_stored
 from surplus.predictor.baseline import SeasonalBaseline, SlotObservation, fit_baseline
 from surplus.predictor.cost_model import CostModelFit, build_windows, estimate_pct, fit_cost_model
 from surplus.predictor.observations import (
@@ -79,6 +87,11 @@ COST_MODEL_HISTORY = timedelta(days=28)
 # Seasonal baseline (plan §6.1): fitted on 8 weeks (decay half-life 3 weeks), refitted hourly.
 FORECAST_HISTORY = timedelta(weeks=8)
 FORECAST_REFIT_EVERY = timedelta(hours=1)
+# Every fit stores what it forecast for the next 5 hours, the backtest horizon (ADR 0024).
+FORECAST_STORE_HORIZON = timedelta(hours=5)
+# Backtest v1 against v2 (plan §6.2) once a day, for the buckets the plan uses.
+BACKTEST_EVERY = timedelta(hours=24)
+BACKTEST_BUCKETS = (FIVE_HOUR, SEVEN_DAY)
 
 
 class Collector:
@@ -99,6 +112,7 @@ class Collector:
         self._probe_lock = asyncio.Lock()
         # A fit without coefficients stores nothing; remember the attempt so it is not retried every tick.
         self.last_cost_fit_at: datetime | None = None
+        self.last_backtest_at: datetime | None = None
         self._baselines: dict[str, SeasonalBaseline] = {}
         self._histories: dict[str, UsageHistory] = {}
         self.after_ingest: list[Callable[[], Awaitable[object]]] = []
@@ -184,6 +198,8 @@ class Collector:
                     await self.probe_once()
                 if self.cost_model_due():
                     await asyncio.to_thread(self.refit_cost_models)
+                if self.backtest_due():
+                    await asyncio.to_thread(self.run_backtests)
             except Exception:  # the loop must survive anything; errors are logged with context
                 log.exception("collector.tick_failed")
             await asyncio.sleep(self.settings.tick_seconds)
@@ -302,6 +318,8 @@ class Collector:
             del self._baselines[old]
         self._baselines[key] = model
         self._histories[bucket] = UsageHistory.build(obs)
+        with self.sm.begin() as session:
+            stored = save_forecast(session, model, model.forecast(now, now + FORECAST_STORE_HORIZON))
         log.info(
             "forecast.fitted",
             bucket=bucket,
@@ -309,6 +327,7 @@ class Collector:
             history_days=round(model.history_days, 2),
             cold_start=model.cold_start,
             template=spec or None,
+            stored_slots=stored,
         )
         return model
 
@@ -331,6 +350,44 @@ class Collector:
             del self._baselines[old]
         self._baselines[key] = model
         return model
+
+    # ------------------------------------------------------------------ backtest (plan §6.2)
+
+    def backtest_due(self) -> bool:
+        with self.sm() as session:
+            stored = latest_backtest_at(session)
+        attempts = [t for t in (stored, self.last_backtest_at) if t is not None]
+        return not attempts or self.clock.now() - max(attempts) >= BACKTEST_EVERY
+
+    def run_backtests(self) -> list[BacktestReport]:
+        """Backtest v1 against v2 over the last 4 weeks, score the stored v1 forecasts, store the scores."""
+        now = self.clock.now()
+        self.last_backtest_at = now
+        reports: list[BacktestReport] = []
+        for bucket in BACKTEST_BUCKETS:
+            obs = self.user_observations(bucket)
+            _, template = self._template(bucket)
+            report = backtest(bucket, obs, now, self.settings.tz(), template)
+            with self.sm.begin() as session:
+                stored = stored_forecasts(session, bucket, now - timedelta(weeks=BACKTEST_WEEKS), now)
+                report = with_stored(report, stored_loss(stored, obs, now))
+                save_backtest(session, report)
+            log.info(
+                "forecast.backtest",
+                bucket=bucket,
+                observations=len(obs),
+                v2_better=report.v2_better,
+                scores={
+                    s.model: {"p50": s.p50_loss, "p90": s.p90_loss, "points": s.points} for s in report.scores
+                },
+            )
+            reports.append(report)
+        self.bus.publish(Event("forecast.backtested", {"buckets": [r.bucket for r in reports]}))
+        return reports
+
+    def backtest_report(self, bucket: str) -> BacktestReport | None:
+        with self.sm() as session:
+            return latest_backtest(session, bucket)
 
     def activity(self, recent_jump: timedelta = RECENT_JUMP) -> Activity:
         """Is the user working right now? (plan §6.3)"""

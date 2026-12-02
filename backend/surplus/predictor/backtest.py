@@ -194,4 +194,6 @@ def stored_loss(
 
 
 def with_stored(report: BacktestReport, stored: ModelScore) -> BacktestReport:
-    return BacktestReport(report.bucket, report.computed_at, report.start, report.weeks, (*report.scores, stored))
+    return BacktestReport(
+        report.bucket, report.computed_at, report.start, report.weeks, (*report.scores, stored)
+    )

@@ -1,0 +1,121 @@
+"""Storage of forecast fits and backtest scores (plan §6.2, ADR 0024). An I/O adapter: no model logic."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from surplus.db.models import ForecastBacktestRow, ForecastFitRow, ForecastRow
+from surplus.predictor.backtest import BacktestReport, ModelScore
+from surplus.predictor.baseline import SeasonalBaseline, SlotForecast
+
+V1 = "v1"
+
+
+def save_forecast(session: Session, model: SeasonalBaseline, slots: Sequence[SlotForecast]) -> int:
+    """Store one fit of the seasonal baseline with the slots it forecast. A second save of the same fit
+    (same bucket and fit time) stores nothing. Returns the number of slot rows stored."""
+    exists = session.scalar(
+        select(ForecastFitRow.id).where(
+            ForecastFitRow.bucket == model.bucket,
+            ForecastFitRow.model == V1,
+            ForecastFitRow.ts_fitted == model.fitted_at,
+        )
+    )
+    if exists is not None:
+        return 0
+    fit = ForecastFitRow(
+        bucket=model.bucket,
+        model=V1,
+        ts_fitted=model.fitted_at,
+        history_days=model.history_days,
+        cold_start=model.cold_start,
+    )
+    session.add(fit)
+    session.flush()
+    session.add_all(
+        ForecastRow(
+            fit_id=fit.id, slot_start=s.slot_start, p50_pct=s.p50_pct, p90_pct=s.p90_pct, basis=str(s.basis)
+        )
+        for s in slots
+    )
+    return len(slots)
+
+
+def stored_forecasts(
+    session: Session, bucket: str, start: datetime, end: datetime, model: str = V1
+) -> dict[datetime, tuple[float, float]]:
+    """{slot_start: (p50, p90)} for slots in `[start, end)`, each from the latest fit that forecast it."""
+    stmt = (
+        select(ForecastRow.slot_start, ForecastRow.p50_pct, ForecastRow.p90_pct)
+        .join(ForecastFitRow, ForecastRow.fit_id == ForecastFitRow.id)
+        .where(
+            ForecastFitRow.bucket == bucket,
+            ForecastFitRow.model == model,
+            ForecastRow.slot_start >= start,
+            ForecastRow.slot_start < end,
+        )
+        .order_by(ForecastFitRow.ts_fitted)
+    )
+    out: dict[datetime, tuple[float, float]] = {}
+    for slot, p50, p90 in session.execute(stmt):
+        out[slot] = (p50, p90)  # later fits overwrite earlier ones
+    return out
+
+
+def forecast_fit_count(session: Session, bucket: str, since: datetime) -> int:
+    return int(
+        session.scalar(
+            select(func.count(ForecastFitRow.id)).where(
+                ForecastFitRow.bucket == bucket, ForecastFitRow.ts_fitted >= since
+            )
+        )
+        or 0
+    )
+
+
+def save_backtest(session: Session, report: BacktestReport) -> None:
+    for s in report.scores:
+        session.add(
+            ForecastBacktestRow(
+                bucket=report.bucket,
+                ts_computed=report.computed_at,
+                period_start=report.start,
+                weeks=report.weeks,
+                model=s.model,
+                p50_loss=s.p50_loss,
+                p90_loss=s.p90_loss,
+                points=s.points,
+                fits=s.fits,
+            )
+        )
+
+
+def latest_backtest(session: Session, bucket: str) -> BacktestReport | None:
+    ts = session.scalar(
+        select(func.max(ForecastBacktestRow.ts_computed)).where(ForecastBacktestRow.bucket == bucket)
+    )
+    if ts is None:
+        return None
+    rows = list(
+        session.scalars(
+            select(ForecastBacktestRow)
+            .where(ForecastBacktestRow.bucket == bucket, ForecastBacktestRow.ts_computed == ts)
+            .order_by(ForecastBacktestRow.id)
+        )
+    )
+    first = rows[0]
+    return BacktestReport(
+        bucket=bucket,
+        computed_at=first.ts_computed,
+        start=first.period_start,
+        weeks=first.weeks,
+        scores=tuple(ModelScore(r.model, r.p50_loss, r.p90_loss, r.points, r.fits) for r in rows),
+    )
+
+
+def latest_backtest_at(session: Session) -> datetime | None:
+    return session.scalar(select(func.max(ForecastBacktestRow.ts_computed)))
