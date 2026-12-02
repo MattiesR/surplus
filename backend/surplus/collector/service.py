@@ -67,6 +67,7 @@ from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR
 from surplus.predictor.activity import RECENT_JUMP, Activity, ReadingRise, user_activity
 from surplus.predictor.backtest import BACKTEST_WEEKS, BacktestReport, backtest, stored_loss, with_stored
 from surplus.predictor.baseline import SeasonalBaseline, SlotObservation, fit_baseline
+from surplus.predictor.contextual import DEFAULT_BOOST, BoostConfig
 from surplus.predictor.cost_model import CostModelFit, build_windows, estimate_pct, fit_cost_model
 from surplus.predictor.observations import (
     CostedEvent,
@@ -113,6 +114,7 @@ class Collector:
         # A fit without coefficients stores nothing; remember the attempt so it is not retried every tick.
         self.last_cost_fit_at: datetime | None = None
         self.last_backtest_at: datetime | None = None
+        self.backtest_boost: BoostConfig = DEFAULT_BOOST
         self._baselines: dict[str, SeasonalBaseline] = {}
         self._histories: dict[str, UsageHistory] = {}
         self.after_ingest: list[Callable[[], Awaitable[object]]] = []
@@ -367,7 +369,7 @@ class Collector:
         for bucket in BACKTEST_BUCKETS:
             obs = self.user_observations(bucket)
             _, template = self._template(bucket)
-            report = backtest(bucket, obs, now, self.settings.tz(), template)
+            report = backtest(bucket, obs, now, self.settings.tz(), template, boost=self.backtest_boost)
             with self.sm.begin() as session:
                 stored = stored_forecasts(session, bucket, now - timedelta(weeks=BACKTEST_WEEKS), now)
                 report = with_stored(report, stored_loss(stored, obs, now))
