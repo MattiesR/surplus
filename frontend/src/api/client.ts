@@ -26,6 +26,8 @@ export type Control = S["ControlOut"];
 export type PlanOut = S["PlanOut"];
 export type Preferences = S["PreferencesOut"];
 export type InboxQuestion = S["QuestionOut"];
+export type Backtest = S["BacktestOut"];
+export type BucketBacktest = S["BucketBacktestOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
 
 export class ApiError extends Error {
@@ -107,6 +109,7 @@ export const api = {
   continueRun: (id: number, maxFiveHourPct: number) =>
     request<Run>(`/api/runs/${id}/continue`, json("POST", { max_five_hour_pct: maxFiveHourPct })),
   plan: () => request<PlanOut>("/api/plan"),
+  backtest: () => request<Backtest>("/api/forecast/backtest"),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
   setWeeklyTarget: (target: number) =>
