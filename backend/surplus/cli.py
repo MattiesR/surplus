@@ -8,7 +8,7 @@ import os
 import shutil
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
@@ -399,6 +399,74 @@ def hours(
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(f"Working hours: {result.describe()}" if result else "Working hours removed.")
+
+
+@app.command()
+def quiet(
+    spec: Annotated[
+        str | None,
+        typer.Argument(help="e.g. 'mon-sun 22:00-24:00; mon-sun 0-7'; 'none' removes them; omit to show"),
+    ] = None,
+) -> None:
+    """Quiet hours: when no automatic run may start or keep running (ADR 0023). Manual runs are unaffected."""
+    from surplus import preferences
+
+    if spec is None:
+        current = _with_session(preferences.get_quiet_hours)
+        typer.echo(f"Quiet hours: {current.describe()}" if current else "No quiet hours set.")
+        return
+    try:
+        result = _with_session(
+            lambda s: preferences.set_quiet_hours(s, None if spec.strip().lower() == "none" else spec)
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Quiet hours: {result.describe()}" if result else "Quiet hours removed.")
+
+
+@app.command()
+def holiday(
+    first: Annotated[
+        str | None, typer.Argument(help="First day (YYYY-MM-DD), or 'off'; omit to show the current holiday")
+    ] = None,
+    last: Annotated[str | None, typer.Argument(help="Last day (YYYY-MM-DD), included")] = None,
+    allow_runs: Annotated[
+        bool,
+        typer.Option(
+            "--allow-runs/--block-runs",
+            help="Allow automatic runs at any hour while away (quiet hours too), or block them (default)",
+        ),
+    ] = False,
+) -> None:
+    """Holiday mode: block automatic runs while you are away, or let them run around the clock (ADR 0023)."""
+    from datetime import date
+
+    from surplus import preferences
+    from surplus.clock import SystemClock
+    from surplus.optimizer.quiet import holiday_from_dates
+
+    now = SystemClock().now()
+    tz = Settings.from_env().tz()
+    if first == "off":
+        had = _with_session(preferences.clear_holiday)
+        typer.echo("Holiday mode ended." if had else "No holiday was set.")
+        return
+    if first is None:
+        current = _with_session(lambda s: preferences.get_holiday(s, now))
+    else:
+        try:
+            h = holiday_from_dates(
+                date.fromisoformat(first), date.fromisoformat(last or first), allow_runs, tz, now
+            )
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        current = _with_session(lambda s: preferences.set_holiday(s, h))
+    if current is None:
+        typer.echo("No holiday set.")
+        return
+    last_day = (current.end - timedelta(microseconds=1)).astimezone(tz).date()
+    what = "automatic runs at any hour" if current.allow_runs else "no automatic runs"
+    typer.echo(f"Holiday {current.start.astimezone(tz).date()} to {last_day}: {what}.")
 
 
 @app.command()

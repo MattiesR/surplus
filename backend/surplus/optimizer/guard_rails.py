@@ -5,6 +5,8 @@ Every tick (right after log ingestion, so within a minute of the user's activity
 - **kill switch**: the user is active → runs that *Surplus* started (`trigger == "auto"`) wrap up, and no
   automatic run starts. Runs the user started by hand keep going (the user chose them; ADR 0014) but the
   start panel warns;
+- **quiet hours / holiday mode** (ADR 0023): while they block, automatic runs wrap up and none start; manual
+  runs keep going;
 - automatic starts additionally need the user's opt-in (ADR 0017), `allowed_now >= min_run_pct`, fresh reset
   times and a free slot.
 Hard stops at the 5-hour and weekly caps are enforced live by the runner on every reading.
@@ -50,6 +52,7 @@ def guard(
     max_concurrent: int,
     min_run_pct: float = MIN_RUN_PCT,
     auto_enabled: bool = True,
+    modes_block: str | None = None,  # quiet.ModeState.blocked: quiet hours or holiday mode block auto runs
 ) -> GuardDecision:
     if pause_text is not None:
         stops = tuple(Stop(r.id, ExitReason.PAUSED, pause_text) for r in active)
@@ -58,8 +61,13 @@ def guard(
         detail = activity.reason or "you are active"
         stops = tuple(Stop(r.id, ExitReason.USER_ACTIVE, detail) for r in active if r.trigger == "auto")
         return GuardDecision(stops, False, f"kill switch: {detail}")
+    mode_stops: tuple[Stop, ...] = ()
+    if modes_block is not None:
+        mode_stops = tuple(Stop(r.id, ExitReason.PAUSED, modes_block) for r in active if r.trigger == "auto")
     if not auto_enabled:
-        return GuardDecision((), False, "automatic runs are off: runs start only when you press Run")
+        return GuardDecision(mode_stops, False, "automatic runs are off: runs start only when you press Run")
+    if modes_block is not None:
+        return GuardDecision(mode_stops, False, modes_block)
     if not resets_fresh:
         return GuardDecision((), False, "no fresh reset times from Claude: waiting for a probe")
     if allowed_now is None:
