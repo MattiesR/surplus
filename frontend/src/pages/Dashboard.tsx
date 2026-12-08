@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ControlCard } from "../components/Control";
+import { QuietModesCard } from "../components/QuietModes";
 import { Gauge } from "../components/Gauge";
 import { PlanTimeline } from "../components/PlanTimeline";
 import { CalibrateCard, SourcesCard, SplitCard } from "../components/Panels";
@@ -86,6 +87,7 @@ export function Dashboard() {
         <CalibrateCard busy={manual.isPending} onSubmit={(bucket, value) => manual.mutate({ bucket, value })} />
         <WorkingHoursCard />
         <WeeklyTargetCard />
+        <QuietModesCard />
       </div>
     </div>
   );

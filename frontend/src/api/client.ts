@@ -119,6 +119,9 @@ export const api = {
     request<Control>("/api/control/pause", json("POST", duration ? { duration, reason } : { reason })),
   resume: () => request<Control>("/api/control/resume", { method: "POST" }),
   setAuto: (enabled: boolean) => request<Control>("/api/control/auto", json("POST", { enabled })),
+  setQuietHours: (spec: string | null) => request<Control>("/api/control/quiet-hours", json("PUT", { spec })),
+  setHoliday: (body: S["HolidayIn"]) => request<Control>("/api/control/holiday", json("PUT", body)),
+  clearHoliday: () => request<Control>("/api/control/holiday", { method: "DELETE" }),
   runAction: (id: number, action: "stop" | "cancel" | "merge" | "discard") =>
     request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
 };

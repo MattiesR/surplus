@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
-import { controlHeadline, PAUSE_CHOICES, type Tone } from "../lib/control";
+import { controlHeadline, modesSummary, PAUSE_CHOICES, type Tone } from "../lib/control";
 import { since } from "../lib/format";
 
 const TONE: Record<Tone, { icon: string; color: string }> = {
@@ -57,7 +57,8 @@ export function ControlCard({ now }: { now: Date }) {
           </p>
           {c.paused && c.pause_reason && <p className="muted">Reason: {c.pause_reason}</p>}
           {c.user_active && c.activity_reason && <p className="muted">{c.activity_reason}</p>}
-          {!c.paused && !c.user_active && <p className="muted">{c.reason}</p>}
+          {!c.paused && !c.user_active && !(c.auto_enabled && c.modes_block) && <p className="muted">{c.reason}</p>}
+          {modesSummary(c) && <p className="muted">{modesSummary(c)}</p>}
           {c.last_seen && !c.user_active && <p className="muted">You were last active {since(c.last_seen, now)}.</p>}
           {c.breaker_paused.length > 0 && (
             <p role="alert">

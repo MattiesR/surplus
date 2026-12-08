@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Quiet hours and holiday mode · 2026-12-08
+
+**Added**
+- Quiet hours and holiday mode for automatic runs (plan §7.3, ADR 0023). Quiet hours (`surplus quiet
+  'mon-sun 22-24; mon-sun 0-7'`, `PUT /api/control/quiet-hours`) block automatic starts and wrap up running
+  automatic runs. Holiday mode (`surplus holiday 2026-12-20 2027-01-03 [--allow-runs]`,
+  `PUT|DELETE /api/control/holiday`) either blocks automatic runs for the whole range or lets them run at any
+  hour, quiet hours included. Manual runs are never affected. The dashboard shows the state in the "Agent
+  runs" headline and has a card to set both.
+
 ## Unreleased — Phase 5: task selection and automatic runs · 2026-11-26
 
 **Added**
