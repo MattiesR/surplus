@@ -29,6 +29,8 @@ export type PlanOut = S["PlanOut"];
 export type CostModel = S["CostModelOut"];
 export type CostModelFit = S["CostModelFitOut"];
 export type Preferences = S["PreferencesOut"];
+export type ForecastModel = S["ForecastModelOut"];
+export type NearTerm = S["NearTermOut"];
 export type InboxQuestion = S["QuestionOut"];
 export type Backtest = S["BacktestOut"];
 export type BucketBacktest = S["BucketBacktestOut"];
@@ -149,6 +151,9 @@ export const api = {
   backtest: () => request<Backtest>("/api/forecast/backtest"),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
+  forecastModel: () => request<ForecastModel>("/api/forecast/model"),
+  setForecastModel: (model: "v1" | "v2") =>
+    request<ForecastModel>("/api/forecast/model", json("PUT", { model })),
   setWeeklyTarget: (target: number) =>
     request<Preferences>("/api/preferences/weekly-target", json("PUT", { target })),
   setForecastRisk: (risk: ForecastRisk) =>

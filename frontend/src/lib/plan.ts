@@ -1,4 +1,5 @@
 import type { components } from "../api/schema";
+import { bucketLabel } from "./format";
 
 export type PlanState = components["schemas"]["PlanOut"];
 export type PlanWindow = components["schemas"]["WindowOut"];
@@ -45,4 +46,11 @@ export function weeklySummary(p: PlanState): string {
   return planned >= surplus - 0.05
     ? `${surplus}% of the week planned for agents`
     : `${planned}% of ${surplus}% planned (the windows are full)`;
+}
+
+/** Which model forecasts each bucket's next 5 hours, and why (ADR 0029). */
+export function nearTermReasons(p: Pick<PlanState, "near_term">): string[] {
+  return p.near_term.map(
+    (n) => `${bucketLabel(n.bucket)}, next 5 h forecast by ${n.live}: ${n.reasons[0] ?? ""}`.trim(),
+  );
 }

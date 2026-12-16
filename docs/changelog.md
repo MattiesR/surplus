@@ -116,6 +116,22 @@
   were actually stored. It runs once a day in the collector and its scores are stored
   (`forecast_backtest`). The report is at `GET /api/forecast/backtest` and on a "Forecast backtest"
   dashboard card.
+## Unreleased — promotion path for the v2 forecast · 2026-12-16
+
+**Added**
+- Promotion path for v2 in the near-term plan (ADR 0029, plan §6.2):
+  - A pure gate (`predictor/promotion.py`): a fresh (≤ 24 h) backtest over the last 4 weeks, at least 500
+    scored slots, and a v2 pinball loss strictly below v1's.
+  - Promotion is by hand only: the Forecast model card, or `PUT /api/forecast/model`. Both refuse unless
+    v2 wins the 5-hour backtest. `surplus forecast-model` shows the choice, and `surplus forecast-model v1` goes
+    back.
+  - The plan checks the gate again every time. A promoted v2 replaces only the next 5 h of each bucket's
+    forecast, and only when it is complete and valid. Otherwise v1 is used, with the reason in `/api/plan`
+    (`near_term`) and the timeline.
+  - The v2 model plugs in through `ContextualForecaster`. Without one (as on this branch) v1 stays live.
+- Tests: gate cases, the splice (hypothesis: the slot grid and the rest of the week never change), the plan
+  service with a fake v2, the API (409 before it wins, promote, fall back, demote), the CLI, and vitest for
+  the card.
 
 ## Unreleased — Phase 5: task selection and automatic runs · 2026-11-26
 

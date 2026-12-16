@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel
+import structlog
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
+from surplus import preferences
+from surplus.domain.events import Event
+from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.planning import PlanService
+from surplus.predictor.promotion import ForecastModel
 
 router = APIRouter(prefix="/api", tags=["plan"])
+log = structlog.get_logger(__name__)
 
 
 class WindowOut(BaseModel):
@@ -38,6 +45,13 @@ class ForecastOut(BaseModel):
     basis: str
 
 
+class NearTermOut(BaseModel):
+    bucket: str
+    preferred: str = Field(description="v1 or v2: the model the user chose")
+    live: str = Field(description="v1 or v2: the model that forecasts this bucket's next 5 h in this plan")
+    reasons: list[str]
+
+
 class PlanOut(BaseModel):
     available: bool
     unavailable: str | None
@@ -55,6 +69,7 @@ class PlanOut(BaseModel):
     weekly: WeeklyOut | None = None
     windows: list[WindowOut] = []
     forecast: list[ForecastOut] = []
+    near_term: list[NearTermOut] = []
 
 
 @router.get("/plan")
@@ -102,4 +117,92 @@ def get_plan(request: Request) -> PlanOut:
             ForecastOut(start=f.slot_start, p50=f.p50_pct, p90=f.p90_pct, basis=str(f.basis))
             for f in live.forecast
         ],
+        near_term=[
+            NearTermOut(
+                bucket=c.bucket, preferred=c.preferred.value, live=c.live.value, reasons=list(c.reasons)
+            )
+            for c in live.near_term
+        ],
     )
+
+
+# ---------------------------------------------------------------- the promotion path for v2 (ADR 0029)
+
+PROMOTION_BUCKET = FIVE_HOUR  # its near-term forecast sets the agents' hard stops
+
+
+class PromotionBacktestOut(BaseModel):
+    computed_at: datetime
+    window_start: datetime
+    window_end: datetime
+    points: int
+    v1_loss: float
+    v2_loss: float
+
+
+class BucketVerdictOut(BaseModel):
+    bucket: str
+    eligible: bool = Field(description="v2 beats v1 on the backtest now, so it may forecast this bucket")
+    reasons: list[str]
+    backtest: PromotionBacktestOut | None
+
+
+class ForecastModelOut(BaseModel):
+    preferred: str = Field(description="v1 or v2: the near-term model the user chose")
+    can_promote: bool = Field(description="v2 beats v1 on the 5-hour backtest, so it may be promoted now")
+    buckets: list[BucketVerdictOut]
+
+
+class ForecastModelIn(BaseModel):
+    model: Literal["v1", "v2"]
+
+
+def _forecast_model(request: Request) -> ForecastModelOut:
+    svc: PlanService = request.app.state.planner
+    with svc.sm() as session:
+        preferred = preferences.forecast_model(session)
+    buckets: list[BucketVerdictOut] = []
+    for bucket in (FIVE_HOUR, SEVEN_DAY):
+        score, verdict = svc.backtest(bucket)
+        buckets.append(
+            BucketVerdictOut(
+                bucket=bucket,
+                eligible=verdict.eligible,
+                reasons=list(verdict.reasons),
+                backtest=None
+                if score is None
+                else PromotionBacktestOut(
+                    computed_at=score.computed_at,
+                    window_start=score.window_start,
+                    window_end=score.window_end,
+                    points=score.points,
+                    v1_loss=score.v1_loss,
+                    v2_loss=score.v2_loss,
+                ),
+            )
+        )
+    can = next(b.eligible for b in buckets if b.bucket == PROMOTION_BUCKET)
+    return ForecastModelOut(preferred=preferred.value, can_promote=can, buckets=buckets)
+
+
+@router.get("/forecast/model")
+def get_forecast_model(request: Request) -> ForecastModelOut:
+    """The near-term forecast model: the user's choice and the backtest verdict per bucket."""
+    return _forecast_model(request)
+
+
+@router.put("/forecast/model")
+def put_forecast_model(request: Request, body: ForecastModelIn) -> ForecastModelOut:
+    """Promote v2 by hand (only while it beats v1 on the 5-hour backtest), or go back to v1 (always)."""
+    svc: PlanService = request.app.state.planner
+    model = ForecastModel(body.model)
+    if model is ForecastModel.V2:
+        verdict = svc.verdict(PROMOTION_BUCKET)
+        if not verdict.eligible:
+            log.info("forecast.promotion_refused", reasons=list(verdict.reasons))
+            raise HTTPException(409, "v2 cannot be promoted: " + "; ".join(verdict.reasons))
+    with svc.sm.begin() as session:
+        preferences.set_forecast_model(session, model)
+    log.info("forecast.model", model=model.value)
+    request.app.state.collector.bus.publish(Event("limits.updated", {"source": "forecast_model"}))
+    return _forecast_model(request)

@@ -53,6 +53,7 @@ class SlotBasis(StrEnum):
     COLD_START = "cold_start"  # max of comparable time-of-day slots (and the template, if higher)
     TEMPLATE = "template"  # no comparable observation: the user's working-hours template
     NO_DATA = "no_data"  # nothing known: assume the whole window could be used
+    CONTEXTUAL = "contextual"  # the promoted v2 model's near-term forecast (ADR 0029), never from this module
 
 
 @dataclass(frozen=True)
