@@ -10,13 +10,23 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from surplus import preferences
-from surplus.dispatcher import Dispatcher
+from surplus.dispatcher import Dispatcher, Waiting
 from surplus.domain.events import Event
 from surplus.optimizer import control
 from surplus.optimizer.budget import MIN_WEEKLY_TARGET
 
 router = APIRouter(prefix="/api", tags=["control"])
 log = structlog.get_logger(__name__)
+
+
+class WaitingOut(BaseModel):
+    """Automatic runs are idle because they wait on the user (T-043): counts of open tasks held back."""
+
+    review: int = Field(description="open tasks held back because a run of them waits for your review")
+    answer: int = Field(description="open tasks held back by a question in the Inbox")
+    proposed: int = Field(description="tasks an agent proposed that you have not accepted yet")
+    review_runs: list[int] = Field(description="runs awaiting review that hold a task back, oldest first")
+    proposed_projects: list[str] = Field(description="projects with proposed tasks")
 
 
 class ControlOut(BaseModel):
@@ -35,6 +45,10 @@ class ControlOut(BaseModel):
     run_while_active: bool  # automatic runs go on while the user works (ADR 0024)
     parallel_runs: int  # runs that may work at once (ADR 0024)
     max_parallel_runs: int
+    waiting: WaitingOut | None = Field(
+        default=None,
+        description="set only when automatic runs could start but are idle because they wait on you",
+    )
 
 
 class PauseIn(BaseModel):
@@ -68,6 +82,19 @@ def _out(d: Dispatcher) -> ControlOut:
         run_while_active=st.run_while_active,
         parallel_runs=st.parallel_runs,
         max_parallel_runs=preferences.MAX_PARALLEL_RUNS,
+        waiting=_waiting(st.waiting),
+    )
+
+
+def _waiting(w: Waiting | None) -> WaitingOut | None:
+    if w is None:
+        return None
+    return WaitingOut(
+        review=w.review,
+        answer=w.answer,
+        proposed=w.proposed,
+        review_runs=list(w.review_runs),
+        proposed_projects=list(w.proposed_projects),
     )
 
 
