@@ -56,11 +56,45 @@ def _irregular(start: datetime, slots: int, rng: random.Random) -> list[float]:
     return out
 
 
+def _deadline_weeks(start: datetime, slots: int, rng: random.Random) -> list[float]:
+    """Like this machine's user (ADR 0025): busy weekdays (~30-45% of the week), and in about one week in
+    three a deadline that fills the last two days before the Wednesday 20:00 reset (~85-100% of that week).
+    The hard case for a forecast that learns from past weeks: the heavy part comes at the end."""
+    out = []
+    deadline = False
+    for i in range(slots):
+        ts = start + i * SLOT
+        if (ts.weekday() == 2 and ts.hour == 20 and ts.minute == 0) or i == 0:
+            deadline = rng.random() < 0.34
+        to_reset = (2 - ts.weekday()) % 7 * 24 + (20 - ts.hour) - ts.minute / 60
+        if deadline and 0 < to_reset <= 48 and 8 <= ts.hour < 23:
+            out.append(rng.uniform(4.0, 6.0) if rng.random() < 0.9 else 0.0)
+            continue
+        busy = ts.weekday() < 5 and 9 <= ts.hour < 18 and rng.random() < 0.5
+        evening = 19 <= ts.hour < 23 and rng.random() < 0.15
+        out.append(rng.uniform(2.0, 5.0) if busy else rng.uniform(1.0, 3.0) if evening else 0.0)
+    return out
+
+
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
         Profile("light", "weekdays 09-17, short bursts, ~6% of the week", _light),
         Profile("heavy-weekday", "weekdays 08-20, nearly continuous, ~65% of the week", _heavy_weekday),
         Profile("irregular", "evenings and weekends in 1-3 h sessions, ~20% of the week", _irregular),
+    )
+}
+
+# Profiles that show a trade-off rather than a contract: no forecast from past weeks can see an unannounced
+# deadline coming, so agent spend earlier in such a week can leave the user short (ADR 0025). Reported by
+# `surplus simulate --profile deadline-weeks`, not held to 0 incidents.
+STRESS_PROFILES: dict[str, Profile] = {
+    p.name: p
+    for p in (
+        Profile(
+            "deadline-weeks",
+            "busy weekdays (~40%), and one week in three a 2-day deadline before the reset (~90%)",
+            _deadline_weeks,
+        ),
     )
 }

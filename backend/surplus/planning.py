@@ -59,6 +59,9 @@ class PlanService:
         with self.sm() as session:
             readings = {r.bucket: r for r in latest_readings(session)}
             target = preferences.weekly_target(session)
+            while_active = preferences.run_while_active(session)
+            risk = preferences.forecast_risk(session)
+        quantile = preferences.RISK_QUANTILE[risk]
         five, week = readings.get(FIVE_HOUR), readings.get(SEVEN_DAY)
         missing = [
             name for name, r in (("5-hour", five), ("weekly", week)) if r is None or r.resets_at is None
@@ -81,11 +84,17 @@ class PlanService:
             )
         )
         trustworthy = bool(fit5 and fitw and not fit5.low_confidence and not fitw.low_confidence)
-        conversion = weekly_per_five_from_fits(_fitted(fit5), _fitted(fitw), trustworthy)
+        # Claude's own two readings beat any estimate of their ratio (ADR 0025).
+        conversion = self.collector.measured_conversion() or weekly_per_five_from_fits(
+            _fitted(fit5), _fitted(fitw), trustworthy
+        )
         history = self.collector.usage_history(SEVEN_DAY)
-        need = span_need(history.past_spans(min(now + NEAR_TERM, weekly_reset), weekly_reset))
-        trend = self._trend(weekly_reset, history)
+        need = span_need(
+            history.past_spans(min(now + NEAR_TERM, weekly_reset), weekly_reset), quantile=quantile
+        )
+        trend = self._trend(weekly_reset, history, quantile)
         activity = self.collector.activity()
+        budget = BudgetConfig.for_target(target)
         p = plan(
             PlanInputs(
                 now=now,
@@ -99,7 +108,7 @@ class PlanService:
                 user_active=activity.active,
                 weekly_per_five=conversion.weekly_per_five,
                 weekly_trend=trend,
-                config=BudgetConfig.for_target(target),
+                config=budget.sharing_while_active() if while_active else budget,
                 weekly_need=need,
             )
         )
@@ -117,15 +126,17 @@ class PlanService:
             conversion=conversion.source,
             trend=round(trend, 2),
             user_active=activity.active,
+            run_while_active=while_active,
             five_used=five.used_pct,
             weekly_used=week.used_pct,
             weekly_target=target,
+            forecast_risk=risk,
             weekly_need=None if need is None else round(need, 2),
             weekly_cap=p.weekly.cap,
         )
         return LivePlan(p, None, conf, conversion, trend, activity.active, tuple(f5), drift)
 
-    def _trend(self, weekly_reset: datetime, history: UsageHistory) -> float:
+    def _trend(self, weekly_reset: datetime, history: UsageHistory, quantile: float | None = None) -> float:
         """This week's user usage so far against the forecast made at the week's start, or against the most
         any past week had used by this point, whichever is lower (ADR 0022)."""
         week_start = weekly_reset - WEEK
@@ -137,7 +148,7 @@ class PlanService:
         )
         reference = self.collector.week_start_model(SEVEN_DAY, week_start)
         predicted = sum(f.p90_pct for f in reference.forecast(week_start, now))
-        past = span_need(history.past_spans(week_start, now))
+        past = span_need(history.past_spans(week_start, now), quantile=quantile)
         if past is not None:
             predicted = min(predicted, past)
         return usage_trend(observed, predicted)

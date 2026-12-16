@@ -67,6 +67,44 @@ def test_auto_start_needs_room_fresh_resets_and_a_free_slot(
     assert not off.auto_start and "off" in off.reason
 
 
+def test_while_active_keeps_automatic_runs_going_and_may_start() -> None:
+    """ADR 0024: the user lets agents run while they work. Nothing stops, starts are allowed, and the reason
+    says so."""
+    d = guard(BUSY, None, [ActiveRun(2, "auto")], 20.0, True, 2, while_active=True)
+    assert d.stops == () and d.auto_start
+    assert d.reason.startswith("you are active, and agents may run while you work")
+    assert d.room == pytest.approx(10.0)  # shared with the run that is already working
+    assert guard(BUSY, None, RUNS, 50.0, True, 1, while_active=True).stops == ()
+    # The pause still beats everything.
+    paused = guard(BUSY, "paused until you resume", RUNS, 50.0, True, 2, while_active=True)
+    assert len(paused.stops) == 2 and not paused.auto_start
+
+
+def test_automatic_runs_stop_when_the_plan_has_no_room_left() -> None:
+    d = guard(IDLE, None, RUNS, 0.0, True, 2)
+    assert [(s.run_id, s.reason) for s in d.stops] == [(2, ExitReason.BUDGET)]  # manual runs keep going
+    assert not d.auto_start and "no room left" in d.reason
+    assert guard(IDLE, None, RUNS, None, True, 2).stops == ()  # no plan: the runner's hard stops still hold
+    assert guard(IDLE, None, [ActiveRun(1, "manual")], 0.0, True, 2).stops == ()
+
+
+@pytest.mark.parametrize(
+    ("allowed", "active", "limit", "start", "room", "why"),
+    [
+        (12.0, [ActiveRun(1, "auto")], 2, True, 6.0, "6.0 for a run next to 1 running"),
+        (8.0, [ActiveRun(1, "auto")], 2, False, None, "shared by 2 runs; a run needs 5"),
+        (50.0, [ActiveRun(1, "auto"), ActiveRun(2, "manual")], 2, False, None, "2 runs are in progress"),
+        (50.0, [ActiveRun(1, "manual")], 1, False, None, "a run is in progress"),
+        (50.0, [], 3, True, 50.0, "50.0 pp of the 5-hour window allowed now"),
+    ],
+)
+def test_parallel_runs_share_the_plan(
+    allowed: float, active: list[ActiveRun], limit: int, start: bool, room: float | None, why: str
+) -> None:
+    d = guard(IDLE, None, active, allowed, True, limit)
+    assert d.auto_start is start and d.room == room and why in d.reason, d.reason
+
+
 def test_breaker() -> None:
     fails = [FinishedRun(i, True) for i in (3, 4, 5)]
     assert breaker_trips(fails, None)

@@ -72,11 +72,16 @@ class UsageHistory:
         return out
 
 
-def span_need(values: Sequence[float], min_weeks: int = MIN_WEEKS) -> float | None:
-    """The user's need for the stretch: the highest past total (P90 from `QUANTILE_FROM` weeks on)."""
+def span_need(
+    values: Sequence[float], min_weeks: int = MIN_WEEKS, quantile: float | None = None
+) -> float | None:
+    """The user's need for the stretch: the highest past total (P90 from `QUANTILE_FROM` weeks on), or the
+    given quantile of the past totals."""
     if len(values) < min_weeks:
         return None
     ordered = sorted(values)
+    if quantile is not None:
+        return ordered[max(0, math.ceil(quantile * len(ordered)) - 1)]
     if len(ordered) < QUANTILE_FROM:
         return ordered[-1]
     return ordered[math.ceil(0.9 * len(ordered)) - 1]

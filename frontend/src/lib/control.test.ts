@@ -14,6 +14,9 @@ const base: ControlState = {
   checked_at: "2026-11-26T10:00:00Z",
   breaker_paused: [],
   auto_enabled: true,
+  run_while_active: false,
+  parallel_runs: 1,
+  max_parallel_runs: 4,
 };
 
 describe("controlHeadline", () => {
@@ -32,6 +35,12 @@ describe("controlHeadline", () => {
   });
   it("shows the kill switch when the user is active", () => {
     expect(controlHeadline({ ...base, user_active: true }, now).tone).toBe("warning");
+  });
+  it("says agents keep working next to an active user who allowed it", () => {
+    const shared = controlHeadline({ ...base, user_active: true, run_while_active: true }, now);
+    expect(shared).toEqual({ tone: "ok", text: "You are active; agents keep working next to you" });
+    const off = controlHeadline({ ...base, user_active: true, run_while_active: true, auto_enabled: false }, now);
+    expect(off.tone).toBe("warning");
   });
   it("is calm otherwise, and only promises agent work when a start is allowed", () => {
     expect(controlHeadline(base, now)).toEqual({ tone: "ok", text: "Not paused, and you are idle" });

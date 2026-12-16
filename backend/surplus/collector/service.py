@@ -56,13 +56,14 @@ from surplus.domain.models import (
     TokenCounts,
     UsageSnapshot,
 )
-from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR
+from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR, Conversion, weekly_per_five_measured
 from surplus.predictor.activity import RECENT_JUMP, Activity, ReadingRise, user_activity
 from surplus.predictor.baseline import SeasonalBaseline, SlotObservation, fit_baseline
 from surplus.predictor.cost_model import CostModelFit, build_windows, estimate_pct, fit_cost_model
 from surplus.predictor.observations import (
     CostedEvent,
     estimated_slot_observations,
+    paired_rises,
     user_slot_observations,
 )
 from surplus.predictor.span import UsageHistory
@@ -79,6 +80,8 @@ COST_MODEL_HISTORY = timedelta(days=28)
 # Seasonal baseline (plan §6.1): fitted on 8 weeks (decay half-life 3 weeks), refitted hourly.
 FORECAST_HISTORY = timedelta(weeks=8)
 FORECAST_REFIT_EVERY = timedelta(hours=1)
+CONVERSION_HISTORY = timedelta(weeks=4)  # recent enough for today's plan and model mix
+CONVERSION_REFRESH = timedelta(hours=1)
 
 
 class Collector:
@@ -101,6 +104,7 @@ class Collector:
         self.last_cost_fit_at: datetime | None = None
         self._baselines: dict[str, SeasonalBaseline] = {}
         self._histories: dict[str, UsageHistory] = {}
+        self._conversion: tuple[datetime, Conversion | None] | None = None
         self.after_ingest: list[Callable[[], Awaitable[object]]] = []
 
     # ------------------------------------------------------------------ ingestion
@@ -255,14 +259,26 @@ class Collector:
         )
         return sorted(measured + estimated, key=lambda o: o.slot_start)
 
-    @staticmethod
+    def measured_conversion(self) -> Conversion | None:
+        """ppw per pp5 from the last `CONVERSION_HISTORY` of paired readings (ADR 0025), cached an hour."""
+        now = self.clock.now()
+        if self._conversion is not None and now - self._conversion[0] < CONVERSION_REFRESH:
+            return self._conversion[1]
+        with self.sm() as session:
+            five, _ = observation_inputs(session, FIVE_HOUR, now - CONVERSION_HISTORY, now, events=False)
+            week, _ = observation_inputs(session, SEVEN_DAY, now - CONVERSION_HISTORY, now, events=False)
+        conv = weekly_per_five_measured(paired_rises(five, week))
+        self._conversion = (now, conv)
+        return conv
+
     def _backfill_estimator(
-        session: Session, bucket: str
+        self, session: Session, bucket: str
     ) -> Callable[[str, TokenCounts], float | None] | None:
         """Tokens → % of `bucket` for log-only slots, from a trustworthy cost model only (ADR 0022).
 
-        The weekly fit needs many weeks to become trustworthy; until then the 5-hour fit times the
-        conservative conversion prior stands in. Without a trustworthy model there is no backfill.
+        The weekly fit needs many weeks to become trustworthy; until then the 5-hour fit times the measured
+        conversion (ADR 0025), else the conversion prior, stands in. Without a trustworthy model there is no
+        backfill.
         """
         fit = latest_cost_model(session, bucket)
         if fit is not None and not fit.low_confidence:
@@ -271,10 +287,12 @@ class Collector:
         if bucket != FIVE_HOUR:
             five = latest_cost_model(session, FIVE_HOUR)
             if five is not None and not five.low_confidence:
+                measured = self.measured_conversion()
+                ratio = measured.weekly_per_five if measured else WEEKLY_PER_FIVE_PRIOR
 
                 def via_five(model: str, tokens: TokenCounts) -> float | None:
                     pct = estimate_pct(five, [(model, tokens)])
-                    return None if pct is None else pct * WEEKLY_PER_FIVE_PRIOR
+                    return None if pct is None else pct * ratio
 
                 return via_five
         return None

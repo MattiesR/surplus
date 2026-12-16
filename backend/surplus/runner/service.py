@@ -21,6 +21,7 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from surplus import preferences
 from surplus.clock import Clock
 from surplus.collector.jsonl import UsageTag
 from surplus.collector.store import ingest_logs, insert_readings, latest_readings
@@ -265,6 +266,8 @@ class RunService:
                     problems.append(f"{task_id} is a proposal; accept it first")
                 if "blocked" in task.flags:
                     problems.append(f"{task_id} is blocked")
+                if any(r.project_id == project_id and r.task_id == task.id for r in self.active_runs()):
+                    problems.append(f"a run of {task_id} is already in progress")
                 if task.size is Size.L:
                     warnings.append(
                         f"{task_id} is large; the agent will do a first slice and suggest the rest"
@@ -305,8 +308,13 @@ class RunService:
             pause = control.get_pause(session, self.clock.now())
         if pause is not None:
             problems.append(f"Surplus is {pause.describe()}; resume first")
-        if self.active_count() >= self.settings.max_concurrent_runs:
-            problems.append("another run is in progress")
+        limit = self.parallel_limit()
+        if (n := self.active_count()) >= limit:
+            problems.append(
+                "another run is in progress"
+                if limit == 1
+                else f"{n} runs are in progress (at most {limit} at once; change it under Agent runs)"
+            )
         readings = self.latest_readings()
         if not self.resets_fresh():
             problems.append(
@@ -324,6 +332,11 @@ class RunService:
         if self._claude_bin() is None:
             problems.append("the Claude CLI binary was not found on the host")
         return problems
+
+    def parallel_limit(self) -> int:
+        """Runs that may work at once: the user's setting (ADR 0024), else the configured default."""
+        with self.sm() as session:
+            return preferences.parallel_runs(session, self.settings.max_concurrent_runs)
 
     def latest_readings(self) -> list[Any]:
         with self.sm() as session:
@@ -642,12 +655,15 @@ class RunService:
         except PreflightError as exc:
             live = self._live.get(run_id)
             stopped = live is not None and live.stop_reason in GUARD_STOPS
+            # The plan ran out before the container started (ADR 0024): not a failure, so it never trips the
+            # circuit breaker.
+            plan_stop = live is not None and live.stop_reason is ExitReason.BUDGET
             self._update(
                 run_id,
                 state=S.PAUSED_BY_USER
                 if stopped
                 else S.BUDGET_EXHAUSTED
-                if any(p.startswith("limit:") for p in exc.problems)
+                if plan_stop or any(p.startswith("limit:") for p in exc.problems)
                 else S.FAILED,
                 exit_reason=ExitReason.PREFLIGHT,
                 error=str(exc),

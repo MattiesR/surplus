@@ -4,9 +4,15 @@ Every tick (right after log ingestion, so within a minute of the user's activity
 - **global pause** → every active run wraps up, nothing starts;
 - **kill switch**: the user is active → runs that *Surplus* started (`trigger == "auto"`) wrap up, and no
   automatic run starts. Runs the user started by hand keep going (the user chose them; ADR 0014) but the
-  start panel warns;
-- automatic starts additionally need the user's opt-in (ADR 0017), `allowed_now >= min_run_pct`, fresh reset
-  times and a free slot.
+  start panel warns. The user can let automatic runs go on while they work (ADR 0024): then the kill switch
+  is off, and the plan keeps the normal window reserve next to the user's P90 instead of all of the window;
+- **plan room**: while automatic runs are active the plan is recomputed every tick; when it has no room left
+  for agents (`allowed_now` ~ 0) they wrap up. A run's hard stop was set by the plan at its start, and it can
+  outlive a 5-hour reset or a newer, smaller plan (ADR 0024);
+- automatic starts additionally need the user's opt-in (ADR 0017), fresh reset times, a free run slot (at
+  most `max_concurrent` runs at once, manual ones included) and `allowed_now` that leaves every run, the new
+  one included, `min_run_pct` of room. Parallel runs share one budget: each gets the same absolute hard stop
+  (current 5-hour usage + `allowed_now`), so together they never spend more than the plan allows.
 Hard stops at the 5-hour and weekly caps are enforced live by the runner on every reading.
 """
 
@@ -19,6 +25,7 @@ from surplus.predictor.activity import Activity
 from surplus.runner.state import ExitReason
 
 MIN_RUN_PCT = 5.0  # pp5: an automatic run needs room for a task (ADR 0013)
+PLAN_EMPTY_PCT = 0.01  # pp5: below this the plan has no room left for agents in this window
 
 
 @dataclass(frozen=True)
@@ -39,36 +46,53 @@ class GuardDecision:
     stops: tuple[Stop, ...]
     auto_start: bool
     reason: str  # why automatic starts are (not) allowed right now
+    room: float | None = None  # pp5 a new run may plan its task for (its share of allowed_now)
 
 
 def guard(
     activity: Activity,
     pause_text: str | None,  # PauseState.describe() when a pause is in force
     active: Sequence[ActiveRun],
-    allowed_now: float | None,  # None: no plan (missing or stale readings)
+    allowed_now: float | None,  # None: no plan (missing or stale readings, or not computed)
     resets_fresh: bool,
     max_concurrent: int,
     min_run_pct: float = MIN_RUN_PCT,
     auto_enabled: bool = True,
+    while_active: bool = False,  # the user lets automatic runs go on while they work (ADR 0024)
 ) -> GuardDecision:
     if pause_text is not None:
         stops = tuple(Stop(r.id, ExitReason.PAUSED, pause_text) for r in active)
         return GuardDecision(stops, False, pause_text)
-    if activity.active:
+    auto = [r for r in active if r.trigger == "auto"]
+    if activity.active and not while_active:
         detail = activity.reason or "you are active"
-        stops = tuple(Stop(r.id, ExitReason.USER_ACTIVE, detail) for r in active if r.trigger == "auto")
+        stops = tuple(Stop(r.id, ExitReason.USER_ACTIVE, detail) for r in auto)
         return GuardDecision(stops, False, f"kill switch: {detail}")
+    note = "you are active, and agents may run while you work; " if activity.active else ""
+    if auto and allowed_now is not None and allowed_now < PLAN_EMPTY_PCT:
+        detail = "the plan has no room left for agents in this 5-hour window"
+        stops = tuple(Stop(r.id, ExitReason.BUDGET, detail) for r in auto)
+        return GuardDecision(stops, False, note + detail)
     if not auto_enabled:
-        return GuardDecision((), False, "automatic runs are off: runs start only when you press Run")
+        return GuardDecision((), False, note + "automatic runs are off: runs start only when you press Run")
     if not resets_fresh:
-        return GuardDecision((), False, "no fresh reset times from Claude: waiting for a probe")
-    if allowed_now is None:
-        return GuardDecision((), False, "no plan yet: waiting for readings with reset times")
+        return GuardDecision((), False, note + "no fresh reset times from Claude: waiting for a probe")
     if len(active) >= max_concurrent:
-        return GuardDecision((), False, "a run is in progress")
-    if allowed_now < min_run_pct:
-        return GuardDecision((), False, f"{allowed_now:.1f} pp allowed now; a run needs {min_run_pct:.0f}")
-    return GuardDecision((), True, f"{allowed_now:.1f} pp of the 5-hour window allowed now")
+        running = "a run is in progress" if len(active) == 1 else f"{len(active)} runs are in progress"
+        limit = "" if max_concurrent == 1 else f" (at most {max_concurrent} at once)"
+        return GuardDecision((), False, note + running + limit)
+    if allowed_now is None:
+        return GuardDecision((), False, note + "no plan yet: waiting for readings with reset times")
+    room = allowed_now / (len(active) + 1)
+    if room < min_run_pct:
+        share = "" if not active else f", shared by {len(active) + 1} runs"
+        return GuardDecision(
+            (), False, note + f"{allowed_now:.1f} pp allowed now{share}; a run needs {min_run_pct:.0f}"
+        )
+    share = "" if not active else f", {room:.1f} for a run next to {len(active)} running"
+    return GuardDecision(
+        (), True, note + f"{allowed_now:.1f} pp of the 5-hour window allowed now{share}", room
+    )
 
 
 BREAKER_FAILURES = 3  # plan §7.3: after 3 failed runs on a project, pause the project

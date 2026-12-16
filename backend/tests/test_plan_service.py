@@ -16,7 +16,11 @@ from surplus.collector.store import insert_readings
 from surplus.config import Paths, Settings
 from surplus.domain.events import EventBus
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, LimitReading, ReadingSource
-from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR, weekly_per_five_from_fits
+from surplus.optimizer.budget import (
+    WEEKLY_PER_FIVE_PRIOR,
+    weekly_per_five_from_fits,
+    weekly_per_five_measured,
+)
 from surplus.planning import PlanService
 
 from conftest import T0
@@ -74,6 +78,51 @@ def _readings(sm: sessionmaker[Session], now: FakeClock, five: float = 20.0, wee
 
 def _service(sm: sessionmaker[Session], paths: Paths, clock: FakeClock) -> PlanService:
     return PlanService(sm, clock, Collector(sm, paths, Settings(), clock, EventBus()))
+
+
+def test_measured_conversion_needs_enough_rises_and_is_clamped() -> None:
+    """ADR 0025: on the user's machine 1386 pp of 5-hour rises came with 191 pp of weekly rises."""
+    assert weekly_per_five_measured([(100.0, 14.0)]) is None  # not enough yet
+    m = weekly_per_five_measured([(1386.0, 191.0)])
+    assert m is not None and m.source == "measured" and m.weekly_per_five == pytest.approx(0.1378, abs=1e-4)
+    assert "191 pp" in m.reason
+    assert weekly_per_five_measured([(200.0, 0.0)]) is None
+    hi = weekly_per_five_measured([(200.0, 900.0)])
+    assert hi is not None and hi.weekly_per_five == 1.0
+
+
+def test_the_plan_uses_the_measured_conversion(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    """Paired readings of both buckets over a few hours: 200 pp of the 5-hour window cost 28 pp of the week."""
+    t = clock.now() - timedelta(hours=20)
+    rows = []
+    for k in range(21):  # four 5-hour windows, 10 pp a reading in each
+        at = t + timedelta(hours=k)
+        window = k // 5
+        rows += [
+            LimitReading(
+                ts=at,
+                bucket=FIVE_HOUR,
+                used_pct=10.0 * (k % 5),
+                resets_at=t + timedelta(hours=5 * (window + 1)),
+                source=ReadingSource.PROBE,
+            ),
+            LimitReading(
+                ts=at,
+                bucket=SEVEN_DAY,
+                used_pct=1.4 * k,
+                resets_at=t + timedelta(days=3),
+                source=ReadingSource.PROBE,
+            ),
+        ]
+    with sm.begin() as s:
+        insert_readings(s, rows)
+    _readings(sm, clock, five=40.0, week=29.0)
+    live = _service(sm, paths, clock).current()
+    assert live.conversion is not None and live.conversion.source == "measured"
+    assert live.conversion.weekly_per_five == pytest.approx(0.14)
+    assert live.plan is not None and live.plan.weekly_per_five == pytest.approx(0.14)
 
 
 def test_no_plan_without_reset_times(sm: sessionmaker[Session], paths: Paths, clock: FakeClock) -> None:

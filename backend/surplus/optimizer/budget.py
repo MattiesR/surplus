@@ -13,14 +13,16 @@ models of both buckets when they are trustworthy, else from a conservative prior
 
     window_capacity = max(0, min(100 - used - manual_p90 - reserve_window,
                                  five_hour_cap - used - manual_p90))
-    reserve_window  = 100 if the user is active (current window only) else base_window_reserve
+    reserve_window  = active_window_reserve if the user is active (current window only), else
+                      base_window_reserve; active_window_reserve = 100 (no agent work while the user
+                      works) unless the user lets agents run while active: then base_window_reserve (ADR 0024)
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 BASE_WEEKLY_RESERVE = 10.0  # ppw
@@ -31,15 +33,18 @@ SWEEP_FLOOR = 0.25  # the weekly reserve never shrinks below a quarter of itself
 BACKLOAD = 1.0  # the window just before the weekly reset weighs (1 + BACKLOAD) x the current one
 DEFAULT_WEEKLY_TARGET = 90.0  # the weekly hard stop unless the user raises it (ADR 0021)
 MIN_WEEKLY_TARGET = 50.0
-# With a target above 90: the smallest floor that kept the simulator at 0 user-blocked incidents over 216
-# simulated weeks (0.10 still blocked a user in the last hour before the reset; ADR 0021).
-TARGET_SWEEP_FLOOR = 0.15
+# With a target above 90: the smallest floor that keeps the simulator at 0 user-blocked incidents (ADR 0021).
+# 0.15 was enough for one run at a time; parallel runs use the plan's room faster, and 0.15 then left a user
+# who worked unpredicted in the last hours 0.1 ppw short (ADR 0024). 0.20 is clean for 1-4 runs at once.
+TARGET_SWEEP_FLOOR = 0.20
 
 
 @dataclass(frozen=True)
 class BudgetConfig:
     base_weekly_reserve: float = BASE_WEEKLY_RESERVE
     base_window_reserve: float = BASE_WINDOW_RESERVE
+    # The current window's reserve while the user is active: 100 = no agent work then (the kill switch).
+    active_window_reserve: float = 100.0
     max_five_hour_pct: float = 85.0
     max_weekly_pct: float = DEFAULT_WEEKLY_TARGET
     # The weekly hard stop during the end-of-week sweep; None = max_weekly_pct. Above 90 only here, so a wrong
@@ -50,7 +55,13 @@ class BudgetConfig:
     backload: float = BACKLOAD
 
     def __post_init__(self) -> None:
-        for name in ("base_weekly_reserve", "base_window_reserve", "max_five_hour_pct", "max_weekly_pct"):
+        for name in (
+            "base_weekly_reserve",
+            "base_window_reserve",
+            "active_window_reserve",
+            "max_five_hour_pct",
+            "max_weekly_pct",
+        ):
             v = getattr(self, name)
             if not (0 <= v <= 100):
                 raise ValueError(f"{name} must be within 0..100, got {v}")
@@ -63,12 +74,18 @@ class BudgetConfig:
     def for_target(cls, target: float) -> BudgetConfig:
         """The user's weekly target (ADR 0021). Up to 90 it is the hard stop all week. Above 90 the hard stop
         stays at 90 until the sweep, then rises to the target, and the reserve shrinks to `TARGET_SWEEP_FLOOR`
-        of itself (about 1.5-3 ppw) instead of a quarter, so the week ends close to the target."""
+        of itself (about 2-4 ppw) instead of a quarter, so the week ends close to the target."""
         if not (MIN_WEEKLY_TARGET <= target <= 100):
             raise ValueError(f"the weekly target must be within {MIN_WEEKLY_TARGET:.0f}..100, got {target}")
         if target <= DEFAULT_WEEKLY_TARGET:
             return cls(max_weekly_pct=target)
         return cls(final_weekly_pct=target, sweep_floor=TARGET_SWEEP_FLOOR)
+
+    def sharing_while_active(self) -> BudgetConfig:
+        """The user lets agents run while they work (ADR 0024): the current window keeps the normal reserve
+        instead of all of it. The user's P90 for the window is still set aside, and their own use counts
+        against every run's hard stop."""
+        return replace(self, active_window_reserve=self.base_window_reserve)
 
 
 @dataclass(frozen=True)
@@ -151,7 +168,7 @@ def weekly_budget(
 
 
 def window_reserve(user_active: bool, cfg: BudgetConfig) -> float:
-    return 100.0 if user_active else cfg.base_window_reserve
+    return cfg.active_window_reserve if user_active else cfg.base_window_reserve
 
 
 def window_capacity(used: float, manual_p90: float, user_active: bool, cfg: BudgetConfig) -> float:
@@ -166,8 +183,32 @@ def window_capacity(used: float, manual_p90: float, user_active: bool, cfg: Budg
 @dataclass(frozen=True)
 class Conversion:
     weekly_per_five: float
-    source: str  # "cost model" | "prior"
+    source: str  # "measured" | "cost model" | "prior"
     reason: str
+
+
+MIN_MEASURED_FIVE = 150.0  # pp5 of paired rises before the measured ratio replaces the cost model or prior
+
+
+def weekly_per_five_measured(
+    rises: Sequence[tuple[float, float]], min_five: float = MIN_MEASURED_FIVE
+) -> Conversion | None:
+    """ppw per pp5 straight from the readings (ADR 0025): the weekly bucket's total rise over the 5-hour
+    bucket's, in the same intervals. Both buckets are Claude's own numbers, so this is the real ratio for the
+    user's plan and model mix; the prior (0.2) and a low-confidence cost model only guess it. On this machine
+    the prior was 45% too high, so the plan thought each 5-hour window could move the week that much more
+    than it can. None until `min_five` pp5 of rises were seen (integer readings need many to average out)."""
+    five = sum(max(0.0, f) for f, _ in rises)
+    week = sum(max(0.0, w) for _, w in rises)
+    if five < min_five or week <= 0:
+        return None
+    ratio = min(1.0, max(0.01, week / five))
+    return Conversion(
+        ratio,
+        "measured",
+        f"measured: the week rose {week:.0f} pp while the 5-hour window rose {five:.0f} pp"
+        f" (1 pp = {ratio:.3f} pp of the week)",
+    )
 
 
 def weekly_per_five_from_fits(

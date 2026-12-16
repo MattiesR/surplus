@@ -20,7 +20,7 @@ from __future__ import annotations
 import bisect
 import itertools
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from surplus.clock import ensure_utc
@@ -164,7 +164,7 @@ def plan(inputs: PlanInputs) -> Plan:
     alloc = _distribute(capacity, weights, weekly.surplus / r)
     windows = []
     for i, (s, e) in enumerate(bounds):
-        if i == 0 and inputs.user_active:
+        if i == 0 and inputs.user_active and cfg.active_window_reserve >= 100:
             reason = "you are active: no agent work in this window"
         elif capacity[i] <= 0:
             reason = f"predicted busy: {manual[i]:.1f} pp for you (P90) + reserve leave no room"
@@ -172,7 +172,20 @@ def plan(inputs: PlanInputs) -> Plan:
             reason = "no weekly surplus left for this window"
         else:
             reason = f"{alloc[i]:.1f} of {capacity[i]:.1f} pp: weekly surplus, weighted towards the reset"
+            if i == 0 and inputs.user_active:
+                reason += " (you are active: agents share the window)"
         windows.append(PlannedWindow(s, e, i == 0, manual[i], capacity[i], alloc[i], reason))
+    lost = weekly.surplus - sum(alloc) * r
+    if lost > 0.5:
+        # The 5-hour windows left cannot take the week's room: say so, it is lost at the reset (ADR 0025).
+        weekly = replace(
+            weekly,
+            reasons=(
+                *weekly.reasons,
+                f"the {n} five-hour windows left can take {sum(alloc) * r:.1f} of the"
+                f" {weekly.surplus:.1f} pp: {lost:.1f} pp of the week will go unused",
+            ),
+        )
     return Plan(
         now, ensure_utc(inputs.five_reset), weekly_reset, weekly, tuple(windows), inputs.weekly_per_five
     )

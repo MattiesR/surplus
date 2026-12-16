@@ -64,6 +64,48 @@ def test_agents_never_run_while_the_user_works() -> None:
     assert res.kill_switch_stops > 0  # the user came back during runs, and the runs stopped
 
 
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_parallel_runs_while_active_at_target_100_stay_clean(name: str) -> None:
+    """ADR 0024: up to 4 runs at once that keep going while the user works, with the week's target at 100."""
+    cfg = SimConfig(weeks=4, budget=BudgetConfig.for_target(100), parallel=4, while_active=True)
+    res = simulate(PROFILES[name], cfg)
+    assert res.incidents == [], res.summary()
+    assert res.kill_switch_stops == 0 and res.runs > 0
+    base = simulate(PROFILES[name], SimConfig(weeks=4, budget=BudgetConfig.for_target(100)))
+    assert res.utilisation >= base.utilisation - 0.005, (res.summary(), base.summary())
+
+
+def test_parallel_runs_regression_seed() -> None:
+    """With the old 0.15 sweep floor, two runs at once blocked the irregular user 30 minutes before the reset
+    of seed 3 (they used the plan's room sooner, the user worked unpredicted). 0.20 keeps it clean."""
+    for parallel, while_active in ((2, False), (2, True)):
+        cfg = SimConfig(
+            weeks=2, seed=3, budget=BudgetConfig.for_target(100), parallel=parallel, while_active=while_active
+        )
+        res = simulate(PROFILES["irregular"], cfg)
+        assert res.incidents == [], res.summary()
+
+
+def test_while_active_helps_the_busy_user() -> None:
+    """The heavy weekday user leaves most room during their own hours: sharing it fills the week fuller."""
+    t100 = BudgetConfig.for_target(100)
+    held = simulate(PROFILES["heavy-weekday"], SimConfig(weeks=2, budget=t100))
+    shared = simulate(PROFILES["heavy-weekday"], SimConfig(weeks=2, budget=t100, while_active=True))
+    assert shared.incidents == [] and shared.utilisation > held.utilisation + 0.01
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_balanced_forecast_stays_clean(name: str) -> None:
+    """ADR 0025: the balanced forecast (P75 of past weeks, also for the trend) with 2 runs at once that keep
+    going while the user works, at target 100."""
+    cfg = SimConfig(
+        weeks=4, budget=BudgetConfig.for_target(100), parallel=2, while_active=True, need_quantile=0.75
+    )
+    res = simulate(PROFILES[name], cfg)
+    assert res.incidents == [], res.summary()
+    assert res.runs > 0
+
+
 def test_usage_trend() -> None:
     assert usage_trend(0, 0) == 1
     assert usage_trend(5, 10) == 1  # quieter than forecast: never lowers the forecast

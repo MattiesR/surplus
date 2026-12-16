@@ -5,9 +5,15 @@ seasonal baseline (refitted daily on what it observed), confidence, the activity
 and the hard stops. Time advances in 15-min steps:
 
 1. resets: the 5-hour window on its grid, the week on Wednesday 20:00;
-2. dispatcher: when no run is active and the user is idle, plan; start a run if `allowed_now` is big enough;
-3. guard rails: the kill switch stops a run when the user became active, hard stops end it at the caps;
-4. the agent spends (before the user, the conservative order), then the user's demand is served.
+2. dispatcher: while runs are active, plan every step and stop them when `allowed_now` reaches 0 (a run's
+   hard stop was set by an older plan, and it may outlive a 5-hour reset). When a run slot is free and the
+   user is idle (or lets agents run while active, ADR 0024), start a run if `allowed_now` leaves every run,
+   the new one included, room for a task. A run's hard stop is absolute, like the real runner's: the 5-hour
+   usage at its start + `allowed_now`, so parallel runs share one budget and the user's own use counts
+   against it;
+3. guard rails: the kill switch (checked first) stops runs when the user became active, unless they let
+   agents run; hard stops end them at the caps;
+4. the agents spend (before the user, the conservative order), then the user's demand is served.
 
 A **user-blocked incident** is a slot where the user's demand could not be served because a limit was at
 100% *and agents had spent in that window (or week)*. Utilisation = how much of each week's limit got used.
@@ -24,6 +30,7 @@ from datetime import UTC, datetime, timedelta
 from surplus.clock import FakeClock
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.optimizer.budget import BudgetConfig, usage_trend, weekly_cap
+from surplus.optimizer.guard_rails import PLAN_EMPTY_PCT
 from surplus.optimizer.planner import PlanInputs, plan
 from surplus.predictor.baseline import SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.confidence import ConfidenceInputs, confidence
@@ -49,6 +56,9 @@ class SimConfig:
     budget: BudgetConfig = field(default_factory=BudgetConfig)
     working_hours: str | None = None  # the cold-start template (ADR 0015)
     span_need: bool = True  # the weekly need from whole past weeks (ADR 0022); False: per-slot P90 sum
+    parallel: int = 1  # runs at once (ADR 0024)
+    while_active: bool = False  # agents keep running while the user works (ADR 0024)
+    need_quantile: float | None = None  # span_need's quantile (None: its default rule)
 
 
 @dataclass(frozen=True)
@@ -79,6 +89,7 @@ class SimResult:
     runs: int = 0
     kill_switch_stops: int = 0
     hard_stops: int = 0
+    plan_stops: int = 0  # running agents stopped because the plan had no room left
 
     @property
     def utilisation(self) -> float:
@@ -90,15 +101,14 @@ class SimResult:
             f"(user {sum(w.user_pct for w in self.weeks) / max(1, len(self.weeks)):.0f}% + agents "
             f"{sum(w.agent_pct for w in self.weeks) / max(1, len(self.weeks)):.0f}% a week), "
             f"{len(self.incidents)} user-blocked incidents, {self.runs} runs, "
-            f"{self.kill_switch_stops} kill-switch stops, "
+            f"{self.kill_switch_stops} kill-switch stops, {self.plan_stops} stopped when the plan ran out, "
             f"{self.self_blocked} slots where you blocked yourself"
         )
 
 
 @dataclass
 class _Run:
-    budget: float
-    spent: float = 0.0
+    cap: float  # absolute pp5: the 5-hour usage at the start + allowed_now
     slots: int = 0
 
 
@@ -127,8 +137,9 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
     tw = template_for(hours, SEVEN_DAY) if hours else None
     week_model = None  # the weekly forecast as it was at the last weekly reset (the trend's reference)
     history = UsageHistory.build([])
-    run: _Run | None = None
+    runs: list[_Run] = []
     active = False
+    budget = cfg.budget.sharing_while_active() if cfg.while_active else cfg.budget
 
     for i in range(n):
         t = start + i * SLOT
@@ -153,15 +164,23 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             f_starts = [f.slot_start for f in f5]
             history_days = b5.history_days
             history = UsageHistory.build(obsw)
+        # ---- kill switch: the user became active and did not let agents run while they work
+        if runs and active and not cfg.while_active:
+            result.kill_switch_stops += len(runs)
+            runs = []
         # ---- dispatcher (agents only after the warm-up)
-        if evaluating and run is None and not active:
+        if evaluating and (runs or (len(runs) < cfg.parallel and (cfg.while_active or not active))):
             k = bisect.bisect_left(f_starts, t)
             conf = confidence(ConfidenceInputs(history_days, 0.95, False, timedelta(minutes=5))).value
             week_start = next_week - timedelta(weeks=1)
             predicted_so_far = (
                 sum(f.p90_pct for f in week_model.forecast(week_start, t)) if week_model else 0.0
             )
-            if cfg.span_need and (past := span_need(history.past_spans(week_start, t))) is not None:
+            if (
+                cfg.span_need
+                and (past := span_need(history.past_spans(week_start, t), quantile=cfg.need_quantile))
+                is not None
+            ):
                 predicted_so_far = min(predicted_so_far, past)  # busier than any past week: trend > 1
             trend = usage_trend(user_week, predicted_so_far)
             p = plan(
@@ -176,29 +195,36 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                     confidence=conf,
                     user_active=active,
                     weekly_per_five=r,
-                    config=cfg.budget,
+                    config=budget,
                     weekly_trend=trend,
-                    weekly_need=span_need(history.past_spans(min(t + NEAR_TERM, next_week), next_week))
+                    weekly_need=span_need(
+                        history.past_spans(min(t + NEAR_TERM, next_week), next_week),
+                        quantile=cfg.need_quantile,
+                    )
                     if cfg.span_need
                     else None,
                 )
             )
-            if p.allowed_now >= cfg.min_run_pct:
-                run = _Run(budget=p.allowed_now)
+            if runs and p.allowed_now < PLAN_EMPTY_PCT:
+                result.plan_stops += len(runs)  # the plan has no room left: the runs wrap up
+                runs = []
+            elif (
+                len(runs) < cfg.parallel
+                and (cfg.while_active or not active)
+                and p.allowed_now / (len(runs) + 1) >= cfg.min_run_pct
+            ):
+                runs.append(_Run(cap=five_used + p.allowed_now))
                 result.runs += 1
-        # ---- guard rails: kill switch and hard stops
-        if run is not None and active:
-            run = None
-            result.kill_switch_stops += 1
+        # ---- guard rails: hard stops
         week_cap = weekly_cap(next_week - t, cfg.budget)
-        if run is not None and (five_used >= cfg.budget.max_five_hour_pct or weekly_used >= week_cap):
-            run = None
-            result.hard_stops += 1
-        # ---- the agent spends first (conservative), capped by the hard stops
-        if run is not None:
+        if runs and (five_used >= cfg.budget.max_five_hour_pct or weekly_used >= week_cap):
+            result.hard_stops += len(runs)
+            runs = []
+        # ---- the agents spend first (conservative), capped by the hard stops
+        for run in runs:
             a5 = min(
                 cfg.run_rate,
-                run.budget - run.spent,
+                run.cap - five_used,
                 cfg.budget.max_five_hour_pct - five_used,
                 (week_cap - weekly_used) / r,
             )
@@ -208,10 +234,8 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             agent_window += a5
             agent_week += a5 * r
             agent_week_total += a5 * r
-            run.spent += a5
             run.slots += 1
-            if run.spent >= run.budget - EPS or run.slots >= cfg.max_run_slots:
-                run = None
+        runs = [x for x in runs if five_used < x.cap - EPS and x.slots < cfg.max_run_slots]
         # ---- the user's demand
         d5 = demand[i]
         room5 = max(0.0, 100.0 - five_used)

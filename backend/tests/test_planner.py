@@ -9,6 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from surplus.optimizer.budget import (
+    TARGET_SWEEP_FLOOR,
     BudgetConfig,
     sweep_factor,
     weekly_budget,
@@ -84,8 +85,8 @@ def test_weekly_target_above_90_only_in_the_sweep() -> None:
     early = weekly_budget(80, 0, 1.0, timedelta(days=3), cfg)
     assert early.cap == 90 and early.surplus == 10
     late = weekly_budget(80, 0, 1.0, timedelta(minutes=30), cfg)
-    assert late.cap == 100 and late.reserve == pytest.approx(10 * 0.15)
-    assert late.surplus == pytest.approx(20 - 1.5)
+    assert late.cap == 100 and late.reserve == pytest.approx(10 * TARGET_SWEEP_FLOOR)
+    assert late.surplus == pytest.approx(20 - 10 * TARGET_SWEEP_FLOOR)
     assert weekly_budget(80, 0, 1.0, timedelta(minutes=30), BudgetConfig()).surplus == 10  # the 90 stop binds
 
 
@@ -155,6 +156,28 @@ def test_user_active_blocks_the_current_window_only() -> None:
     p = plan(inputs(user_active=True))
     assert p.allowed_now == 0 and "active" in p.windows[0].reason
     assert sum(w.allocation for w in p.windows[1:]) > 0
+
+
+def test_sharing_while_active_keeps_the_normal_reserve() -> None:
+    """ADR 0024: the user lets agents run while they work; the current window keeps the base reserve, and the
+    user's P90 is still set aside."""
+    cfg = BudgetConfig().sharing_while_active()
+    assert cfg.active_window_reserve == cfg.base_window_reserve
+    shared = plan(inputs(user_active=True, config=cfg))
+    idle = plan(inputs(config=cfg))
+    assert shared.allowed_now > 0 and shared.allowed_now == pytest.approx(idle.allowed_now)
+    assert "agents share the window" in shared.windows[0].reason
+    assert "agents share" not in idle.windows[0].reason
+
+
+def test_the_plan_says_when_the_windows_left_cannot_take_the_week() -> None:
+    """ADR 0025: 30 pp of the week left in 2 windows that can take 60 pp5 each at 0.138 ppw per pp5."""
+    reset = NOW + timedelta(hours=7)
+    p = plan(inputs(weekly_reset=reset, weekly_used=60, weekly_per_five=0.138))
+    lost = p.weekly.surplus - p.planned_weekly
+    assert lost > 0.5
+    assert any("will go unused" in r for r in p.weekly.reasons)
+    assert all(w.allocation == pytest.approx(w.capacity) for w in p.windows)  # every window is full
 
 
 def test_anchor_drift() -> None:

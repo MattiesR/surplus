@@ -39,9 +39,24 @@ export function ControlCard({ now }: { now: Date }) {
     onSettled: onDone,
   });
 
+  const whileActive = useMutation({
+    mutationFn: api.setWhileActive,
+    onSuccess: (data) => qc.setQueryData(["control"], data),
+    onSettled: () => {
+      onDone();
+      void qc.invalidateQueries({ queryKey: ["plan"] });
+    },
+  });
+  const parallel = useMutation({
+    mutationFn: api.setParallel,
+    onSuccess: (data) => qc.setQueryData(["control"], data),
+    onSettled: onDone,
+  });
+
   const c = control.data;
   const head = c ? controlHeadline(c, now) : null;
-  const error = pause.error ?? resume.error ?? auto.error ?? control.error;
+  const error =
+    pause.error ?? resume.error ?? auto.error ?? whileActive.error ?? parallel.error ?? control.error;
   return (
     <section className="card p-4" aria-labelledby="control-title">
       <h2 id="control-title" className="mb-2 text-sm font-medium muted">
@@ -57,7 +72,7 @@ export function ControlCard({ now }: { now: Date }) {
           </p>
           {c.paused && c.pause_reason && <p className="muted">Reason: {c.pause_reason}</p>}
           {c.user_active && c.activity_reason && <p className="muted">{c.activity_reason}</p>}
-          {!c.paused && !c.user_active && <p className="muted">{c.reason}</p>}
+          {!c.paused && (!c.user_active || c.run_while_active) && <p className="muted">{c.reason}</p>}
           {c.last_seen && !c.user_active && <p className="muted">You were last active {since(c.last_seen, now)}.</p>}
           {c.breaker_paused.length > 0 && (
             <p role="alert">
@@ -74,8 +89,9 @@ export function ControlCard({ now }: { now: Date }) {
           {c.auto_enabled ? (
             <>
               <p className="text-xs muted">
-                Surplus starts runs on its own when the plan has room and you are idle, within each project's
-                hard stops. Every run waits for your review.
+                Surplus starts runs on its own when the plan has room
+                {c.run_while_active ? ", also while you work" : " and you are idle"}, within each project's hard
+                stops. Every run waits for your review.
               </p>
               <button className="btn mt-2" onClick={() => auto.mutate(false)} disabled={auto.isPending}>
                 Turn automatic runs off
@@ -92,6 +108,42 @@ export function ControlCard({ now }: { now: Date }) {
               </button>
             </>
           )}
+          <label className="mt-3 flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={c.run_while_active}
+              disabled={whileActive.isPending}
+              onChange={(e) => whileActive.mutate(e.target.checked)}
+            />
+            <span>
+              Keep running while I work
+              <span className="block text-xs muted">
+                {c.run_while_active
+                  ? "Automatic runs go on when you use Claude yourself. The plan still sets aside what you are expected to use plus a reserve, and your own use counts against every run's hard stop."
+                  : "Off: the kill switch stops automatic runs as soon as you use Claude, and none start until you have been idle for 10 minutes."}
+              </span>
+            </span>
+          </label>
+          <label className="mt-3 flex flex-wrap items-center gap-2">
+            Runs at once
+            <select
+              className="field"
+              value={c.parallel_runs}
+              disabled={parallel.isPending}
+              onChange={(e) => parallel.mutate(Number(e.target.value))}
+            >
+              {Array.from({ length: c.max_parallel_runs }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <span className="block w-full text-xs muted">
+              Parallel runs share the plan's room: they spend it sooner, not more of it. Each run is its own
+              container (2 CPUs, 4 GB).
+            </span>
+          </label>
         </div>
       )}
       {c?.paused ? (

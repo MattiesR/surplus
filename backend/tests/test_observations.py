@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from surplus.domain.models import LimitReading, ReadingSource
-from surplus.predictor.observations import CostedEvent, user_slot_observations
+from surplus.predictor.observations import CostedEvent, paired_rises, user_slot_observations
 
 T = datetime(2026, 11, 23, 9, 0, tzinfo=UTC)  # a Monday, on a slot boundary
 RESET = T + timedelta(hours=3)
@@ -55,6 +55,58 @@ def test_without_a_cost_model_the_whole_rise_counts_as_the_user() -> None:
         "five_hour", [reading(0, 10), reading(30, 16)], [ev(5, None, agent=True)], NOW
     )
     assert sum(o.manual_pct for o in obs) == pytest.approx(6.0)
+
+
+def test_the_user_never_gets_more_than_the_rise() -> None:
+    """ADR 0025: a cost model that over-estimates the events cannot make the user use more than the bucket
+    rose. Here the estimates add up to 8 pp for a 4 pp rise: everything is scaled by a half."""
+    obs = user_slot_observations(
+        "five_hour", [reading(0, 10), reading(30, 14)], [ev(5, 4), ev(20, 2), ev(25, 2, agent=True)], NOW
+    )
+    assert as_dict(obs) == {0: pytest.approx(2.0), 1: pytest.approx(1.0)}
+    assert sum(o.manual_pct for o in obs) <= 4.0
+
+
+def test_an_unexplained_rise_during_an_agent_run_is_split_by_the_estimates() -> None:
+    """1 pp manual + 3 pp agent explain 4 of an 8 pp rise: the other 4 go a quarter to the user (the agent
+    was most likely under-estimated), not all of it."""
+    obs = user_slot_observations(
+        "five_hour", [reading(0, 10), reading(30, 18)], [ev(5, 1), ev(20, 3, agent=True)], NOW
+    )
+    assert sum(o.manual_pct for o in obs) == pytest.approx(1 + 4 * 0.25)
+    # Without an agent in the interval the whole unexplained rest stays the user's (the safe side).
+    alone = user_slot_observations("five_hour", [reading(0, 10), reading(30, 18)], [ev(5, 1)], NOW)
+    assert sum(o.manual_pct for o in alone) == pytest.approx(8.0)
+
+
+def test_a_week_of_observations_never_exceeds_the_bucket() -> None:
+    """The regression behind ADR 0025: 2 pp estimated per event, 1 pp real, over a whole week."""
+    readings, events = [], []
+    for k in range(7 * 24):
+        readings.append(reading(60 * k, min(100.0, k * 0.5), reset=T + timedelta(weeks=1)))
+        events.append(ev(60 * k + 30, 2.0))
+    now = T + timedelta(weeks=1)
+    obs = user_slot_observations("five_hour", readings, events, now)
+    assert sum(o.manual_pct for o in obs) <= readings[-1].used_pct - readings[0].used_pct + 1e-9
+
+
+def test_paired_rises_match_both_buckets_in_the_same_window() -> None:
+    week_reset = T + timedelta(days=3)
+
+    def wk(minutes: float, pct: float, reset: datetime = week_reset) -> LimitReading:
+        return LimitReading(
+            ts=T + timedelta(minutes=minutes),
+            bucket="seven_day",
+            used_pct=pct,
+            resets_at=reset,
+            source=ReadingSource.PROBE,
+        )
+
+    five = [reading(0, 10), reading(15, 20), reading(30, 30), reading(45, 31)]
+    weekly = [wk(0, 50), wk(15, 51), wk(29, 53), wk(45, 53, reset=week_reset + timedelta(weeks=1))]
+    # 0->15: +10 / +1; 15->30: +10 / +2 (the weekly reading 1 min earlier counts); 30->45: the week reset.
+    assert paired_rises(five, weekly) == [(10.0, 1.0), (10.0, 2.0)]
+    assert paired_rises(five, []) == []
 
 
 def test_gaps_resets_and_manual_readings_leave_slots_unobserved() -> None:

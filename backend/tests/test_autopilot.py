@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from surplus import preferences
 from surplus.collector.service import Collector
 from surplus.config import Paths, Settings
-from surplus.db.models import RunRow
+from surplus.db.models import RunRow, SettingRow
 from surplus.dispatcher import Dispatcher
 from surplus.optimizer import control
 from surplus.optimizer.budget import WeeklyBudget
@@ -227,3 +227,151 @@ def test_cli_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert out.exit_code == 0 and "Weekly target: 100%" in out.output and "48 h" in out.output
     assert "Weekly target: 100%" in run.invoke(app, ["target"]).output
     assert run.invoke(app, ["target", "101"]).exit_code != 0
+
+
+# ------------------------------------------------------------------ ADR 0024: while active, parallel runs
+
+
+def set_prefs(e: Env, while_active: bool | None = None, parallel: int | None = None) -> None:
+    with e.sm.begin() as s:
+        if while_active is not None:
+            preferences.set_run_while_active(s, while_active)
+        if parallel is not None:
+            preferences.set_parallel_runs(s, parallel)
+
+
+async def wait_running(e: Env, run_id: int) -> None:
+    for _ in range(200):
+        if e.svc.get(run_id).state == "running":
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("run did not start")
+
+
+async def test_while_active_an_automatic_run_starts_and_keeps_going(env: Env, paths: Paths) -> None:
+    from test_guard_rails import slow_agent
+
+    d, planner = make(env, paths, allowed=20.0)
+    turn_on(env)
+    set_prefs(env, while_active=True)
+    env.runtime.line_delay = 0.02
+    env.runtime.agents.append(slow_agent)
+    manual_event(env)  # the user is working
+    started = await d.loop_tick()
+    assert "started r1" in started.reason and started.reason.startswith("you are active")
+    await wait_running(env, 1)
+    again = await d.loop_tick()
+    assert again.stops == () and planner.calls == 2  # re-planned while the automatic run works
+    await settle(env)
+    assert env.svc.get(1).exit_reason == "completed"
+    assert d.status.run_while_active is True
+
+
+async def test_parallel_runs_start_side_by_side_on_different_tasks(env: Env, paths: Paths) -> None:
+    from test_guard_rails import slow_agent
+
+    _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    env.projects.add_task("demo", h, "Second", priority=1, size=bl.Size.S, acceptance="done")
+    _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    env.projects.add_task("demo", h, "Third", priority=1, size=bl.Size.S, acceptance="done")
+    d, planner = make(env, paths, allowed=30.0)
+    turn_on(env)
+    set_prefs(env, parallel=2)
+    env.runtime.line_delay = 0.05
+    env.runtime.agents.extend([slow_agent, slow_agent])
+    assert "started r1" in (await d.loop_tick()).reason
+    await wait_running(env, 1)
+    second = await d.loop_tick()
+    assert "started r2" in second.reason and "15.0 for a run next to 1 running" in second.reason
+    r1, r2 = env.svc.get(1), env.svc.get(2)
+    assert {r1.task_id, r2.task_id} == {"T-001", "T-002"}  # never the same task twice
+    # Both share one budget: the same absolute hard stop, used now + allowed_now.
+    assert r1.cap_five_hour_pct == pytest.approx(r2.cap_five_hour_pct)
+    full = await d.loop_tick()
+    assert not full.auto_start and "2 runs are in progress (at most 2 at once)" in full.reason
+    # The plan runs out: both automatic runs wrap up.
+    await wait_running(env, 2)
+    planner.allowed = 0.0
+    out = await d.loop_tick()
+    assert sorted(s.run_id for s in out.stops) == [1, 2]
+    await settle(env)
+    assert {env.svc.get(i).exit_reason for i in (1, 2)} == {"budget_exhausted"}
+
+
+async def test_the_runner_refuses_more_runs_than_the_setting_and_the_same_task_twice(env: Env) -> None:
+    from test_guard_rails import slow_agent
+
+    from surplus.runner.service import PreflightError
+
+    env.runtime.line_delay = 0.05
+    env.runtime.agents.extend([slow_agent, slow_agent])
+    _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    env.projects.add_task("demo", h, "Second", priority=1, size=bl.Size.S, acceptance="done")
+    first = await env.svc.start("demo", "T-001")
+    with pytest.raises(PreflightError, match="another run is in progress"):
+        await env.svc.start("demo", "T-002")
+    set_prefs(env, parallel=2)
+    with pytest.raises(PreflightError, match="a run of T-001 is already in progress"):
+        await env.svc.start("demo", "T-001")
+    second = await env.svc.start("demo", "T-002")
+    assert any("2 runs are in progress (at most 2" in p for p in env.svc.preflight("demo", "T-002").problems)
+    for rid in (first.id, second.id):
+        await asyncio.wait_for(env.svc._tasks[rid], 30)
+
+
+def test_cli_while_active_and_parallel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from surplus.cli import app
+
+    for name in ("DATA", "CONFIG", "CLAUDE"):
+        monkeypatch.setenv(f"SURPLUS_{name}_DIR", str(tmp_path / name))
+    run = CliRunner()
+    assert "hold back while you work" in run.invoke(app, ["while-active"]).output
+    assert "keep running while you work" in run.invoke(app, ["while-active", "on"]).output
+    assert "keep running" in run.invoke(app, ["while-active"]).output
+    assert run.invoke(app, ["while-active", "maybe"]).exit_code != 0
+    assert "One run at a time" in run.invoke(app, ["parallel"]).output
+    assert "Up to 3 runs at once" in run.invoke(app, ["parallel", "3"]).output
+    assert "Up to 3 runs" in run.invoke(app, ["parallel"]).output
+    assert run.invoke(app, ["parallel", "5"]).exit_code != 0
+
+
+def test_forecast_risk_preference_roundtrip(env: Env) -> None:
+    with env.sm.begin() as s:
+        assert preferences.forecast_risk(s) == "cautious"
+        assert preferences.set_forecast_risk(s, "balanced") == "balanced"
+    with env.sm.begin() as s:
+        assert preferences.forecast_risk(s) == "balanced"
+        with pytest.raises(ValueError, match="one of"):
+            preferences.set_forecast_risk(s, "wild")
+        row = s.get(SettingRow, preferences.FORECAST_RISK_KEY)
+        assert row is not None
+        row.value_json = '"reckless"'  # a hand-edited value falls back to the safe default
+    with env.sm() as s:
+        assert preferences.forecast_risk(s) == "cautious"
+
+
+def test_cli_forecast(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from surplus.cli import app
+
+    for name in ("DATA", "CONFIG", "CLAUDE"):
+        monkeypatch.setenv(f"SURPLUS_{name}_DIR", str(tmp_path / name))
+    run = CliRunner()
+    assert "Forecast: cautious" in run.invoke(app, ["forecast"]).output
+    out = run.invoke(app, ["forecast", "balanced"])
+    assert out.exit_code == 0 and "75th-percentile" in out.output
+    assert "Forecast: balanced" in run.invoke(app, ["forecast"]).output
+    assert run.invoke(app, ["forecast", "wild"]).exit_code != 0
+
+
+async def test_a_plan_stop_before_the_container_starts_is_not_a_failure(env: Env) -> None:
+    """Review of ADR 0024: such stops must never count toward the 3-failures circuit breaker."""
+    from surplus.runner.state import ExitReason
+
+    env.runtime.agents.append(hello_agent())
+    row = await env.svc.start("demo", "T-001", trigger="auto")
+    await env.svc.stop(
+        row.id, ExitReason.BUDGET, "the plan has no room left for agents in this 5-hour window"
+    )
+    await asyncio.wait_for(env.svc._tasks[row.id], 30)
+    done = env.svc.get(row.id)
+    assert done.state != "failed", (done.state, done.exit_reason, done.error)

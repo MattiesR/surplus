@@ -136,6 +136,31 @@ def test_pause_and_resume_via_api(authed: TestClient) -> None:
     assert authed.post("/api/control/resume", headers=csrf).json()["paused"] is False
 
 
+def test_run_while_active_and_parallel_runs_via_api(authed: TestClient) -> None:
+    """ADR 0024: both off/1 by default, set from the dashboard, CSRF-protected, validated."""
+    h = {CSRF_HEADER: authed.cookies[CSRF_COOKIE]}
+    st = authed.get("/api/control").json()
+    assert st["run_while_active"] is False and st["parallel_runs"] == 1 and st["max_parallel_runs"] == 4
+    assert authed.post("/api/control/while-active", json={"enabled": True}).status_code == 403
+    r = authed.post("/api/control/while-active", json={"enabled": True}, headers=h)
+    assert r.status_code == 200 and r.json()["run_while_active"] is True
+    r = authed.post("/api/control/parallel", json={"runs": 3}, headers=h)
+    assert r.status_code == 200 and r.json()["parallel_runs"] == 3
+    assert authed.get("/api/control").json()["parallel_runs"] == 3
+    for bad in (0, 5):
+        assert authed.post("/api/control/parallel", json={"runs": bad}, headers=h).status_code == 422
+
+
+def test_forecast_risk_preference(authed: TestClient) -> None:
+    assert authed.get("/api/preferences").json()["forecast_risk"] == "cautious"
+    h = {CSRF_HEADER: authed.cookies[CSRF_COOKIE]}
+    assert authed.put("/api/preferences/forecast-risk", json={"risk": "balanced"}).status_code == 403
+    r = authed.put("/api/preferences/forecast-risk", json={"risk": "balanced"}, headers=h)
+    assert r.status_code == 200 and r.json()["forecast_risk"] == "balanced"
+    assert authed.get("/api/preferences").json()["forecast_risk"] == "balanced"
+    assert authed.put("/api/preferences/forecast-risk", json={"risk": "wild"}, headers=h).status_code == 422
+
+
 def test_weekly_target_preference(authed: TestClient) -> None:
     assert authed.get("/api/preferences").json()["weekly_target"] == 90
     h = {CSRF_HEADER: authed.cookies[CSRF_COOKIE]}

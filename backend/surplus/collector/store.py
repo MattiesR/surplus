@@ -262,9 +262,10 @@ def cost_model_inputs(
 
 
 def observation_inputs(
-    session: Session, bucket: str, start: datetime, end: datetime
+    session: Session, bucket: str, start: datetime, end: datetime, events: bool = True
 ) -> tuple[list[LimitReading], list[tuple[datetime, str, TokenCounts, bool]]]:
-    """Readings of `bucket` and (ts, model, tokens, is_agent) events in `[start, end]`."""
+    """Readings of `bucket` and (ts, model, tokens, is_agent) events in `[start, end]`; no events if not
+    `events`."""
     readings = [
         row_to_reading(r)
         for r in session.scalars(
@@ -273,6 +274,8 @@ def observation_inputs(
             .order_by(LimitReadingRow.ts)
         )
     ]
+    if not events:
+        return readings, []
     stmt = select(
         UsageEventRow.ts,
         UsageEventRow.model,
@@ -282,11 +285,11 @@ def observation_inputs(
         UsageEventRow.cache_read_tok,
         UsageEventRow.is_agent,
     ).where(UsageEventRow.ts >= start, UsageEventRow.ts <= end)
-    events = [
+    rows = [
         (ts, model, TokenCounts(input=i, output=o, cache_create=cc, cache_read=cr), agent)
         for ts, model, i, o, cc, cr, agent in session.execute(stmt)
     ]
-    return readings, events
+    return readings, rows
 
 
 def last_manual_event_at(session: Session) -> datetime | None:

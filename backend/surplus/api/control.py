@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
@@ -31,6 +32,9 @@ class ControlOut(BaseModel):
     checked_at: datetime | None
     breaker_paused: list[str]  # projects the circuit breaker paused since the server started
     auto_enabled: bool  # the user's opt-in to automatic runs (ADR 0017)
+    run_while_active: bool  # automatic runs go on while the user works (ADR 0024)
+    parallel_runs: int  # runs that may work at once (ADR 0024)
+    max_parallel_runs: int
 
 
 class PauseIn(BaseModel):
@@ -61,6 +65,9 @@ def _out(d: Dispatcher) -> ControlOut:
         checked_at=st.at,
         breaker_paused=list(st.tripped),
         auto_enabled=st.auto_enabled,
+        run_while_active=st.run_while_active,
+        parallel_runs=st.parallel_runs,
+        max_parallel_runs=preferences.MAX_PARALLEL_RUNS,
     )
 
 
@@ -93,6 +100,31 @@ async def set_auto(request: Request, body: AutoIn) -> ControlOut:
     return _out(d)
 
 
+class WhileActiveIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/control/while-active")
+async def set_while_active(request: Request, body: WhileActiveIn) -> ControlOut:
+    """Let automatic runs go on while you work (ADR 0024). Off by default: the kill switch stops them."""
+    d = _dispatcher(request)
+    await d.set_run_while_active(body.enabled)
+    request.app.state.collector.bus.publish(Event("limits.updated", {"source": "preferences"}))
+    return _out(d)
+
+
+class ParallelIn(BaseModel):
+    runs: int = Field(ge=1, le=preferences.MAX_PARALLEL_RUNS)
+
+
+@router.post("/control/parallel")
+async def set_parallel(request: Request, body: ParallelIn) -> ControlOut:
+    """How many runs may work at once (ADR 0024). They share one budget: the plan's room is not multiplied."""
+    d = _dispatcher(request)
+    await d.set_parallel_runs(body.runs)
+    return _out(d)
+
+
 @router.post("/control/resume")
 async def resume(request: Request) -> ControlOut:
     d = _dispatcher(request)
@@ -107,10 +139,18 @@ class PreferencesOut(BaseModel):
     weekly_target: float = Field(
         description="How full the week may end, in %; above 90 only in the last 48 h before the reset"
     )
+    forecast_risk: Literal["cautious", "balanced", "aggressive"] = Field(
+        description="How the user's own need is forecast: cautious = the busiest past week, balanced = the"
+        " 75th-percentile week, aggressive = the median week (ADR 0025)"
+    )
 
 
 class PreferencesIn(BaseModel):
     working_hours: str | None = Field(default=None, max_length=200)
+
+
+class ForecastRiskIn(BaseModel):
+    risk: Literal["cautious", "balanced", "aggressive"]
 
 
 class WeeklyTargetIn(BaseModel):
@@ -122,11 +162,13 @@ def _prefs(request: Request) -> PreferencesOut:
     tz = request.app.state.settings.tz()
     with request.app.state.collector.sm() as session:
         target = preferences.weekly_target(session)
+        risk = preferences.forecast_risk(session)
     return PreferencesOut(
         working_hours=hours.spec if hours else None,
         working_hours_text=hours.describe() if hours else None,
         timezone=str(getattr(tz, "key", tz)),
         weekly_target=target,
+        forecast_risk=risk,
     )
 
 
@@ -154,5 +196,15 @@ def put_weekly_target(request: Request, body: WeeklyTargetIn) -> PreferencesOut:
     with request.app.state.collector.sm.begin() as session:
         target = preferences.set_weekly_target(session, body.target)
     log.info("preferences.weekly_target", target=target)
+    request.app.state.collector.bus.publish(Event("limits.updated", {"source": "preferences"}))
+    return _prefs(request)
+
+
+@router.put("/preferences/forecast-risk")
+def put_forecast_risk(request: Request, body: ForecastRiskIn) -> PreferencesOut:
+    """How the user's own need is forecast (ADR 0025). The plan picks it up on its next computation."""
+    with request.app.state.collector.sm.begin() as session:
+        risk = preferences.set_forecast_risk(session, body.risk)
+    log.info("preferences.forecast_risk", risk=risk)
     request.app.state.collector.bus.publish(Event("limits.updated", {"source": "preferences"}))
     return _prefs(request)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Literal, get_args
 
 from sqlalchemy.orm import Session
 
@@ -84,3 +85,82 @@ def set_weekly_target(session: Session, target: float) -> float:
     else:
         row.value_json = value
     return round(float(target), 1)
+
+
+RUN_WHILE_ACTIVE_KEY = "run_while_active"
+
+
+def run_while_active(session: Session) -> bool:
+    """Automatic runs go on while the user works (ADR 0024): off unless the user turned it on."""
+    row = session.get(SettingRow, RUN_WHILE_ACTIVE_KEY)
+    return bool(row is not None and json.loads(row.value_json) is True)
+
+
+def set_run_while_active(session: Session, enabled: bool) -> bool:
+    row = session.get(SettingRow, RUN_WHILE_ACTIVE_KEY)
+    if row is None:
+        session.add(SettingRow(key=RUN_WHILE_ACTIVE_KEY, value_json=json.dumps(enabled)))
+    else:
+        row.value_json = json.dumps(enabled)
+    return enabled
+
+
+PARALLEL_RUNS_KEY = "parallel_runs"
+MAX_PARALLEL_RUNS = 4  # each run is a container with 2 CPUs and 4 GB; parallel runs share one budget
+
+
+def parallel_runs(session: Session, default: int = 1) -> int:
+    """How many runs (manual and automatic) may work at once (ADR 0024)."""
+    row = session.get(SettingRow, PARALLEL_RUNS_KEY)
+    if row is None:
+        return default
+    try:
+        value = int(json.loads(row.value_json))
+    except (TypeError, ValueError):
+        return default
+    return value if 1 <= value <= MAX_PARALLEL_RUNS else default
+
+
+def set_parallel_runs(session: Session, n: int) -> int:
+    if not (1 <= n <= MAX_PARALLEL_RUNS):
+        raise ValueError(f"parallel runs must be within 1..{MAX_PARALLEL_RUNS}")
+    row = session.get(SettingRow, PARALLEL_RUNS_KEY)
+    if row is None:
+        session.add(SettingRow(key=PARALLEL_RUNS_KEY, value_json=json.dumps(n)))
+    else:
+        row.value_json = json.dumps(n)
+    return n
+
+
+FORECAST_RISK_KEY = "forecast_risk"
+ForecastRisk = Literal["cautious", "balanced", "aggressive"]
+# The quantile of past same stretches that stands for the user's need (ADR 0025); None = span_need's default
+# (the busiest past week until 10 weeks, then P90).
+RISK_QUANTILE: dict[str, float | None] = {"cautious": None, "balanced": 0.75, "aggressive": 0.5}
+
+
+def forecast_risk(session: Session) -> ForecastRisk:
+    """How the user's own need is forecast (ADR 0025): cautious unless the user chose otherwise."""
+    row = session.get(SettingRow, FORECAST_RISK_KEY)
+    if row is None:
+        return "cautious"
+    try:
+        value = json.loads(row.value_json)
+    except ValueError:
+        return "cautious"
+    for risk in get_args(ForecastRisk):
+        if value == risk:
+            return risk  # type: ignore[no-any-return]
+    return "cautious"
+
+
+def set_forecast_risk(session: Session, risk: str) -> ForecastRisk:
+    for choice in get_args(ForecastRisk):
+        if risk == choice:
+            row = session.get(SettingRow, FORECAST_RISK_KEY)
+            if row is None:
+                session.add(SettingRow(key=FORECAST_RISK_KEY, value_json=json.dumps(choice)))
+            else:
+                row.value_json = json.dumps(choice)
+            return choice  # type: ignore[no-any-return]
+    raise ValueError(f"forecast risk must be one of {', '.join(get_args(ForecastRisk))}")

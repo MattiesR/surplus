@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { RISKS, riskExplanation, type ForecastRisk } from "../lib/forecastRisk";
 
 const CHOICES = [90, 95, 100] as const;
 
@@ -22,7 +23,16 @@ export function WeeklyTargetCard() {
       void qc.invalidateQueries({ queryKey: ["plan"] });
     },
   });
+  const risk = useMutation({
+    mutationFn: (r: ForecastRisk) => api.setForecastRisk(r),
+    onSuccess: (data) => {
+      qc.setQueryData(["preferences"], data);
+      void qc.invalidateQueries({ queryKey: ["preferences"] });
+      void qc.invalidateQueries({ queryKey: ["plan"] });
+    },
+  });
   const current = prefs.data?.weekly_target;
+  const currentRisk = prefs.data?.forecast_risk;
   return (
     <section className="card p-4" aria-labelledby="target-title">
       <h2 id="target-title" className="mb-2 text-sm font-medium muted">
@@ -44,6 +54,30 @@ export function WeeklyTargetCard() {
         ))}
       </div>
       {current !== undefined && <p className="mt-2 text-xs muted">{targetExplanation(current)}</p>}
+      <h3 id="forecast-title" className="mb-2 mt-4 text-sm font-medium muted">
+        Forecast
+      </h3>
+      <div role="radiogroup" aria-labelledby="forecast-title" className="flex flex-wrap gap-2">
+        {RISKS.map((r) => (
+          <button
+            key={r.value}
+            type="button"
+            role="radio"
+            aria-checked={currentRisk === r.value}
+            className="btn"
+            disabled={risk.isPending || currentRisk === undefined}
+            onClick={() => risk.mutate(r.value)}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+      {currentRisk !== undefined && <p className="mt-2 text-xs muted">{riskExplanation(currentRisk)}</p>}
+      {risk.error && (
+        <p className="mt-2 text-sm" role="alert">
+          <span aria-hidden>▲</span> {risk.error.message}
+        </p>
+      )}
       {save.error && (
         <p className="mt-2 text-sm" role="alert">
           <span aria-hidden>▲</span> {save.error.message}

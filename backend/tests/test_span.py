@@ -58,3 +58,14 @@ def test_estimated_history_ends_cold_start_but_counts_half_for_confidence() -> N
     m = fit_baseline("seven_day", obs, FakeClock(T + timedelta(weeks=3)))
     assert not m.cold_start
     assert m.history_days == 21 and m.estimated_days == 21 and m.confidence_days == 10.5
+
+
+def test_span_need_quantiles_for_the_forecast_risk() -> None:
+    """ADR 0025: the user's own weeks on this machine; cautious = busiest, balanced = P75, aggressive = median."""
+    from surplus.preferences import RISK_QUANTILE
+
+    weeks = [29.1, 36.1, 18.9, 26.4, 49.6, 48.5, 99.3]
+    assert span_need(weeks, quantile=RISK_QUANTILE["cautious"]) == 99.3
+    assert span_need(weeks, quantile=RISK_QUANTILE["balanced"]) == 49.6  # 6th of 7
+    assert span_need(weeks, quantile=RISK_QUANTILE["aggressive"]) == 36.1  # 4th of 7
+    assert span_need([10.0], quantile=0.5) is None  # still needs two weeks
