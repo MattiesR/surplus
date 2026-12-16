@@ -31,6 +31,7 @@ from surplus.collector.split import (
 from surplus.collector.store import (
     IngestStats,
     buckets_with_readings,
+    cost_model_buckets,
     cost_model_inputs,
     ingest_logs,
     insert_readings,
@@ -201,10 +202,7 @@ class Collector:
     # ------------------------------------------------------------------ cost model
 
     def cost_model_due(self) -> bool:
-        with self.sm() as session:
-            stored = latest_cost_model_fit_at(session)
-        attempts = [t for t in (stored, self.last_cost_fit_at) if t is not None]
-        last = max(attempts) if attempts else None
+        last = self.last_cost_fit_attempt()
         return last is None or self.clock.now() - last >= COST_MODEL_REFIT_EVERY
 
     def refit_cost_models(self) -> list[CostModelFit]:
@@ -244,6 +242,19 @@ class Collector:
     def cost_model(self, bucket: str) -> CostModelFit | None:
         with self.sm() as session:
             return latest_cost_model(session, bucket)
+
+    def cost_models(self) -> list[CostModelFit]:
+        """The latest stored fit of every bucket that has one."""
+        with self.sm() as session:
+            fits = [latest_cost_model(session, b) for b in cost_model_buckets(session)]
+        return [f for f in fits if f is not None]
+
+    def last_cost_fit_attempt(self) -> datetime | None:
+        """When a refit last ran (stored or in this process; a fit without coefficients stores nothing)."""
+        with self.sm() as session:
+            stored = latest_cost_model_fit_at(session)
+        attempts = [t for t in (stored, self.last_cost_fit_at) if t is not None]
+        return max(attempts) if attempts else None
 
     # ------------------------------------------------------------------ predictor inputs (plan §6)
 

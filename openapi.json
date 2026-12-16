@@ -1942,6 +1942,27 @@
         }
       }
     },
+    "/api/cost-model": {
+      "get": {
+        "tags": [
+          "cost-model"
+        ],
+        "summary": "Get Cost Model",
+        "operationId": "get_cost_model_api_cost_model_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostModelOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox": {
       "get": {
         "tags": [
@@ -2542,6 +2563,37 @@
         ],
         "title": "ChatInfoOut"
       },
+      "CoefficientOut": {
+        "properties": {
+          "family": {
+            "type": "string",
+            "title": "Family"
+          },
+          "pct_per_weighted_token": {
+            "type": "number",
+            "title": "Pct Per Weighted Token",
+            "description": "% of the bucket's limit per input-token equivalent"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "fit: fitted from this bucket's windows \u00b7 prior: price-ratio prior"
+          },
+          "n_windows": {
+            "type": "integer",
+            "title": "N Windows",
+            "description": "windows in which this family spent tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "family",
+          "pct_per_weighted_token",
+          "source",
+          "n_windows"
+        ],
+        "title": "CoefficientOut"
+      },
       "ContinueIn": {
         "properties": {
           "max_five_hour_pct": {
@@ -2674,6 +2726,131 @@
           "max_parallel_runs"
         ],
         "title": "ControlOut"
+      },
+      "CostModelFitOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "title": "Bucket"
+          },
+          "fitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fitted At"
+          },
+          "r2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R2"
+          },
+          "n_windows": {
+            "type": "integer",
+            "title": "N Windows"
+          },
+          "low_confidence": {
+            "type": "boolean",
+            "title": "Low Confidence",
+            "description": "True \u2192 callers widen their margins or fall back to the prior"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Weights",
+            "description": "fixed token-kind weights (input = 1)"
+          },
+          "coefficients": {
+            "items": {
+              "$ref": "#/components/schemas/CoefficientOut"
+            },
+            "type": "array",
+            "title": "Coefficients"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "fitted_at",
+          "r2",
+          "n_windows",
+          "low_confidence",
+          "reasons",
+          "weights",
+          "coefficients"
+        ],
+        "title": "CostModelFitOut"
+      },
+      "CostModelOut": {
+        "properties": {
+          "r2_threshold": {
+            "type": "number",
+            "title": "R2 Threshold"
+          },
+          "min_windows": {
+            "type": "integer",
+            "title": "Min Windows"
+          },
+          "refit_every_hours": {
+            "type": "number",
+            "title": "Refit Every Hours"
+          },
+          "last_fit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Fit At",
+            "description": "newest refit attempt, even one that stored nothing"
+          },
+          "next_fit_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Fit At"
+          },
+          "fits": {
+            "items": {
+              "$ref": "#/components/schemas/CostModelFitOut"
+            },
+            "type": "array",
+            "title": "Fits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "r2_threshold",
+          "min_windows",
+          "refit_every_hours",
+          "last_fit_at",
+          "next_fit_at",
+          "fits"
+        ],
+        "title": "CostModelOut"
       },
       "CreateProjectIn": {
         "properties": {

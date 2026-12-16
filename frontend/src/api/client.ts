@@ -26,6 +26,8 @@ export type Effort = NonNullable<RunIn["effort"]>;
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 export type Control = S["ControlOut"];
 export type PlanOut = S["PlanOut"];
+export type CostModel = S["CostModelOut"];
+export type CostModelFit = S["CostModelFitOut"];
 export type Preferences = S["PreferencesOut"];
 export type InboxQuestion = S["QuestionOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
@@ -141,6 +143,7 @@ export const api = {
   continueRun: (id: number, maxFiveHourPct: number) =>
     request<Run>(`/api/runs/${id}/continue`, json("POST", { max_five_hour_pct: maxFiveHourPct })),
   plan: () => request<PlanOut>("/api/plan"),
+  costModel: () => request<CostModel>("/api/cost-model"),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
   setWeeklyTarget: (target: number) =>
