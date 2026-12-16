@@ -19,11 +19,17 @@ from surplus.config import Paths, Settings
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from surplus.runner.service import RunService
+
 app = typer.Typer(help="Surplus: put unused AI subscription capacity to work.", no_args_is_help=True)
 statusline_app = typer.Typer(help="Opt-in status-line spooler (passive percent source).")
 app.add_typer(statusline_app, name="statusline")
 runner_app = typer.Typer(help="Agent runner: container image and checks.")
 app.add_typer(runner_app, name="runner")
+runs_app = typer.Typer(
+    help="Review agent runs from the terminal: list, show, merge, discard.", no_args_is_help=True
+)
+app.add_typer(runs_app, name="runs")
 telegram_app = typer.Typer(help="Telegram bot for your phone (Phase 6, ADR 0026).", no_args_is_help=True)
 app.add_typer(telegram_app, name="telegram")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -397,6 +403,122 @@ def parallel(
         if value > 1
         else "One run at a time."
     )
+
+
+def _run_service() -> RunService:
+    """The same RunService the server uses, for review actions (no container is started)."""
+    from surplus.api.app import resolve_claude_bin
+    from surplus.clock import SystemClock
+    from surplus.db.session import make_engine, make_sessionmaker, migrate
+    from surplus.domain.events import EventBus
+    from surplus.projects.registry import ProjectRegistry
+    from surplus.projects.service import ProjectService
+    from surplus.runner.container import PodmanRuntime
+    from surplus.runner.service import RunService
+    from surplus.secrets import CLAUDE_TOKEN, read_secret
+
+    paths = Paths.from_env()
+    paths.ensure()
+    migrate(paths.db_url)
+    sm = make_sessionmaker(make_engine(paths.db_url))
+    settings = Settings.from_env()
+    clock, bus = SystemClock(), EventBus()
+    registry = ProjectRegistry(sm, paths.projects_root, clock, bus)
+    projects = ProjectService(registry, home=Path.home(), protected=(paths.data_dir, paths.config_dir))
+    return RunService(
+        sm,
+        paths,
+        settings,
+        clock,
+        bus,
+        registry,
+        projects,
+        PodmanRuntime(),
+        token=lambda: read_secret(paths.secrets_file, CLAUDE_TOKEN),
+        claude_bin=lambda: resolve_claude_bin(settings.claude_bin),
+    )
+
+
+@runs_app.command("list")
+def runs_list(
+    waiting: Annotated[bool, typer.Option("--waiting", help="only runs waiting for review")] = False,
+    limit: int = 30,
+) -> None:
+    """Recent runs, newest first."""
+    from surplus.runner.state import RunState
+
+    svc = _run_service()
+    rows = svc.list_runs(limit=200 if waiting else limit)
+    if waiting:
+        rows = [r for r in rows if r.state == RunState.AWAITING_FEEDBACK.value]
+    for r in rows:
+        spent = f"{r.spent_pct_est:.1f}pp" if r.spent_pct_est is not None else "-"
+        typer.echo(
+            f"r{r.id:<4} {r.project_id:<12} {r.task_id or '-':<6} {r.state:<18} {r.exit_reason or '-':<16}"
+            f" tests={r.verified_tests or '-':<5} commits={r.commits:<2} {spent:>7}"
+            f"  {(r.task_title or '')[:50]}"
+        )
+    if not rows:
+        typer.echo("No runs." if not waiting else "No run waits for review.")
+
+
+@runs_app.command("show")
+def runs_show(
+    run_id: Annotated[int, typer.Argument(help="the run number (17 for r17)")],
+    diff: Annotated[bool, typer.Option("--diff", help="print the diff against its base")] = False,
+) -> None:
+    """A run's report, and optionally its diff."""
+    from surplus.runner.report import RunReport
+
+    svc = _run_service()
+    try:
+        r = svc.get(run_id)
+    except KeyError as exc:
+        raise typer.BadParameter(f"no run r{run_id}") from exc
+    typer.echo(f"r{r.id} · {r.project_id} · {r.task_id or '-'} {r.task_title or ''}")
+    typer.echo(f"{r.state} ({r.exit_reason or '-'}), tests {r.verified_tests or '-'}, {r.commits} commits")
+    typer.echo(f"branch {r.branch or '-'} from {r.base_branch or '-'} @ {(r.base_sha or '-')[:10]}")
+    if r.report_json:
+        rep = RunReport.model_validate_json(r.report_json)
+        typer.echo(f"\n{rep.summary}")
+        for d in rep.done:
+            typer.echo(f"  + {d}")
+        for d in rep.not_done:
+            typer.echo(f"  - {d}")
+    if diff and r.branch:
+        text, truncated = svc.diff(run_id)
+        typer.echo("\n" + text + ("\n[diff truncated]" if truncated else ""))
+
+
+@runs_app.command("merge")
+def runs_merge(run_id: Annotated[int, typer.Argument(help="the run number")]) -> None:
+    """Merge a finished run's branch into its base branch (the same checks as the dashboard's Merge)."""
+    from surplus.runner.service import RunActionError
+
+    try:
+        row = asyncio.run(_run_service().merge(run_id))
+    except RunActionError as exc:
+        typer.secho(f"r{run_id} not merged: {exc}", fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Merged r{row.id} ({row.branch}).")
+
+
+@runs_app.command("discard")
+def runs_discard(
+    run_id: Annotated[int, typer.Argument(help="the run number")],
+    yes: Annotated[bool, typer.Option("--yes", help="do not ask")] = False,
+) -> None:
+    """Discard a run waiting for review: its branch is deleted."""
+    from surplus.runner.service import RunActionError
+
+    if not yes:
+        typer.confirm(f"Discard r{run_id} and delete its branch?", abort=True)
+    try:
+        row = asyncio.run(_run_service().discard(run_id))
+    except RunActionError as exc:
+        typer.secho(f"r{run_id} not discarded: {exc}", fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Discarded r{row.id}.")
 
 
 TELEGRAM_TOKEN_PATTERN = r"^\d{5,15}:[A-Za-z0-9_-]{30,64}$"  # noqa: S105 - a pattern, not a secret

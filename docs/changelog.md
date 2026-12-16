@@ -18,6 +18,8 @@
   - a reminder for questions older than a day, at most once a day per project;
   - an alert when no limit reading came in for 24 hours.
 - It reports failed runs. Replying "revise: …" to a run report adds a P1 task for the change.
+- `surplus runs list [--waiting]|show N [--diff]|merge N|discard N`: review runs from the terminal, with the
+  same checks as the dashboard (clean tree, right branch, a confirmation before discarding).
 - `surplus telegram token|pair|unpair|status|digest`. The token is typed hidden and stored only in
   `secrets.env`.
 
