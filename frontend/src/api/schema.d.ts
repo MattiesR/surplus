@@ -473,6 +473,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forecast/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Forecast Model
+         * @description The near-term forecast model: the user's choice and the backtest verdict per bucket.
+         */
+        get: operations["get_forecast_model_api_forecast_model_get"];
+        /**
+         * Put Forecast Model
+         * @description Promote v2 by hand (only while it beats v1 on the 5-hour backtest), or go back to v1 (always).
+         */
+        put: operations["put_forecast_model_api_forecast_model_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox": {
         parameters: {
             query?: never;
@@ -669,6 +693,30 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** BacktestOut */
+        BacktestOut: {
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            /**
+             * Window Start
+             * Format: date-time
+             */
+            window_start: string;
+            /**
+             * Window End
+             * Format: date-time
+             */
+            window_end: string;
+            /** Points */
+            points: number;
+            /** V1 Loss */
+            v1_loss: number;
+            /** V2 Loss */
+            v2_loss: number;
+        };
         /** BucketOut */
         BucketOut: {
             /** Bucket */
@@ -691,6 +739,19 @@ export interface components {
             read_at: string;
             /** Age Seconds */
             age_seconds: number;
+        };
+        /** BucketVerdictOut */
+        BucketVerdictOut: {
+            /** Bucket */
+            bucket: string;
+            /**
+             * Eligible
+             * @description v2 beats v1 on the backtest now, so it may forecast this bucket
+             */
+            eligible: boolean;
+            /** Reasons */
+            reasons: string[];
+            backtest: components["schemas"]["BacktestOut"] | null;
         };
         /** ContinueIn */
         ContinueIn: {
@@ -801,6 +862,29 @@ export interface components {
             /** Hash */
             hash: string;
         };
+        /** ForecastModelIn */
+        ForecastModelIn: {
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "v1" | "v2";
+        };
+        /** ForecastModelOut */
+        ForecastModelOut: {
+            /**
+             * Preferred
+             * @description v1 or v2: the near-term model the user chose
+             */
+            preferred: string;
+            /**
+             * Can Promote
+             * @description v2 beats v1 on the 5-hour backtest, so it may be promoted now
+             */
+            can_promote: boolean;
+            /** Buckets */
+            buckets: components["schemas"]["BucketVerdictOut"][];
+        };
         /** ForecastOut */
         ForecastOut: {
             /**
@@ -871,6 +955,23 @@ export interface components {
             /** Used Pct */
             used_pct: number;
         };
+        /** NearTermOut */
+        NearTermOut: {
+            /** Bucket */
+            bucket: string;
+            /**
+             * Preferred
+             * @description v1 or v2: the model the user chose
+             */
+            preferred: string;
+            /**
+             * Live
+             * @description v1 or v2: the model that forecasts this bucket's next 5 h in this plan
+             */
+            live: string;
+            /** Reasons */
+            reasons: string[];
+        };
         /** PauseIn */
         PauseIn: {
             /**
@@ -935,6 +1036,11 @@ export interface components {
              * @default []
              */
             forecast: components["schemas"]["ForecastOut"][];
+            /**
+             * Near Term
+             * @default []
+             */
+            near_term: components["schemas"]["NearTermOut"][];
         };
         /** PreferencesIn */
         PreferencesIn: {
@@ -1664,7 +1770,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1722,7 +1828,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1785,7 +1891,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1847,7 +1953,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1909,7 +2015,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1970,7 +2076,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2033,7 +2139,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2095,7 +2201,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2239,7 +2345,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2288,7 +2394,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2339,7 +2445,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2388,7 +2494,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2437,7 +2543,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2488,7 +2594,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2537,7 +2643,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2586,7 +2692,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2635,7 +2741,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2684,7 +2790,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2737,7 +2843,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2956,6 +3062,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+        };
+    };
+    get_forecast_model_api_forecast_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastModelOut"];
+                };
+            };
+        };
+    };
+    put_forecast_model_api_forecast_model_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForecastModelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastModelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

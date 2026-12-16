@@ -81,7 +81,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -157,7 +157,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -251,7 +251,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -330,7 +330,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -409,7 +409,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -497,7 +497,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       },
@@ -582,7 +582,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -661,7 +661,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -839,7 +839,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -901,7 +901,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -978,7 +978,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1040,7 +1040,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1102,7 +1102,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1156,7 +1156,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -1225,7 +1225,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1287,7 +1287,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1349,7 +1349,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1411,7 +1411,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1484,7 +1484,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1729,6 +1729,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/forecast/model": {
+      "get": {
+        "tags": [
+          "plan"
+        ],
+        "summary": "Get Forecast Model",
+        "description": "The near-term forecast model: the user's choice and the backtest verdict per bucket.",
+        "operationId": "get_forecast_model_api_forecast_model_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastModelOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "plan"
+        ],
+        "summary": "Put Forecast Model",
+        "description": "Promote v2 by hand (only while it beats v1 on the 5-hour backtest), or go back to v1 (always).",
+        "operationId": "put_forecast_model_api_forecast_model_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForecastModelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastModelOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2060,6 +2122,47 @@
         ],
         "title": "AutoIn"
       },
+      "BacktestOut": {
+        "properties": {
+          "computed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Computed At"
+          },
+          "window_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window End"
+          },
+          "points": {
+            "type": "integer",
+            "title": "Points"
+          },
+          "v1_loss": {
+            "type": "number",
+            "title": "V1 Loss"
+          },
+          "v2_loss": {
+            "type": "number",
+            "title": "V2 Loss"
+          }
+        },
+        "type": "object",
+        "required": [
+          "computed_at",
+          "window_start",
+          "window_end",
+          "points",
+          "v1_loss",
+          "v2_loss"
+        ],
+        "title": "BacktestOut"
+      },
       "BucketOut": {
         "properties": {
           "bucket": {
@@ -2120,6 +2223,44 @@
           "age_seconds"
         ],
         "title": "BucketOut"
+      },
+      "BucketVerdictOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "title": "Bucket"
+          },
+          "eligible": {
+            "type": "boolean",
+            "title": "Eligible",
+            "description": "v2 beats v1 on the backtest now, so it may forecast this bucket"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "backtest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "eligible",
+          "reasons",
+          "backtest"
+        ],
+        "title": "BucketVerdictOut"
       },
       "ContinueIn": {
         "properties": {
@@ -2437,6 +2578,51 @@
         ],
         "title": "DocOut"
       },
+      "ForecastModelIn": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "enum": [
+              "v1",
+              "v2"
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model"
+        ],
+        "title": "ForecastModelIn"
+      },
+      "ForecastModelOut": {
+        "properties": {
+          "preferred": {
+            "type": "string",
+            "title": "Preferred",
+            "description": "v1 or v2: the near-term model the user chose"
+          },
+          "can_promote": {
+            "type": "boolean",
+            "title": "Can Promote",
+            "description": "v2 beats v1 on the 5-hour backtest, so it may be promoted now"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/BucketVerdictOut"
+            },
+            "type": "array",
+            "title": "Buckets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preferred",
+          "can_promote",
+          "buckets"
+        ],
+        "title": "ForecastModelOut"
+      },
       "ForecastOut": {
         "properties": {
           "start": {
@@ -2616,6 +2802,39 @@
         ],
         "title": "ManualReadingIn"
       },
+      "NearTermOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "title": "Bucket"
+          },
+          "preferred": {
+            "type": "string",
+            "title": "Preferred",
+            "description": "v1 or v2: the model the user chose"
+          },
+          "live": {
+            "type": "string",
+            "title": "Live",
+            "description": "v1 or v2: the model that forecasts this bucket's next 5 h in this plan"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "preferred",
+          "live",
+          "reasons"
+        ],
+        "title": "NearTermOut"
+      },
       "PauseIn": {
         "properties": {
           "duration": {
@@ -2784,6 +3003,14 @@
             },
             "type": "array",
             "title": "Forecast",
+            "default": []
+          },
+          "near_term": {
+            "items": {
+              "$ref": "#/components/schemas/NearTermOut"
+            },
+            "type": "array",
+            "title": "Near Term",
             "default": []
           }
         },

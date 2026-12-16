@@ -25,6 +25,8 @@ export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 export type Control = S["ControlOut"];
 export type PlanOut = S["PlanOut"];
 export type Preferences = S["PreferencesOut"];
+export type ForecastModel = S["ForecastModelOut"];
+export type NearTerm = S["NearTermOut"];
 export type InboxQuestion = S["QuestionOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
 
@@ -109,6 +111,9 @@ export const api = {
   plan: () => request<PlanOut>("/api/plan"),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
+  forecastModel: () => request<ForecastModel>("/api/forecast/model"),
+  setForecastModel: (model: "v1" | "v2") =>
+    request<ForecastModel>("/api/forecast/model", json("PUT", { model })),
   setWeeklyTarget: (target: number) =>
     request<Preferences>("/api/preferences/weekly-target", json("PUT", { target })),
   inbox: () => request<InboxQuestion[]>("/api/inbox"),

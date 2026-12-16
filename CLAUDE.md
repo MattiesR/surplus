@@ -21,6 +21,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   Telegram for Phase 6, no apt in agent containers.
 - Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
   the last 48 h, and the simulator must stay at 0 incidents for target 100.
+- v2 promotion path (ADR 0024): `ContextualForecaster` seam; a promoted v2 forecasts only the next 5 h, and only
+  while it wins a fresh 4-week backtest (≥ 500 slots). Promotion is by hand (dashboard/API); `surplus forecast v1` demotes.
 - Forecast (ADR 0022): log backfill for slots without readings; weekly need = next 5 h per-slot P90 + the
   highest same stretch of past weeks (`predictor/span.py`).
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
@@ -32,7 +34,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|target|install|uninstall|link|app …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|target|forecast|install|uninstall|link|app …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 

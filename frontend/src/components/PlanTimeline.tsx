@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api/client";
 import { pct } from "../lib/format";
-import { timelineRows, weeklySummary, type TimelineRow } from "../lib/plan";
+import { nearTermReasons, timelineRows, weeklySummary, type TimelineRow } from "../lib/plan";
 
 const SERIES = [
   { key: "you", label: "You (P90 forecast)", color: "var(--series-manual)" },
@@ -167,7 +167,7 @@ export function PlanTimeline() {
             <details className="mt-2 text-xs muted">
               <summary className="cursor-pointer">Why these numbers</summary>
               <ul className="mt-1 list-disc pl-4">
-                {[...p.weekly.reasons, p.conversion_reason ?? "", ...p.confidence_reasons]
+                {[...p.weekly.reasons, p.conversion_reason ?? "", ...p.confidence_reasons, ...nearTermReasons(p)]
                   .filter(Boolean)
                   .map((r) => (
                     <li key={r}>{r}</li>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { timelineRows, weeklySummary, type PlanState, type PlanWindow } from "./plan";
+import { nearTermReasons, timelineRows, weeklySummary, type PlanState, type PlanWindow } from "./plan";
 
 const w = (start: string, current: boolean, manual: number, alloc: number): PlanWindow => ({
   start,
@@ -28,5 +28,19 @@ describe("weeklySummary", () => {
   it("says when the windows cannot take it all", () => {
     const p = { ...base, weekly: { free: 70, manual_future: 10, reserve: 15, surplus: 45, planned: 20, reasons: [] } };
     expect(weeklySummary(p)).toContain("20% of 45%");
+  });
+});
+
+describe("nearTermReasons", () => {
+  it("names the live model per bucket with its first reason", () => {
+    const lines = nearTermReasons({
+      near_term: [
+        { bucket: "five_hour", preferred: "v2", live: "v1", reasons: ["v2 is promoted but held back: stale"] },
+      ],
+    });
+    expect(lines).toEqual(["5-hour window, next 5 h forecast by v1: v2 is promoted but held back: stale"]);
+  });
+  it("is empty when the plan has no near-term choice", () => {
+    expect(nearTermReasons({ near_term: [] })).toEqual([]);
   });
 });
