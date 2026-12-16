@@ -91,6 +91,43 @@ test("the weekly target can be raised to 100 and back", async ({ page }) => {
   await expect(card.getByText("Agents never take the week past 90%.")).toBeVisible();
 });
 
+test("the forecast risk is cautious by default and can be switched", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const card = page.getByRole("region", { name: "Weekly target" });
+  const group = card.getByRole("radiogroup", { name: "Forecast" });
+  await expect(group.getByRole("radio", { name: "Cautious" })).toHaveAttribute("aria-checked", "true");
+  await group.getByRole("radio", { name: "Balanced" }).click();
+  await expect(group.getByRole("radio", { name: "Balanced" })).toHaveAttribute("aria-checked", "true");
+  await expect(card.getByText(/75th-percentile week/)).toBeVisible();
+  await page.reload();
+  const again = page.getByRole("region", { name: "Weekly target" }).getByRole("radiogroup", { name: "Forecast" });
+  await expect(again.getByRole("radio", { name: "Balanced" })).toHaveAttribute("aria-checked", "true");
+  await again.getByRole("radio", { name: "Cautious" }).click();
+  await expect(again.getByRole("radio", { name: "Cautious" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("runs while you work and parallel runs are opt-in settings", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const card = page.getByRole("region", { name: "Agent runs" });
+  const keep = card.getByRole("checkbox", { name: /Keep running while I work/ });
+  await expect(keep).not.toBeChecked();
+  await keep.click(); // the box follows the server's answer
+  await expect(keep).toBeChecked();
+  await expect(card.getByText(/your own use counts against every run's hard stop/)).toBeVisible();
+  const runs = card.getByRole("combobox", { name: /Runs at once/ });
+  await expect(runs).toHaveValue("1");
+  await runs.selectOption("2");
+  await expect(runs).toHaveValue("2");
+  await page.reload();
+  await expect(card.getByRole("checkbox", { name: /Keep running while I work/ })).toBeChecked();
+  await expect(card.getByRole("combobox", { name: /Runs at once/ })).toHaveValue("2");
+  // Back to the defaults, so other tests see a fresh state.
+  await card.getByRole("checkbox", { name: /Keep running while I work/ }).click();
+  await expect(card.getByRole("checkbox", { name: /Keep running while I work/ })).not.toBeChecked();
+  await card.getByRole("combobox", { name: /Runs at once/ }).selectOption("1");
+  await expect(card.getByRole("combobox", { name: /Runs at once/ })).toHaveValue("1");
+});
+
 test("the inbox is reachable from the nav and by shortcut", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Inbox/ }).click();
@@ -102,4 +139,11 @@ test("the inbox is reachable from the nav and by shortcut", async ({ page }) => 
   await page.keyboard.press("g");
   await page.keyboard.press("i");
   await expect(page).toHaveURL(/\/inbox$/);
+});
+
+test("phone card explains how to set up Telegram", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const card = page.getByRole("region", { name: "Phone (Telegram)" });
+  await expect(card).toContainText("surplus telegram token");
+  await expect(card.getByRole("button", { name: "Get a pairing code" })).toHaveCount(0);
 });

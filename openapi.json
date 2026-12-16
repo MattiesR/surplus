@@ -256,6 +256,86 @@
         }
       }
     },
+    "/api/projects/{project_id}/description": {
+      "put": {
+        "summary": "Write Description",
+        "description": "Replace project.md's description and keep its front matter (help-chat drafts, ADR 0023).",
+        "operationId": "write_description_api_projects__project_id__description_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescriptionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HashOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/settings": {
       "patch": {
         "summary": "Update Settings",
@@ -1592,6 +1672,90 @@
         }
       }
     },
+    "/api/control/while-active": {
+      "post": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Set While Active",
+        "description": "Let automatic runs go on while you work (ADR 0024). Off by default: the kill switch stops them.",
+        "operationId": "set_while_active_api_control_while_active_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhileActiveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/control/parallel": {
+      "post": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Set Parallel",
+        "description": "How many runs may work at once (ADR 0024). They share one budget: the plan's room is not multiplied.",
+        "operationId": "set_parallel_api_control_parallel_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParallelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/control/resume": {
       "post": {
         "tags": [
@@ -1715,6 +1879,48 @@
         }
       }
     },
+    "/api/preferences/forecast-risk": {
+      "put": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Put Forecast Risk",
+        "description": "How the user's own need is forecast (ADR 0025). The plan picks it up on its next computation.",
+        "operationId": "put_forecast_risk_api_preferences_forecast_risk_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForecastRiskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/plan": {
       "get": {
         "tags": [
@@ -1799,6 +2005,128 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Chat Info",
+        "operationId": "chat_info_api_chat_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatInfoOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Chat Turn",
+        "description": "Ask one question. The answer streams as NDJSON events; the last one is `done` or `error`.",
+        "operationId": "chat_turn_api_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telegram": {
+      "get": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Get Telegram",
+        "operationId": "get_telegram_api_telegram_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telegram/pair": {
+      "post": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Pair Code",
+        "description": "A new one-time code (10 minutes). Any earlier code stops working.",
+        "operationId": "pair_code_api_telegram_pair_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairCodeOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Unpair",
+        "operationId": "unpair_api_telegram_pair_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramOut"
                 }
               }
             }
@@ -2121,6 +2449,99 @@
         ],
         "title": "BucketOut"
       },
+      "ChatIn": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "haiku",
+              "sonnet",
+              "opus"
+            ],
+            "title": "Model",
+            "default": "sonnet"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id",
+            "description": "continue this conversation"
+          },
+          "page": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^/[^\\s]*$",
+            "title": "Page",
+            "default": "/"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ChatIn"
+      },
+      "ChatInfoOut": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable"
+          },
+          "busy": {
+            "type": "boolean",
+            "title": "Busy"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "default_model": {
+            "type": "string",
+            "title": "Default Model"
+          },
+          "repo": {
+            "type": "string",
+            "title": "Repo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "unavailable",
+          "busy",
+          "models",
+          "default_model",
+          "repo"
+        ],
+        "title": "ChatInfoOut"
+      },
       "ContinueIn": {
         "properties": {
           "max_five_hour_pct": {
@@ -2220,6 +2641,18 @@
           "auto_enabled": {
             "type": "boolean",
             "title": "Auto Enabled"
+          },
+          "run_while_active": {
+            "type": "boolean",
+            "title": "Run While Active"
+          },
+          "parallel_runs": {
+            "type": "integer",
+            "title": "Parallel Runs"
+          },
+          "max_parallel_runs": {
+            "type": "integer",
+            "title": "Max Parallel Runs"
           }
         },
         "type": "object",
@@ -2235,7 +2668,10 @@
           "reason",
           "checked_at",
           "breaker_paused",
-          "auto_enabled"
+          "auto_enabled",
+          "run_while_active",
+          "parallel_runs",
+          "max_parallel_runs"
         ],
         "title": "ControlOut"
       },
@@ -2372,6 +2808,27 @@
         ],
         "title": "DecisionOut"
       },
+      "DescriptionIn": {
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Body",
+            "description": "project.md after the front matter"
+          },
+          "base_hash": {
+            "type": "string",
+            "title": "Base Hash"
+          }
+        },
+        "type": "object",
+        "required": [
+          "body",
+          "base_hash"
+        ],
+        "title": "DescriptionIn"
+      },
       "DiffOut": {
         "properties": {
           "text": {
@@ -2465,6 +2922,24 @@
           "basis"
         ],
         "title": "ForecastOut"
+      },
+      "ForecastRiskIn": {
+        "properties": {
+          "risk": {
+            "type": "string",
+            "enum": [
+              "cautious",
+              "balanced",
+              "aggressive"
+            ],
+            "title": "Risk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "risk"
+        ],
+        "title": "ForecastRiskIn"
       },
       "GoalIn": {
         "properties": {
@@ -2615,6 +3090,60 @@
           "used_pct"
         ],
         "title": "ManualReadingIn"
+      },
+      "PairCodeOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "send `/pair CODE` to the bot; single use"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "title": "PairCodeOut"
+      },
+      "PairedOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "paired_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Paired At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "paired_at"
+        ],
+        "title": "PairedOut"
+      },
+      "ParallelIn": {
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs"
+        ],
+        "title": "ParallelIn"
       },
       "PauseIn": {
         "properties": {
@@ -2845,6 +3374,16 @@
             "type": "number",
             "title": "Weekly Target",
             "description": "How full the week may end, in %; above 90 only in the last 48 h before the reset"
+          },
+          "forecast_risk": {
+            "type": "string",
+            "enum": [
+              "cautious",
+              "balanced",
+              "aggressive"
+            ],
+            "title": "Forecast Risk",
+            "description": "How the user's own need is forecast: cautious = the busiest past week, balanced = the 75th-percentile week, aggressive = the median week (ADR 0025)"
           }
         },
         "type": "object",
@@ -2852,7 +3391,8 @@
           "working_hours",
           "working_hours_text",
           "timezone",
-          "weekly_target"
+          "weekly_target",
+          "forecast_risk"
         ],
         "title": "PreferencesOut"
       },
@@ -4788,6 +5328,37 @@
         ],
         "title": "TaskPatch"
       },
+      "TelegramOut": {
+        "properties": {
+          "token_set": {
+            "type": "boolean",
+            "title": "Token Set",
+            "description": "TELEGRAM_BOT_TOKEN is in secrets.env"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected",
+            "description": "the last poll of Telegram worked"
+          },
+          "paired": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PairedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "token_set",
+          "connected",
+          "paired"
+        ],
+        "title": "TelegramOut"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -4883,6 +5454,19 @@
           "target"
         ],
         "title": "WeeklyTargetIn"
+      },
+      "WhileActiveIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "WhileActiveIn"
       },
       "WindowOut": {
         "properties": {

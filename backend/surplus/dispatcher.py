@@ -3,7 +3,9 @@
 It runs right after every log ingestion (so the kill switch acts within one tick, 60 s by default, of the
 user's activity) and after a pause or resume from the API. When the user has turned automatic runs on
 (ADR 0017) and the guard rails allow a start, it selects a task (ADR 0016) and starts it with the plan's
-`allowed_now` as its budget.
+`allowed_now` as its hard stop and its share of it as the room for the task. Up to the user's number of
+parallel runs work at once; while automatic runs are active the plan is recomputed every tick, so they stop
+when it has no room left (ADR 0024).
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from surplus.optimizer.guard_rails import (
     breaker_trips,
     guard,
 )
-from surplus.optimizer.selection import Candidate, select_task
+from surplus.optimizer.selection import Candidate, idle, select_task
 from surplus.planning import PlanService
 from surplus.predictor.activity import Activity
 from surplus.projects import repo
@@ -54,6 +56,8 @@ class DispatcherStatus:
     decision: GuardDecision | None = None
     tripped: list[str] = field(default_factory=list)  # projects paused by the breaker in this process
     auto_enabled: bool = False
+    run_while_active: bool = False
+    parallel_runs: int = 1
 
 
 class Dispatcher:
@@ -86,13 +90,18 @@ class Dispatcher:
         with self.sm() as session:
             pause = control.get_pause(session, now)
             enabled = preferences.auto_runs_enabled(session)
+            while_active = preferences.run_while_active(session)
+            parallel = preferences.parallel_runs(session, self.max_concurrent)
         active = [ActiveRun(r.id, r.trigger) for r in self.runs.active_runs()]
         fresh = self.runs.resets_fresh()
         allowed: float | None = None
         week_cap: float | None = None
-        possible = enabled and pause is None and not activity.active and not active and fresh
-        if possible and self.planner:
-            # Only plan when a start is possible: the plan reads weeks of history.
+        may_work = pause is None and (while_active or not activity.active)
+        start_possible = enabled and may_work and len(active) < parallel and fresh
+        # Stale reset times could show an old window as full: no plan-room stops on them.
+        watch = may_work and fresh and any(r.trigger == "auto" for r in active)
+        if (start_possible or watch) and self.planner:
+            # Plan only when a run could start or automatic runs are working: the plan reads weeks of history.
             live = await asyncio.to_thread(self.planner.current)
             allowed = live.plan.allowed_now if live.plan else None
             if live.plan:
@@ -106,8 +115,9 @@ class Dispatcher:
             active,
             allowed_now=allowed,
             resets_fresh=fresh,
-            max_concurrent=self.max_concurrent,
+            max_concurrent=parallel,
             auto_enabled=enabled,
+            while_active=while_active,
         )
         for stop in decision.stops:
             try:
@@ -118,16 +128,20 @@ class Dispatcher:
         self._check_breakers()
         started: RunRow | None = None
         if allow_start and decision.auto_start and allowed is not None:
-            started, why = await self._start_auto(allowed, week_cap)
+            started, why = await self._start_auto(allowed, week_cap, decision.room)
             decision = GuardDecision(decision.stops, decision.auto_start, f"{decision.reason}; {why}")
         changed = decision.reason != self._last_reason or bool(decision.stops) or started is not None
-        self.status = DispatcherStatus(now, activity, pause, decision, self.status.tripped, enabled)
+        self.status = DispatcherStatus(
+            now, activity, pause, decision, self.status.tripped, enabled, while_active, parallel
+        )
         if changed:
             self._last_reason = decision.reason
             log.info(
                 "dispatcher.decision",
                 reason=decision.reason,
                 auto_enabled=enabled,
+                run_while_active=while_active,
+                parallel_runs=parallel,
                 auto_start=decision.auto_start,
                 allowed_now=allowed,
                 user_active=activity.active,
@@ -210,15 +224,35 @@ class Dispatcher:
             ).all()
         return {p: float(v or 0.0) for p, v in rows}
 
-    async def _start_auto(self, allowed: float, week_cap: float | None = None) -> tuple[RunRow | None, str]:
+    async def _start_auto(
+        self, allowed: float, week_cap: float | None = None, room: float | None = None
+    ) -> tuple[RunRow | None, str]:
+        """`allowed` becomes the run's hard stop (shared with runs already working); `room`, its share of it,
+        is what the task must fit in."""
         now = self.clock.now()
         self._backoff = {k: t for k, t in self._backoff.items() if t > now}
-        cands = [c for c in self.candidates() if (c.project_id, c.task_id) not in self._backoff]
-        sel = select_task(cands, allowed, self.spend_7d())
+        running = {(r.project_id, r.task_id) for r in self.runs.active_runs()}
+        cands = [
+            c
+            for c in self.candidates()
+            if (c.project_id, c.task_id) not in self._backoff and (c.project_id, c.task_id) not in running
+        ]
+        sel = select_task(cands, room if room is not None else allowed, self.spend_7d())
         if sel.choice is None:
-            return None, "nothing to run" + (
-                f" ({sel.skipped[0][0]}: {sel.skipped[0][1]})" if sel.skipped else ""
+            waiting = idle(sel.skipped, len(self.projects.proposed()))
+            self.bus.publish(
+                Event(
+                    "dispatcher.idle",
+                    {
+                        "allowed_now": round(allowed, 1),
+                        "review": waiting.review,
+                        "answer": waiting.answer,
+                        "proposed": waiting.proposed,
+                        "user_can_unblock": waiting.user_can_unblock,
+                    },
+                )
             )
+            return None, waiting.describe()
         c = sel.choice
         try:
             row = await self.runs.start(
@@ -230,7 +264,9 @@ class Dispatcher:
                 weekly_cap=week_cap,
             )
         except PreflightError as exc:
-            self._backoff[(c.project_id, c.task_id)] = now + AUTO_BACKOFF
+            if not all("in progress" in p for p in exc.problems):
+                # A run that started in between (a race) is no reason to hold this task back.
+                self._backoff[(c.project_id, c.task_id)] = now + AUTO_BACKOFF
             log.warning(
                 "dispatcher.auto_start_refused", project=c.project_id, task=c.task_id, problems=exc.problems
             )
@@ -242,6 +278,7 @@ class Dispatcher:
             task=c.task_id,
             mode=c.mode.value,
             budget=allowed,
+            room=room,
             why=c.reason,
             skipped=[f"{n}: {w}" for n, w in sel.skipped],
         )
@@ -296,6 +333,20 @@ class Dispatcher:
         )
 
     # ------------------------------------------------------------------ pause, resume, opt-in
+
+    async def set_run_while_active(self, enabled: bool) -> bool:
+        with self.sm.begin() as session:
+            preferences.set_run_while_active(session, enabled)
+        log.info("dispatcher.run_while_active", enabled=enabled)
+        await self.tick()
+        return enabled
+
+    async def set_parallel_runs(self, n: int) -> int:
+        with self.sm.begin() as session:
+            preferences.set_parallel_runs(session, n)
+        log.info("dispatcher.parallel_runs", n=n)
+        await self.tick()
+        return n
 
     async def set_auto(self, enabled: bool) -> bool:
         with self.sm.begin() as session:

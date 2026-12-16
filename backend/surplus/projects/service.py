@@ -15,6 +15,15 @@ class NotFoundError(KeyError):
     pass
 
 
+@dataclass(frozen=True)
+class ProposedTask:
+    project_id: str
+    project_name: str
+    task_id: str
+    title: str
+    size: str | None
+
+
 class InvalidDocumentError(ValueError):
     def __init__(self, message: str, line: int | None = None) -> None:
         self.line = line
@@ -38,6 +47,26 @@ class ProjectService:
 
     def snapshot(self, project_id: str) -> repo.ProjectSnapshot:
         return repo.load(self.folder(project_id))
+
+    def proposed(self) -> list[ProposedTask]:
+        """Open tasks an agent proposed that the user has not accepted, in active projects (backlog order)."""
+        out: list[ProposedTask] = []
+        for row in self.registry.rows(include_missing=False):
+            if row.status != repo.ProjectStatus.ACTIVE.value:
+                continue
+            try:
+                snap = self.snapshot(row.id)
+            except Exception:  # noqa: S112 - an unreadable project offers nothing; the dashboard shows why
+                continue
+            if snap.backlog is None:
+                continue
+            name = snap.meta.name if snap.meta else row.id
+            out.extend(
+                ProposedTask(row.id, name, item.id, item.title, item.size.value if item.size else None)
+                for item in snap.backlog.items
+                if item.proposed and not item.done
+            )
+        return out
 
     # ------------------------------------------------------------------ create
 
@@ -73,6 +102,33 @@ class ProjectService:
             if not text.startswith(current):
                 raise InvalidDocumentError("decisions.md is append-only: existing entries cannot be changed")
         new_hash = repo.ProjectFiles(folder).write(doc, text, base_hash)
+        self.registry.index(folder)
+        return new_hash
+
+    def write_description(self, project_id: str, body: str, base_hash: str) -> str:
+        """Replace the prose of project.md and keep its front matter (the settings) byte for byte.
+
+        Used for drafts from the help chat (ADR 0023): a description proposal can never change a setting.
+        """
+        folder = self.folder(project_id)
+        files = repo.ProjectFiles(folder)
+        text, current = files.read(repo.DocName.PROJECT)
+        if current != base_hash:
+            raise repo.ConflictError(current)
+        try:
+            fm = frontmatter.parse(text)
+        except frontmatter.FrontMatterError as exc:
+            raise InvalidDocumentError(f"project.md cannot be read: {exc}", exc.line) from exc
+        prose = body.strip()
+        if prose.startswith("---"):
+            raise InvalidDocumentError("a description cannot contain front matter; settings stay as they are")
+        if not prose:
+            raise InvalidDocumentError("the description is empty")
+        fm.body = "\n" + prose + "\n"
+        fm.closing_newline = True
+        new_text = fm.render()
+        validate_doc(repo.DocName.PROJECT, new_text, project_id)
+        new_hash = files.write(repo.DocName.PROJECT, new_text, base_hash)
         self.registry.index(folder)
         return new_hash
 

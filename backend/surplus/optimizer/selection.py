@@ -81,9 +81,9 @@ def select_task(candidates: Sequence[Candidate], room: float, spend_7d: Mapping[
         if not c.active:
             continue  # not a candidate at all: done, proposed, blocked or a paused project
         if c.question_pending:
-            skipped.append((name, "waits for your answer to a question"))
+            skipped.append((name, ANSWER_WHY))
         elif c.awaiting_review:
-            skipped.append((name, "a run of it waits for your review"))
+            skipped.append((name, REVIEW_WHY))
         elif (mode := _fits(c, room)) is None:
             skipped.append((name, f"needs {SIZE_NEED.get(c.size, 15.0):.0f} pp, {room:.1f} available"))
         else:
@@ -128,3 +128,56 @@ def select_task(candidates: Sequence[Candidate], room: float, spend_7d: Mapping[
     if mode is Mode.SPLIT:
         why.append(f"too large for {room:.1f} pp: the agent proposes smaller tasks")
     return Selection(Choice(c.project_id, c.task_id, mode, ", ".join(why)), tuple(skipped))
+
+
+REVIEW_WHY = "a run of it waits for your review"
+ANSWER_WHY = "waits for your answer to a question"
+
+
+@dataclass(frozen=True)
+class Idle:
+    """Why nothing could start, counted: what the user can do to give the agents work."""
+
+    review: int  # open tasks held back because a run of them waits for review
+    answer: int  # open tasks held back by a question
+    too_large: int
+    fair_share: int
+    proposed: int  # tasks an agent proposed that the user has not accepted yet
+
+    @property
+    def user_can_unblock(self) -> bool:
+        return self.review + self.answer + self.proposed > 0
+
+    def describe(self) -> str:
+        parts = [
+            f"{self.review} {_tasks(self.review)} {_wait(self.review)} for your review of a run"
+            if self.review
+            else "",
+            f"{self.answer} {_tasks(self.answer)} {_wait(self.answer)} for an answer" if self.answer else "",
+            f"{self.proposed} proposed {_tasks(self.proposed)} {_wait(self.proposed)} for you to accept them"
+            if self.proposed
+            else "",
+            f"{self.too_large} {_tasks(self.too_large)} too large for the room" if self.too_large else "",
+            f"{self.fair_share} over the fair share" if self.fair_share else "",
+        ]
+        said = [p for p in parts if p]
+        return "nothing to run: " + ("; ".join(said) if said else "no open tasks")
+
+
+def _tasks(n: int) -> str:
+    return "task" if n == 1 else "tasks"
+
+
+def _wait(n: int) -> str:
+    return "waits" if n == 1 else "wait"
+
+
+def idle(skipped: Sequence[tuple[str, str]], proposed: int) -> Idle:
+    whys = [why for _, why in skipped]
+    return Idle(
+        review=sum(w == REVIEW_WHY for w in whys),
+        answer=sum(w == ANSWER_WHY for w in whys),
+        too_large=sum(w.startswith("needs ") for w in whys),
+        fair_share=sum(w.startswith("over its fair share") for w in whys),
+        proposed=proposed,
+    )

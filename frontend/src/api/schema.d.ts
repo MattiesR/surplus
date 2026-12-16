@@ -56,6 +56,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/description": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Write Description
+         * @description Replace project.md's description and keep its front matter (help-chat drafts, ADR 0023).
+         */
+        put: operations["write_description_api_projects__project_id__description_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/settings": {
         parameters: {
             query?: never;
@@ -401,6 +421,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/control/while-active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set While Active
+         * @description Let automatic runs go on while you work (ADR 0024). Off by default: the kill switch stops them.
+         */
+        post: operations["set_while_active_api_control_while_active_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/control/parallel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Parallel
+         * @description How many runs may work at once (ADR 0024). They share one budget: the plan's room is not multiplied.
+         */
+        post: operations["set_parallel_api_control_parallel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/control/resume": {
         parameters: {
             query?: never;
@@ -456,6 +516,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/preferences/forecast-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Forecast Risk
+         * @description How the user's own need is forecast (ADR 0025). The plan picks it up on its next computation.
+         */
+        put: operations["put_forecast_risk_api_preferences_forecast_risk_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plan": {
         parameters: {
             query?: never;
@@ -502,6 +582,65 @@ export interface paths {
         /** Answer */
         post: operations["answer_api_inbox_answer_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chat Info */
+        get: operations["chat_info_api_chat_get"];
+        put?: never;
+        /**
+         * Chat Turn
+         * @description Ask one question. The answer streams as NDJSON events; the last one is `done` or `error`.
+         */
+        post: operations["chat_turn_api_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Telegram */
+        get: operations["get_telegram_api_telegram_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/telegram/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pair Code
+         * @description A new one-time code (10 minutes). Any earlier code stops working.
+         */
+        post: operations["pair_code_api_telegram_pair_post"];
+        /** Unpair */
+        delete: operations["unpair_api_telegram_pair_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -692,6 +831,42 @@ export interface components {
             /** Age Seconds */
             age_seconds: number;
         };
+        /** ChatIn */
+        ChatIn: {
+            /** Message */
+            message: string;
+            /**
+             * Model
+             * @default sonnet
+             * @enum {string}
+             */
+            model: "haiku" | "sonnet" | "opus";
+            /**
+             * Session Id
+             * @description continue this conversation
+             */
+            session_id?: string | null;
+            /**
+             * Page
+             * @default /
+             */
+            page: string;
+        };
+        /** ChatInfoOut */
+        ChatInfoOut: {
+            /** Available */
+            available: boolean;
+            /** Unavailable */
+            unavailable: string | null;
+            /** Busy */
+            busy: boolean;
+            /** Models */
+            models: string[];
+            /** Default Model */
+            default_model: string;
+            /** Repo */
+            repo: string;
+        };
         /** ContinueIn */
         ContinueIn: {
             /**
@@ -726,6 +901,12 @@ export interface components {
             breaker_paused: string[];
             /** Auto Enabled */
             auto_enabled: boolean;
+            /** Run While Active */
+            run_while_active: boolean;
+            /** Parallel Runs */
+            parallel_runs: number;
+            /** Max Parallel Runs */
+            max_parallel_runs: number;
         };
         /** CreateProjectIn */
         CreateProjectIn: {
@@ -778,6 +959,16 @@ export interface components {
             /** Body */
             body: string;
         };
+        /** DescriptionIn */
+        DescriptionIn: {
+            /**
+             * Body
+             * @description project.md after the front matter
+             */
+            body: string;
+            /** Base Hash */
+            base_hash: string;
+        };
         /** DiffOut */
         DiffOut: {
             /** Text */
@@ -814,6 +1005,14 @@ export interface components {
             p90: number;
             /** Basis */
             basis: string;
+        };
+        /** ForecastRiskIn */
+        ForecastRiskIn: {
+            /**
+             * Risk
+             * @enum {string}
+             */
+            risk: "cautious" | "balanced" | "aggressive";
         };
         /** GoalIn */
         GoalIn: {
@@ -870,6 +1069,34 @@ export interface components {
             bucket: string;
             /** Used Pct */
             used_pct: number;
+        };
+        /** PairCodeOut */
+        PairCodeOut: {
+            /**
+             * Code
+             * @description send `/pair CODE` to the bot; single use
+             */
+            code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** PairedOut */
+        PairedOut: {
+            /** Name */
+            name: string;
+            /**
+             * Paired At
+             * Format: date-time
+             */
+            paired_at: string;
+        };
+        /** ParallelIn */
+        ParallelIn: {
+            /** Runs */
+            runs: number;
         };
         /** PauseIn */
         PauseIn: {
@@ -957,6 +1184,12 @@ export interface components {
              * @description How full the week may end, in %; above 90 only in the last 48 h before the reset
              */
             weekly_target: number;
+            /**
+             * Forecast Risk
+             * @description How the user's own need is forecast: cautious = the busiest past week, balanced = the 75th-percentile week, aggressive = the median week (ADR 0025)
+             * @enum {string}
+             */
+            forecast_risk: "cautious" | "balanced" | "aggressive";
         };
         /** PreflightOut */
         PreflightOut: {
@@ -1507,6 +1740,20 @@ export interface components {
             /** Blocked */
             blocked?: boolean | null;
         };
+        /** TelegramOut */
+        TelegramOut: {
+            /**
+             * Token Set
+             * @description TELEGRAM_BOT_TOKEN is in secrets.env
+             */
+            token_set: boolean;
+            /**
+             * Connected
+             * @description the last poll of Telegram worked
+             */
+            connected: boolean;
+            paired: components["schemas"]["PairedOut"] | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1539,6 +1786,11 @@ export interface components {
         WeeklyTargetIn: {
             /** Target */
             target: number;
+        };
+        /** WhileActiveIn */
+        WhileActiveIn: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** WindowOut */
         WindowOut: {
@@ -1746,6 +1998,68 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WriteDocIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HashOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+        };
+    };
+    write_description_api_projects__project_id__description_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescriptionIn"];
             };
         };
         responses: {
@@ -2834,6 +3148,72 @@ export interface operations {
             };
         };
     };
+    set_while_active_api_control_while_active_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhileActiveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_parallel_api_control_parallel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParallelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     resume_api_control_resume_post: {
         parameters: {
             query?: never;
@@ -2940,6 +3320,39 @@ export interface operations {
             };
         };
     };
+    put_forecast_risk_api_preferences_forecast_risk_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForecastRiskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_plan_api_plan_get: {
         parameters: {
             query?: never;
@@ -3009,6 +3422,131 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_info_api_chat_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatInfoOut"];
+                };
+            };
+        };
+    };
+    chat_turn_api_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_telegram_api_telegram_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramOut"];
+                };
+            };
+        };
+    };
+    pair_code_api_telegram_pair_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairCodeOut"];
+                };
+            };
+        };
+    };
+    unpair_api_telegram_pair_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramOut"];
                 };
             };
         };

@@ -24,6 +24,8 @@ statusline_app = typer.Typer(help="Opt-in status-line spooler (passive percent s
 app.add_typer(statusline_app, name="statusline")
 runner_app = typer.Typer(help="Agent runner: container image and checks.")
 app.add_typer(runner_app, name="runner")
+telegram_app = typer.Typer(help="Telegram bot for your phone (Phase 6, ADR 0026).", no_args_is_help=True)
+app.add_typer(telegram_app, name="telegram")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -356,6 +358,150 @@ def auto(
     )
 
 
+@app.command("while-active")
+def while_active(
+    state: Annotated[str | None, typer.Argument(help="on or off; omit to show the current state")] = None,
+) -> None:
+    """Let automatic runs go on while you use Claude yourself (off by default; ADR 0024)."""
+    from surplus import preferences
+
+    if state is None:
+        on = _with_session(preferences.run_while_active)
+    elif state in ("on", "off"):
+        on = _with_session(lambda s: preferences.set_run_while_active(s, state == "on"))
+    else:
+        raise typer.BadParameter("use on or off")
+    typer.echo(
+        "Agents keep running while you work. The plan still sets aside what you are expected to use plus a"
+        " reserve, and your own use counts against every run's hard stop."
+        if on
+        else "Agents hold back while you work: the kill switch stops automatic runs when you are active."
+    )
+
+
+@app.command()
+def parallel(
+    runs: Annotated[int | None, typer.Argument(help="1-4; omit to show the current number", min=1, max=4)] = (
+        None
+    ),
+) -> None:
+    """How many runs may work at once (default 1; ADR 0024). They share one budget."""
+    from surplus import preferences
+
+    if runs is None:
+        value = _with_session(lambda s: preferences.parallel_runs(s, Settings().max_concurrent_runs))
+    else:
+        value = _with_session(lambda s: preferences.set_parallel_runs(s, runs))
+    typer.echo(
+        f"Up to {value} runs at once. They share the plan's room: more runs spend it sooner, not more of it."
+        if value > 1
+        else "One run at a time."
+    )
+
+
+TELEGRAM_TOKEN_PATTERN = r"^\d{5,15}:[A-Za-z0-9_-]{30,64}$"  # noqa: S105 - a pattern, not a secret
+
+
+@telegram_app.command("token")
+def telegram_token() -> None:
+    """Store the bot token from @BotFather in secrets.env (typed hidden; never printed or logged)."""
+    import getpass
+    import re
+
+    from surplus.secrets import TELEGRAM_TOKEN, write_secret
+
+    paths = Paths.from_env()
+    paths.ensure()
+    value = getpass.getpass("Bot token from @BotFather (hidden): ").strip()
+    if not re.fullmatch(TELEGRAM_TOKEN_PATTERN, value):
+        raise typer.BadParameter("that does not look like a bot token (digits:letters, from @BotFather)")
+    write_secret(paths.secrets_file, TELEGRAM_TOKEN, value)
+    typer.echo(
+        f"Saved {TELEGRAM_TOKEN} in {paths.secrets_file} (0600). The running server picks it up within a"
+        " minute; then run `surplus telegram pair`."
+    )
+
+
+@telegram_app.command("pair")
+def telegram_pair() -> None:
+    """Print a one-time pairing code (10 minutes). Send `/pair CODE` to your bot from your phone."""
+    from surplus.clock import SystemClock
+    from surplus.notify import pairing
+
+    code = _with_session(lambda s: pairing.issue_code(s, SystemClock().now()))
+    typer.echo(f"Send this to your bot within 10 minutes:  /pair {code.code}")
+
+
+@telegram_app.command("digest")
+def telegram_digest(
+    at: Annotated[str | None, typer.Argument(help="HH:MM local time, or off; omit to show it")] = None,
+) -> None:
+    """A daily digest on the phone: yesterday's agent work, the week, what waits for you (opt-in)."""
+    from surplus.notify import pairing, schedule
+
+    if at is None:
+        value = _with_session(pairing.digest_at)
+    else:
+        try:
+            value = None if at == "off" else schedule.parse_time(at).strftime("%H:%M")
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        _with_session(lambda s: pairing.set_digest_at(s, value))
+    typer.echo(f"Daily digest at {value} (local time)." if value else "Daily digest off.")
+
+
+@telegram_app.command("unpair")
+def telegram_unpair() -> None:
+    """Forget the paired chat: the bot ignores everyone until you pair again."""
+    from surplus.notify import pairing
+
+    had = _with_session(pairing.unpair)
+    typer.echo("Unpaired." if had else "No chat was paired.")
+
+
+@telegram_app.command("status")
+def telegram_status() -> None:
+    """Is a token stored, and which chat is paired?"""
+    from surplus.notify import pairing
+    from surplus.secrets import TELEGRAM_TOKEN, has_secret
+
+    paths = Paths.from_env()
+    p = _with_session(pairing.paired)
+    token = has_secret(paths.secrets_file, TELEGRAM_TOKEN)
+    typer.echo(f"Token: {'stored' if token else 'not set (surplus telegram token)'}")
+    typer.echo(
+        f"Paired with {p.name or 'a chat'} since {p.paired_at:%Y-%m-%d %H:%M} UTC"
+        if p
+        else "Not paired (surplus telegram pair)"
+    )
+
+
+@app.command()
+def forecast(
+    risk: Annotated[
+        str | None, typer.Argument(help="cautious, balanced or aggressive; omit to show the current one")
+    ] = None,
+) -> None:
+    """How Surplus forecasts your own use for the rest of the week (default cautious; ADR 0025)."""
+    from surplus import preferences
+
+    if risk is None:
+        value = _with_session(preferences.forecast_risk)
+    else:
+        try:
+            value = _with_session(lambda s: preferences.set_forecast_risk(s, risk))
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+    explain = {
+        "cautious": "plans for your busiest past week. After a heavy week, the next one mostly goes unused.",
+        "balanced": "plans for your 75th-percentile week. Normal weeks fill up; in a deadline week heavier"
+        " than that you can run short near the end, so pause Surplus when a deadline is coming.",
+        "aggressive": "plans for your median week. Fills almost every normal week, with the highest chance"
+        " of running short in a busy week.",
+    }
+    typer.echo(f"Forecast: {value}: {explain[value]}")
+
+
 @app.command()
 def target(
     pct: Annotated[
@@ -403,25 +549,39 @@ def hours(
 
 @app.command()
 def simulate(
-    profile: Annotated[str, typer.Option(help="light, heavy-weekday, irregular or all")] = "all",
+    profile: Annotated[
+        str, typer.Option(help="light, heavy-weekday, irregular, deadline-weeks (a stress case) or all")
+    ] = "all",
     weeks: Annotated[int, typer.Option(min=1, max=52)] = 4,
     seed: Annotated[int, typer.Option()] = 1,
+    target: Annotated[float, typer.Option(help="the weekly target, 50-100", min=50, max=100)] = 90,
+    parallel: Annotated[int, typer.Option(help="runs at once", min=1, max=4)] = 1,
+    while_active: Annotated[bool, typer.Option(help="agents keep running while the user works")] = False,
 ) -> None:
     """Replay a synthetic user through predictor, planner and guard rails with a fake runner (plan §13).
 
     Exits with 1 if any user-blocked incident happened.
     """
+    from surplus.optimizer.budget import BudgetConfig
     from surplus.simulator.engine import SimConfig
     from surplus.simulator.engine import simulate as run_sim
-    from surplus.simulator.profiles import PROFILES
+    from surplus.simulator.profiles import PROFILES, STRESS_PROFILES
 
+    known = {**PROFILES, **STRESS_PROFILES}
     names = list(PROFILES) if profile == "all" else [profile]
-    unknown = [n for n in names if n not in PROFILES]
+    unknown = [n for n in names if n not in known]
     if unknown:
-        raise typer.BadParameter(f"unknown profile {unknown[0]}; choose from {', '.join(PROFILES)} or all")
+        raise typer.BadParameter(f"unknown profile {unknown[0]}; choose from {', '.join(known)} or all")
     incidents = 0
     for name in names:
-        res = run_sim(PROFILES[name], SimConfig(weeks=weeks, seed=seed))
+        cfg = SimConfig(
+            weeks=weeks,
+            seed=seed,
+            budget=BudgetConfig.for_target(target),
+            parallel=parallel,
+            while_active=while_active,
+        )
+        res = run_sim(known[name], cfg)
         incidents += len(res.incidents)
         typer.echo(res.summary())
         for w in res.weeks:

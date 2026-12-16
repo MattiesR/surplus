@@ -6,6 +6,7 @@ import { Gauge } from "../components/Gauge";
 import { PlanTimeline } from "../components/PlanTimeline";
 import { CalibrateCard, SourcesCard, SplitCard } from "../components/Panels";
 import { UsageChart } from "../components/UsageChart";
+import { PhoneCard } from "../components/Phone";
 import { WeeklyTargetCard } from "../components/WeeklyTarget";
 import { WorkingHoursCard } from "../components/WorkingHours";
 
@@ -86,6 +87,7 @@ export function Dashboard() {
         <CalibrateCard busy={manual.isPending} onSubmit={(bucket, value) => manual.mutate({ bucket, value })} />
         <WorkingHoursCard />
         <WeeklyTargetCard />
+        <PhoneCard />
       </div>
     </div>
   );

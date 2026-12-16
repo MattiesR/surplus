@@ -17,12 +17,15 @@ from fastapi.responses import FileResponse, RedirectResponse, Response, Streamin
 from pydantic import BaseModel, Field
 
 from surplus import __version__
+from surplus.api import chat as chat_api
 from surplus.api import control as control_api
 from surplus.api import inbox as inbox_api
 from surplus.api import plan as plan_api
 from surplus.api import projects as projects_api
 from surplus.api import runs as runs_api
+from surplus.api import telegram as telegram_api
 from surplus.api.auth import LoginCodes, _eq, load_or_create_token, make_middleware, set_auth_cookies
+from surplus.chat.service import ChatService, default_repo
 from surplus.clock import Clock, SystemClock
 from surplus.collector.reset_watcher import project_reset
 from surplus.collector.service import Collector, ProbeFn
@@ -31,13 +34,14 @@ from surplus.db.session import make_engine, make_sessionmaker, migrate
 from surplus.dispatcher import Dispatcher
 from surplus.domain.events import EventBus
 from surplus.inbox import Inbox
+from surplus.notify.telegram import TelegramBot
 from surplus.planning import PlanService
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
 from surplus.runner.container import ContainerRuntime, PodmanRuntime
 from surplus.runner.service import RunService
-from surplus.secrets import CLAUDE_TOKEN, read_secret
+from surplus.secrets import CLAUDE_TOKEN, TELEGRAM_TOKEN, read_secret
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ICON = Path(__file__).resolve().parent.parent / "icon.svg"
@@ -144,6 +148,25 @@ def create_app(
         sm, clock, bus, collector, runs, project_service, settings.max_concurrent_runs, planner, inbox
     )
     collector.after_ingest.append(dispatcher.loop_tick)
+    telegram = TelegramBot(
+        sm,
+        clock,
+        bus,
+        lambda: read_secret(paths.secrets_file, TELEGRAM_TOKEN),
+        runs,
+        inbox,
+        project_service,
+        dispatcher,
+        collector,
+        planner=planner,
+        tz=settings.tz(),
+    )
+    chat = ChatService(
+        settings.claude_bin,
+        Path(settings.chat_repo).expanduser() if settings.chat_repo else default_repo(),
+        settings.chat_timeout_seconds,
+        settings.chat_max_turns,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -153,7 +176,11 @@ def create_app(
         except Exception:
             log.exception("runs.recover_failed")
         tasks = (
-            [asyncio.create_task(collector.run_forever()), asyncio.create_task(watcher.run_forever())]
+            [
+                asyncio.create_task(collector.run_forever()),
+                asyncio.create_task(watcher.run_forever()),
+                asyncio.create_task(telegram.run_forever()),
+            ]
             if background
             else []
         )
@@ -177,11 +204,15 @@ def create_app(
     app.state.dispatcher = dispatcher
     app.state.planner = planner
     app.state.inbox = inbox
+    app.state.chat = chat
+    app.state.telegram = telegram
     app.include_router(projects_api.router)
     app.include_router(runs_api.router)
     app.include_router(control_api.router)
     app.include_router(plan_api.router)
     app.include_router(inbox_api.router)
+    app.include_router(chat_api.router)
+    app.include_router(telegram_api.router)
     allowed_hosts = frozenset(f"{h}:{settings.port}" for h in ("127.0.0.1", "localhost"))
     app.middleware("http")(make_middleware(token, allowed_hosts))
 

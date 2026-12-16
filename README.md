@@ -20,10 +20,18 @@ working, and every change waits for your review.
   - Agents never push or merge: you review the diff and merge or discard.
 - **Asks you.** Agents can ask questions. You answer them in the Inbox, and the answers go to the project's
   `decisions.md`.
+- **Explains itself.** The Ask panel is a read-only Claude chat about how Surplus works and what it is doing
+  now. It can draft a project's description and goals, which you apply with a click.
 - **Gives you control.**
   - Automatic runs are off until you run `surplus auto on`.
   - `surplus pause 4h` and the Pause button stop all runs.
-  - A run stops on its own when you become active.
+  - A run stops on its own when you become active, unless you turn on `surplus while-active on`.
+  - `surplus parallel 2` lets two runs work at once. They share one budget.
+  - `surplus forecast balanced` plans for a typical busy week instead of your busiest one. This fills more
+    of the week, but a week with a late deadline can run short: pause Surplus before a deadline.
+- **Reaches your phone.** An optional Telegram bot sends run reports, questions and alerts. From the phone you
+  can merge or discard a run (with a confirmation), answer questions, accept proposed tasks, and
+  `/pause 3h`. It can send a daily digest (`/digest 08:00`). Create a bot with @BotFather, then run `surplus telegram token` and `surplus telegram pair`.
 
 ## Requirements
 

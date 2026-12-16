@@ -16,23 +16,35 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   the dispatcher already enforces pause and the kill switch.
 - Phase 5 built: task selection (ADR 0016), automatic runs (ADR 0017, opt-in via `surplus auto on`, off by
   default), the Inbox (ADR 0018; answers live in decisions.md) and `surplus install` (ADR 0019, systemd user
-  service). DoD still needs a week of real unattended running, which the user starts. Next: Phase 6 (Telegram).
+  service). DoD still needs a week of real unattended running, which the user starts. Phase 6 (Telegram) is in progress.
 - Plan §16 answered (ADR 0015): project model for auto runs, working hours mon-fri 09-18 (`surplus hours`),
   Telegram for Phase 6, no apt in agent containers.
 - Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
   the last 48 h, and the simulator must stay at 0 incidents for target 100.
 - Forecast (ADR 0022): log backfill for slots without readings; weekly need = next 5 h per-slot P90 + the
   highest same stretch of past weeks (`predictor/span.py`).
+- Runs while active and parallel runs (ADR 0024), both opt-in: `surplus while-active on`, `surplus parallel N`
+  (1-4). Parallel runs share one absolute hard stop; the dispatcher stops automatic runs when the plan runs
+  out. Target-100 sweep floor is 0.20; the simulator must stay at 0 incidents for 4 runs + while-active.
+- Forecast truth and risk (ADR 0025): the user's share never exceeds a reading's rise; the 5-hour → weekly
+  conversion is measured from paired readings (0.138 here, prior 0.2); `surplus forecast` picks the need quantile
+  (cautious = default; the user chose balanced = P75). `deadline-weeks` is a stress profile, not a 0-incident contract.
+- Phase 6 started: Telegram bot (ADR 0026, `notify/`). Long polling; token `TELEGRAM_BOT_TOKEN` in secrets.env
+  (`surplus telegram token`), one-time pairing code, only the paired chat/user is answered. Merge/discard need
+  a 5-minute confirmation. Timer (`notify/schedule.py`): opt-in daily digest, question reminders, stale-reading
+  alert. Email and ntfy are not built yet.
+- Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in
+  this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
-  `backend/surplus/runner/` with care: merged code runs on the host.
+  `backend/surplus/runner/` and `backend/surplus/chat/` with care: merged code runs on the host.
 
 ## Commands
 - `make install` · `make check` (ruff, ruff format, mypy --strict, tsc --strict, pytest, vitest) · `make e2e`
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|target|install|uninstall|link|app …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|while-active|parallel|target|install|uninstall|link|app|telegram …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 

@@ -1,11 +1,12 @@
 """Read `~/.config/surplus/secrets.env` (plan §9.3). Values are never logged, printed or returned by the API.
 
 Only `CLAUDE_CODE_OAUTH_TOKEN` is ever handed to anything outside Surplus, and only to the official Claude
-CLI inside a run container (plan §9.4).
+CLI inside a run container (plan §9.4). `TELEGRAM_BOT_TOKEN` is used by Surplus itself to talk to its own bot.
 """
 
 from __future__ import annotations
 
+import os
 import stat
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import structlog
 log = structlog.get_logger(__name__)
 
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 - a variable name, not a secret
+TELEGRAM_TOKEN = "TELEGRAM_BOT_TOKEN"  # noqa: S105 - the Phase 6 bot (ADR 0026); Surplus itself uses it
 
 
 def parse_env(text: str) -> dict[str, str]:
@@ -50,3 +52,20 @@ def read_secret(path: Path, name: str) -> str | None:
 
 def has_secret(path: Path, name: str) -> bool:
     return read_secret(path, name) is not None
+
+
+def write_secret(path: Path, name: str, value: str) -> None:
+    """Set one KEY=value line in the secrets file (0600), keeping every other line. Never logs the value."""
+    if not name.isidentifier() or "\n" in value or "\r" in value:
+        raise ValueError("a secret is one line, under a plain variable name")
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    kept = [
+        ln for ln in lines if ln.strip().removeprefix("export ").strip().partition("=")[0].strip() != name
+    ]
+    kept.append(f"{name}={value}")
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(kept) + "\n")
+    tmp.chmod(0o600)
+    tmp.replace(path)

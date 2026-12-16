@@ -1,5 +1,99 @@
 # Changelog
 
+## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
+
+**Added**
+- A Telegram bot (ADR 0026). It uses long polling, so it needs no public URL or open port.
+  - It sends run reports with Merge and Discard buttons. Both ask again; the confirmation works for 5 minutes.
+  - It sends agent questions with their options as buttons. A text reply answers in your own words, into
+    `decisions.md`.
+  - It alerts you when the circuit breaker pauses a project, and when agents are idle only because runs wait
+    for your review or tasks for your acceptance (at most every 6 hours).
+  - Commands: `/status`, `/review`, `/proposals` (accept from the phone), `/inbox`, `/pause 3h`, `/resume`,
+    `/unpair`.
+  - Pairing uses a one-time code from the dashboard (Phone card) or `surplus telegram pair`. Only the paired
+    chat and user are answered; anyone else is ignored and logged.
+- The bot also has a clock:
+  - an opt-in daily digest (`/digest 08:00`, `surplus telegram digest 08:00`);
+  - a reminder for questions older than a day, at most once a day per project;
+  - an alert when no limit reading came in for 24 hours.
+- It reports failed runs. Replying "revise: …" to a run report adds a P1 task for the change.
+- `surplus telegram token|pair|unpair|status|digest`. The token is typed hidden and stored only in
+  `secrets.env`.
+
+**Changed**
+- "nothing to run" now counts why: tasks waiting for your review, for an answer, proposed tasks to accept,
+  tasks too large for the room. Before, it named only the first task it skipped, and never mentioned
+  proposals, which is why idle agents looked like a planning problem.
+
+## Unreleased — Forecast fixes and forecast risk · 2026-12-16
+
+**Fixed**
+- Your own use was over-counted (ADR 0025).
+  - Cost-model estimates between two readings could add up to more than the bucket rose.
+  - An unexplained rise during an agent run counted entirely as yours.
+  - The Dec 2 week read as 122% of the week. The forecast then left agents nothing for the whole next week.
+  - Your share now never exceeds the rise. During agent runs, the unexplained rest is split by the
+    estimates.
+- The 5-hour → weekly conversion is now measured from paired readings: 0.138 on this machine, where the
+  prior was 0.2. The prior had overstated how far each 5-hour window can move the week by 45%. The log
+  backfill uses the measured value too.
+- Readings are whole percents and often only seconds apart. Pairs are now merged until the bucket moves a
+  whole point, so a 0-point pair no longer drops your events and hands the next step to agents. Float noise
+  from stream readings (28.999…) no longer splits pairs.
+- A run that the plan-room stop catches before its container starts now ends as budget-exhausted, not
+  failed. Before, such stops could trip the 3-failures circuit breaker and pause the project.
+- Plan-room stops wait for fresh reset times. A start refused only because another run started in between
+  no longer puts the task in a 30-minute back-off.
+- Help chat: answers never load remote images (they show as text), and the chat CLI never inherits
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`.
+
+**Added**
+- `surplus forecast cautious|balanced|aggressive` sets which of your past weeks the plan expects. It is the
+  busiest week (default), the 75th percentile or the median, and the trend check uses the same choice.
+- The plan says when the 5-hour windows left cannot take the week's room, and how much will go unused.
+- Stress profile `deadline-weeks` (`surplus simulate --profile deadline-weeks`). It shows the risk of a
+  looser forecast in a week with a late deadline, and is not held to 0 incidents.
+
+## Unreleased — Runs while you work, parallel runs · 2026-12-08
+
+**Added**
+- **Keep running while I work** (ADR 0024), off by default: `surplus while-active on|off`,
+  `POST /api/control/while-active`, and a checkbox under Agent runs.
+  - When on, the kill switch no longer stops automatic runs, and runs may start while you are active.
+  - The plan keeps the normal reserve for the current window and still sets aside your forecast use.
+- **Runs at once** (ADR 0024), 1–4 with 1 as the default: `surplus parallel N`,
+  `POST /api/control/parallel`, and a select under Agent runs.
+  - Parallel runs share one budget: each new automatic run gets current usage + `allowed_now` as its hard
+    stop, and its share of `allowed_now` as the room its task must fit.
+  - A task never runs twice at once.
+- New guard rail: while automatic runs work, the dispatcher re-plans every tick and stops them when the plan
+  has no room left. This also closes the gap where a run that outlived a 5-hour reset kept its old hard stop.
+- `surplus simulate --target --parallel --while-active`. The simulator models parallel runs with absolute
+  hard stops, and its summary counts plan stops.
+
+**Changed**
+- At weekly target 100, the end-of-week reserve shrinks to 0.20 of itself instead of 0.15. This keeps the
+  simulator at 0 incidents with parallel runs and costs about 0.5 pp of the week.
+
+## Unreleased — Help chat · 2026-11-28
+
+**Added**
+- Help chat (ADR 0023): an **Ask** button (`g a`) opens a panel on the right where you ask Claude how Surplus
+  works. Claude reads the repository (code, plan, ADRs, changelog) and every project's `.surplus/` files, and
+  each question carries the live state: limits, plan, pause and automatic runs, projects, and the page you
+  are on.
+  - Read-only by construction: the host CLI runs with `--tools Read,Glob,Grep --restricted
+    --permission-prompts none`, so it cannot run commands or change files. The question goes in on stdin.
+  - Claude can draft a project's description or goals as a proposal block. You review the text or the
+    changes and click Apply; Undo restores the previous text. Descriptions use the new
+    `PUT /api/projects/{id}/description`, which keeps project.md's front matter (the settings) unchanged.
+  - Answers stream as NDJSON from `POST /api/chat`; Stop or closing the panel kills the CLI. Model choice
+    Haiku / Sonnet (default) / Opus. The conversation is kept in the browser and resumed with `--resume`.
+- Tests: stream parsing on a recorded CLI stream, the read-only flags, context, API with a FakeClaude (stdin,
+  resume, validation, CSRF, timeout, one turn at a time, disconnect), description writes, vitest for the
+  reducer, proposals and diff, and a Playwright test (ask → Apply → file on disk → Undo).
+
 ## Unreleased — Phase 5: task selection and automatic runs · 2026-11-26
 
 **Added**

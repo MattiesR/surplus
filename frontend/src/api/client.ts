@@ -1,3 +1,5 @@
+import { splitNdjson, type ChatEvent, type ChatModel } from "../lib/chat";
+import type { ForecastRisk } from "../lib/forecastRisk";
 import type { components } from "./schema";
 
 type S = components["schemas"];
@@ -27,6 +29,9 @@ export type PlanOut = S["PlanOut"];
 export type Preferences = S["PreferencesOut"];
 export type InboxQuestion = S["QuestionOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
+export type ChatInfo = S["ChatInfoOut"];
+export type Telegram = S["TelegramOut"];
+export type PairCode = S["PairCodeOut"];
 
 export class ApiError extends Error {
   constructor(
@@ -48,25 +53,51 @@ function csrfToken(): string {
   return match?.[1] ?? "";
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function send(path: string, init: RequestInit): Promise<Response> {
   const method = init.method ?? "GET";
   const headers = new Headers(init.headers);
   if (method !== "GET") headers.set("x-csrf-token", csrfToken());
   if (init.body) headers.set("content-type", "application/json");
   const res = await fetch(path, { ...init, headers, credentials: "same-origin" });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ detail: res.statusText }));
-    // FastAPI puts structured errors (e.g. run preflight problems) inside `detail`.
-    const nested = body.detail && typeof body.detail === "object" && !Array.isArray(body.detail) ? body.detail : null;
-    const problems: string[] = nested?.problems ?? body.problems ?? [];
-    const detail = Array.isArray(body.detail)
-      ? body.detail.map((d: { msg?: string }) => d.msg).join("; ")
-      : nested
-        ? [String(nested.detail ?? "request failed"), ...problems].join(": ")
-        : String(body.detail ?? res.statusText);
-    throw new ApiError(res.status, detail, body.line ?? null, body.current_hash ?? null, problems);
-  }
+  if (!res.ok) throw await toApiError(res);
+  return res;
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  const body = await res.json().catch(() => ({ detail: res.statusText }));
+  // FastAPI puts structured errors (e.g. run preflight problems) inside `detail`.
+  const nested = body.detail && typeof body.detail === "object" && !Array.isArray(body.detail) ? body.detail : null;
+  const problems: string[] = nested?.problems ?? body.problems ?? [];
+  const detail = Array.isArray(body.detail)
+    ? body.detail.map((d: { msg?: string }) => d.msg).join("; ")
+    : nested
+      ? [String(nested.detail ?? "request failed"), ...problems].join(": ")
+      : String(body.detail ?? res.statusText);
+  return new ApiError(res.status, detail, body.line ?? null, body.current_hash ?? null, problems);
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await send(path, init);
   return (await res.json()) as T;
+}
+
+export type ChatTurn = { message: string; model: ChatModel; session_id: string | null; page: string };
+
+/** One help-chat turn (ADR 0023): calls `onEvent` for each NDJSON event until the stream ends. Abort to stop. */
+export async function streamChat(body: ChatTurn, signal: AbortSignal, onEvent: (ev: ChatEvent) => void): Promise<void> {
+  const res = await send("/api/chat", { method: "POST", body: JSON.stringify(body), signal });
+  if (!res.body) throw new ApiError(500, "the server sent no answer");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const { events, rest } = splitNdjson(done ? buffer + "\n" : buffer);
+    buffer = rest;
+    events.forEach(onEvent);
+    if (done) return;
+  }
 }
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -83,6 +114,9 @@ export const api = {
   createProject: (body: CreateProject) => request<ProjectDetail>("/api/projects", json("POST", body)),
   writeDoc: (id: string, doc: DocName, content: string, base_hash: string) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/docs/${doc}`, json("PUT", { content, base_hash })),
+  writeDescription: (id: string, body: string, base_hash: string) =>
+    request<{ hash: string }>(`/api/projects/${enc(id)}/description`, json("PUT", { body, base_hash })),
+  chatInfo: () => request<ChatInfo>("/api/chat"),
   updateSettings: (id: string, body: SettingsPatch) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/settings`, json("PATCH", body)),
   addTask: (id: string, body: TaskIn) => request<{ hash: string }>(`/api/projects/${enc(id)}/backlog`, json("POST", body)),
@@ -111,6 +145,8 @@ export const api = {
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
   setWeeklyTarget: (target: number) =>
     request<Preferences>("/api/preferences/weekly-target", json("PUT", { target })),
+  setForecastRisk: (risk: ForecastRisk) =>
+    request<Preferences>("/api/preferences/forecast-risk", json("PUT", { risk })),
   inbox: () => request<InboxQuestion[]>("/api/inbox"),
   answer: (body: S["AnswerIn"]) => request<InboxQuestion[]>("/api/inbox/answer", json("POST", body)),
   runPrompt: (id: number) => request<{ text: string }>(`/api/runs/${id}/prompt`),
@@ -119,6 +155,11 @@ export const api = {
     request<Control>("/api/control/pause", json("POST", duration ? { duration, reason } : { reason })),
   resume: () => request<Control>("/api/control/resume", { method: "POST" }),
   setAuto: (enabled: boolean) => request<Control>("/api/control/auto", json("POST", { enabled })),
+  setWhileActive: (enabled: boolean) => request<Control>("/api/control/while-active", json("POST", { enabled })),
+  setParallel: (runs: number) => request<Control>("/api/control/parallel", json("POST", { runs })),
+  telegram: () => request<Telegram>("/api/telegram"),
+  telegramPair: () => request<PairCode>("/api/telegram/pair", { method: "POST" }),
+  telegramUnpair: () => request<Telegram>("/api/telegram/pair", { method: "DELETE" }),
   runAction: (id: number, action: "stop" | "cancel" | "merge" | "discard") =>
     request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
 };
