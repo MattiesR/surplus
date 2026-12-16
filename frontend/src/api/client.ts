@@ -30,6 +30,8 @@ export type CostModel = S["CostModelOut"];
 export type CostModelFit = S["CostModelFitOut"];
 export type Preferences = S["PreferencesOut"];
 export type InboxQuestion = S["QuestionOut"];
+export type Backtest = S["BacktestOut"];
+export type BucketBacktest = S["BucketBacktestOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
 export type ChatInfo = S["ChatInfoOut"];
 export type Telegram = S["TelegramOut"];
@@ -144,6 +146,7 @@ export const api = {
     request<Run>(`/api/runs/${id}/continue`, json("POST", { max_five_hour_pct: maxFiveHourPct })),
   plan: () => request<PlanOut>("/api/plan"),
   costModel: () => request<CostModel>("/api/cost-model"),
+  backtest: () => request<Backtest>("/api/forecast/backtest"),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
   setWeeklyTarget: (target: number) =>

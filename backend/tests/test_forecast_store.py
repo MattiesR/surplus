@@ -1,0 +1,116 @@
+"""Stored forecasts per fit, the daily backtest job and GET /api/forecast/backtest (ADR 0028)."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from surplus.api.app import create_app
+from surplus.api.auth import load_or_create_token
+from surplus.clock import FakeClock
+from surplus.collector.forecast_store import latest_backtest, stored_forecasts
+from surplus.collector.service import Collector
+from surplus.config import Paths, Settings
+from surplus.db.models import ForecastFitRow, ForecastRow
+from surplus.domain.events import EventBus
+from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
+from surplus.predictor.backtest import V1, V1_STORED, V2
+from surplus.predictor.baseline import SLOT, SlotObservation
+from surplus.predictor.contextual import BoostConfig
+
+from conftest import T0
+
+FAST = BoostConfig(n_trees=10)
+
+
+def _obs(start: object, end: object) -> list[SlotObservation]:
+    out: list[SlotObservation] = []
+    t = start
+    while t < end:  # type: ignore[operator]
+        out.append(SlotObservation(t, 1.0 if 9 <= t.hour < 18 else 0.0))  # type: ignore[attr-defined]
+        t += SLOT  # type: ignore[operator]
+    return out
+
+
+@pytest.fixture
+def collector(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> Collector:
+    c = Collector(sm, paths, Settings(), clock, EventBus())
+    history = _obs(T0 - timedelta(weeks=6), T0 + timedelta(days=2))
+
+    def observations(bucket: str, history_len: timedelta = timedelta(weeks=8)) -> list[SlotObservation]:
+        now = clock.now()
+        return [o for o in history if now - history_len <= o.slot_start and o.slot_start + SLOT <= now]
+
+    monkeypatch.setattr(c, "user_observations", observations)
+    c.backtest_boost = FAST
+    return c
+
+
+def test_every_fit_stores_the_next_five_hours(
+    collector: Collector, sm: sessionmaker[Session], clock: FakeClock
+) -> None:
+    model = collector.forecast_model(FIVE_HOUR)
+    collector.forecast_model(FIVE_HOUR)  # cached: no new fit
+    with sm() as s:
+        assert s.scalar(select(func.count(ForecastFitRow.id))) == 1
+        rows = list(s.scalars(select(ForecastRow).order_by(ForecastRow.slot_start)))
+    assert len(rows) == 20 and rows[0].slot_start == T0
+    assert rows[0].p90_pct == model.slot(T0).p90_pct and rows[0].basis == str(model.slot(T0).basis)
+
+    clock.advance(timedelta(hours=1))
+    collector.forecast_model(FIVE_HOUR)
+    with sm() as s:
+        assert s.scalar(select(func.count(ForecastFitRow.id))) == 2
+        latest = stored_forecasts(s, FIVE_HOUR, T0, T0 + timedelta(hours=6))
+    # Overlapping slots come from the latest fit; the first hour only from the first.
+    assert min(latest) == T0 and max(latest) == T0 + timedelta(hours=6) - SLOT
+    assert len(latest) == 24
+
+
+def test_backtest_job_stores_and_reports(
+    collector: Collector, sm: sessionmaker[Session], clock: FakeClock
+) -> None:
+    assert collector.backtest_due()
+    collector.forecast_model(FIVE_HOUR)  # one stored forecast to score later
+    clock.advance(timedelta(hours=6))
+    reports = collector.run_backtests()
+    assert [r.bucket for r in reports] == [FIVE_HOUR, SEVEN_DAY]
+    assert not collector.backtest_due()
+    stored = collector.backtest_report(FIVE_HOUR)
+    assert stored is not None and [s.model for s in stored.scores] == [V1, V2, V1_STORED]
+    live = stored.score(V1_STORED)
+    assert live is not None and live.points == 20
+    v1 = stored.score(V1)
+    assert v1 is not None and v1.points > 0 and v1.p90_loss is not None
+    clock.advance(timedelta(hours=23))
+    assert not collector.backtest_due()
+    clock.advance(timedelta(hours=1))
+    assert collector.backtest_due()
+    with sm() as s:
+        assert latest_backtest(s, "unknown") is None
+
+
+def test_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app(paths, Settings(), clock, background=False)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        h = {"Authorization": f"Bearer {load_or_create_token(paths.api_token_file)}"}
+        empty = c.get("/api/forecast/backtest", headers=h).json()
+        assert empty["reports"] == [] and empty["live_model"] == "v1" and empty["next_run_at"] is None
+        collector: Collector = app.state.collector
+        history = _obs(T0 - timedelta(weeks=5), T0)
+        monkeypatch.setattr(collector, "user_observations", lambda bucket: history)
+        collector.backtest_boost = FAST
+        collector.run_backtests()
+        body = c.get("/api/forecast/backtest", headers=h).json()
+    five = body["reports"][0]
+    assert five["bucket"] == FIVE_HOUR and five["weeks"] == 4
+    assert [s["model"] for s in five["scores"]] == ["v1", "v2", "v1_stored"]
+    v1 = five["scores"][0]
+    assert v1["score"] == pytest.approx(v1["p50_loss"] + v1["p90_loss"]) and v1["description"]
+    assert body["next_run_at"] is not None and body["refresh_hours"] == 24

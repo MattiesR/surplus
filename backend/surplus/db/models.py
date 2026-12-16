@@ -224,3 +224,52 @@ class CostModelRow(Base):
     model_windows: Mapped[int] = mapped_column(Integer)  # windows in which this family spent tokens
     low_confidence: Mapped[bool] = mapped_column(Boolean)
     reasons_json: Mapped[str] = mapped_column(Text, default="[]")
+
+
+class ForecastFitRow(Base):
+    """One stored fit of a forecast model (plan §6.2, ADR 0028); its slots are `ForecastRow`s."""
+
+    __tablename__ = "forecast_fit"
+    __table_args__ = (
+        UniqueConstraint("bucket", "model", "ts_fitted", name="uq_forecast_fit"),
+        Index("ix_forecast_fit_bucket_ts", "bucket", "ts_fitted"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bucket: Mapped[str] = mapped_column(String)
+    model: Mapped[str] = mapped_column(String)  # v1 (seasonal baseline)
+    ts_fitted: Mapped[datetime] = mapped_column(UTCDateTime)
+    history_days: Mapped[float] = mapped_column(Float)
+    cold_start: Mapped[bool] = mapped_column(Boolean)
+
+
+class ForecastRow(Base):
+    """The user usage one fit forecast for one 15-min slot, in % of the bucket."""
+
+    __tablename__ = "forecast"
+    __table_args__ = (Index("ix_forecast_slot", "slot_start"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fit_id: Mapped[int] = mapped_column(ForeignKey("forecast_fit.id", ondelete="CASCADE"), index=True)
+    slot_start: Mapped[datetime] = mapped_column(UTCDateTime)
+    p50_pct: Mapped[float] = mapped_column(Float)
+    p90_pct: Mapped[float] = mapped_column(Float)
+    basis: Mapped[str] = mapped_column(String)
+
+
+class ForecastBacktestRow(Base):
+    """One model's score in one backtest run (plan §6.2, ADR 0028). Rows of a run share `ts_computed`."""
+
+    __tablename__ = "forecast_backtest"
+    __table_args__ = (Index("ix_forecast_backtest_bucket_ts", "bucket", "ts_computed"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bucket: Mapped[str] = mapped_column(String)
+    ts_computed: Mapped[datetime] = mapped_column(UTCDateTime)
+    period_start: Mapped[datetime] = mapped_column(UTCDateTime)
+    weeks: Mapped[int] = mapped_column(Integer)
+    model: Mapped[str] = mapped_column(String)  # v1 | v2 | v1_stored
+    p50_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    p90_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
+    points: Mapped[int] = mapped_column(Integer)
+    fits: Mapped[int] = mapped_column(Integer)

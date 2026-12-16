@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ControlCard } from "../components/Control";
+import { ForecastBacktestCard } from "../components/ForecastBacktest";
 import { Gauge } from "../components/Gauge";
 import { PlanTimeline } from "../components/PlanTimeline";
 import { CalibrateCard, SourcesCard, SplitCard } from "../components/Panels";
@@ -89,6 +90,8 @@ export function Dashboard() {
         <WeeklyTargetCard />
         <PhoneCard />
       </div>
+
+      <ForecastBacktestCard />
     </div>
   );
 }

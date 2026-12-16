@@ -1963,6 +1963,27 @@
         }
       }
     },
+    "/api/forecast/backtest": {
+      "get": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Get Backtest",
+        "operationId": "get_backtest_api_forecast_backtest_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox": {
       "get": {
         "tags": [
@@ -2408,6 +2429,93 @@
           "enabled"
         ],
         "title": "AutoIn"
+      },
+      "BacktestOut": {
+        "properties": {
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/BucketBacktestOut"
+            },
+            "type": "array",
+            "title": "Reports"
+          },
+          "live_model": {
+            "type": "string",
+            "title": "Live Model"
+          },
+          "min_points": {
+            "type": "integer",
+            "title": "Min Points"
+          },
+          "refresh_hours": {
+            "type": "number",
+            "title": "Refresh Hours"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reports",
+          "live_model",
+          "min_points",
+          "refresh_hours",
+          "next_run_at"
+        ],
+        "title": "BacktestOut"
+      },
+      "BucketBacktestOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "title": "Bucket"
+          },
+          "computed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Computed At"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Period Start"
+          },
+          "weeks": {
+            "type": "integer",
+            "title": "Weeks"
+          },
+          "v2_better": {
+            "type": "boolean",
+            "title": "V2 Better"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreOut"
+            },
+            "type": "array",
+            "title": "Scores"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "computed_at",
+          "period_start",
+          "weeks",
+          "v2_better",
+          "scores"
+        ],
+        "title": "BucketBacktestOut"
       },
       "BucketOut": {
         "properties": {
@@ -4870,6 +4978,70 @@
         ],
         "title": "RunReport",
         "description": "The JSON block every run must end with (plan \u00a78.5). `tests` is the agent's own claim."
+      },
+      "ScoreOut": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "p50_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Loss"
+          },
+          "p90_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Loss"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "points": {
+            "type": "integer",
+            "title": "Points"
+          },
+          "fits": {
+            "type": "integer",
+            "title": "Fits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "description",
+          "p50_loss",
+          "p90_loss",
+          "score",
+          "points",
+          "fits"
+        ],
+        "title": "ScoreOut"
       },
       "SeriesPointOut": {
         "properties": {

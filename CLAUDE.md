@@ -21,6 +21,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   Telegram for Phase 6, no apt in agent containers.
 - Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
   the last 48 h, and the simulator must stay at 0 incidents for target 100.
+- Forecast backtest (ADR 0028): v1 fits store their next 5 h (`forecast` table); a daily backtest scores v1
+  against the numpy v2 booster (`predictor/contextual.py`) by pinball loss over 4 weeks. v2 is not live yet.
 - Forecast (ADR 0022): log backfill for slots without readings; weekly need = next 5 h per-slot P90 + the
   highest same stretch of past weeks (`predictor/span.py`).
 - Runs while active and parallel runs (ADR 0024), both opt-in: `surplus while-active on`, `surplus parallel N`

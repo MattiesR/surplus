@@ -12,7 +12,8 @@ test("dashboard shows gauges after reading limits", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   await page.getByRole("button", { name: "Read limits now" }).click();
   await expect(page.getByRole("meter")).toHaveCount(2);
-  await expect(page.getByRole("heading", { name: "5-hour window" })).toBeVisible();
+  // The gauge is the first "5-hour window" heading; the forecast backtest card has one too.
+  await expect(page.getByRole("heading", { name: "5-hour window" }).first()).toBeVisible();
   await expect(page.getByText(/Resets in/).first()).toBeVisible();
   await expect(page.getByText("probe", { exact: true })).toBeVisible();
 });

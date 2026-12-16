@@ -103,6 +103,19 @@
   T-012). A window is dropped when the probe's surface breakdown shows chat/other usage in it. It is also
   dropped when its rise exceeds the fit's prediction by more than max(1 pp, 50%), unless more than half
   the windows look like that. What was dropped is listed in the fit's reasons. The 5-hour fit is unchanged.
+## Unreleased — stored forecasts and the v2 backtest (T-015) · 2026-12-02
+
+**Added**
+- Stored forecasts (ADR 0028): every hourly forecast fit stores its next 5 hours per slot (P50, P90, basis)
+  in `forecast_fit` / `forecast` (migration 0008).
+- v2 contextual forecast (`predictor/contextual.py`, plan §6.2): numpy gradient-boosted quantile regression
+  over time of day, weekday, lead, recent usage (1/4/24 h) and this week against past weeks. No new
+  dependency. It is evaluated only: the plan keeps using v1.
+- Backtest (`predictor/backtest.py`): v1 against v2 with hourly origins over the last 4 weeks, 5 hours
+  ahead, with no look-ahead. It reports the pinball loss at P50 and P90, plus the loss of the forecasts that
+  were actually stored. It runs once a day in the collector and its scores are stored
+  (`forecast_backtest`). The report is at `GET /api/forecast/backtest` and on a "Forecast backtest"
+  dashboard card.
 
 ## Unreleased — Phase 5: task selection and automatic runs · 2026-11-26
 
