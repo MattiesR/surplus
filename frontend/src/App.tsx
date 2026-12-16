@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, type RunLogEntry } from "./api/client";
+import { ChatPanel } from "./components/ChatPanel";
 import { Link, match, navigate, usePath, useShortcuts } from "./lib/router";
 import { Dashboard } from "./pages/Dashboard";
 import { NewProject } from "./pages/NewProject";
@@ -91,12 +92,15 @@ export function App() {
   // A cheap authenticated call decides between the app and the sign-in hint.
   const auth = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 60_000 });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox, refetchInterval: 60_000, enabled: auth.isSuccess });
+  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem("surplus.chat.open") === "1");
+  useEffect(() => localStorage.setItem("surplus.chat.open", chatOpen ? "1" : "0"), [chatOpen]);
   const shortcuts = useMemo(
     () => ({
       "g d": () => navigate("/"),
       "g p": () => navigate("/projects"),
       "g i": () => navigate("/inbox"),
       "n p": () => navigate("/projects/new"),
+      "g a": () => setChatOpen((o) => !o),
     }),
     [],
   );
@@ -130,29 +134,45 @@ export function App() {
     );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
-      <header className="flex flex-wrap items-center gap-3">
-        <Link href="/" className="text-xl font-semibold tracking-tight">
-          Surplus
-        </Link>
-        <nav aria-label="Main" className="flex gap-1">
-          <NavLink href="/" label="Dashboard" active={path === "/"} />
-          <NavLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
-          <NavLink href="/inbox" label="Inbox" active={path === "/inbox"} badge={inbox.data?.length} />
-        </nav>
-        <span className="ml-auto text-xs muted" role="status" title="Shortcuts: g d · g p · g i · n p">
-          <span aria-hidden style={{ color: live ? "var(--status-good)" : "var(--status-warning)" }}>
-            ●
-          </span>{" "}
-          {live ? "live" : "reconnecting"}
-        </span>
-      </header>
-      <main>{page}</main>
-      <footer className="pb-4 text-xs muted">
-        Surplus {auth.data?.version} · shortcuts: <kbd>g d</kbd> dashboard · <kbd>g p</kbd> projects · <kbd>g i</kbd> inbox ·{" "}
-        <kbd>n p</kbd>{" "}
-        new project
-      </footer>
+    <div className="flex items-start">
+      <div className="mx-auto min-w-0 max-w-6xl flex-1 space-y-4 p-4 md:p-6">
+        <header className="flex flex-wrap items-center gap-3">
+          <Link href="/" className="text-xl font-semibold tracking-tight">
+            Surplus
+          </Link>
+          <nav aria-label="Main" className="flex gap-1">
+            <NavLink href="/" label="Dashboard" active={path === "/"} />
+            <NavLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
+            <NavLink href="/inbox" label="Inbox" active={path === "/inbox"} badge={inbox.data?.length} />
+          </nav>
+          <button
+            type="button"
+            className="btn ml-auto"
+            aria-expanded={chatOpen}
+            aria-controls="chat"
+            onClick={() => setChatOpen((o) => !o)}
+            title="Ask Claude how Surplus works (g a)"
+          >
+            Ask
+          </button>
+          <span className="text-xs muted" role="status" title="Shortcuts: g d · g p · g i · n p · g a">
+            <span aria-hidden style={{ color: live ? "var(--status-good)" : "var(--status-warning)" }}>
+              ●
+            </span>{" "}
+            {live ? "live" : "reconnecting"}
+          </span>
+        </header>
+        <main>{page}</main>
+        <footer className="pb-4 text-xs muted">
+          Surplus {auth.data?.version} · shortcuts: <kbd>g d</kbd> dashboard · <kbd>g p</kbd> projects · <kbd>g i</kbd> inbox ·{" "}
+          <kbd>n p</kbd> new project · <kbd>g a</kbd> ask
+        </footer>
+      </div>
+      {chatOpen ? (
+        <aside id="chat" className="chat-aside">
+          <ChatPanel path={path} onClose={() => setChatOpen(false)} />
+        </aside>
+      ) : null}
     </div>
   );
 }

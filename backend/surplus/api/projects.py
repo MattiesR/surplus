@@ -133,6 +133,11 @@ class WriteDocIn(BaseModel):
     base_hash: str
 
 
+class DescriptionIn(BaseModel):
+    body: str = Field(min_length=1, max_length=20_000, description="project.md after the front matter")
+    base_hash: str
+
+
 class HashOut(BaseModel):
     hash: str
 
@@ -374,6 +379,24 @@ def write_doc(project_id: str, doc: Doc, body: WriteDocIn, request: Request) -> 
         return HashOut(
             hash=_svc(request).write_doc(project_id, repo.DocName(doc), body.content, body.base_hash)
         )
+    except HANDLED as exc:
+        return error_response(exc)
+
+
+@router.put(
+    "/projects/{project_id}/description",
+    response_model=HashOut,
+    responses={
+        400: {"model": ErrorOut},
+        404: {"model": ErrorOut},
+        409: {"model": ErrorOut},
+        422: {"model": ErrorOut},
+    },
+)
+def write_description(project_id: str, body: DescriptionIn, request: Request) -> HashOut | JSONResponse:
+    """Replace project.md's description and keep its front matter (help-chat drafts, ADR 0023)."""
+    try:
+        return HashOut(hash=_svc(request).write_description(project_id, body.body, body.base_hash))
     except HANDLED as exc:
         return error_response(exc)
 

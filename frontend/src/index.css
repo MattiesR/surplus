@@ -177,3 +177,26 @@ a {
   border: 1px solid var(--border);
   padding: 0.2rem 0.5rem;
 }
+
+/* Help chat (ADR 0023): a column on the right on wide screens, a full-screen sheet on narrow ones. */
+.chat-aside {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--surface-1);
+}
+.chat-panel {
+  height: 100%;
+}
+@media (min-width: 1024px) {
+  .chat-aside {
+    position: sticky;
+    inset: auto;
+    top: 0;
+    z-index: auto;
+    width: 26rem;
+    height: 100vh;
+    flex-shrink: 0;
+    border-left: 1px solid var(--border);
+  }
+}

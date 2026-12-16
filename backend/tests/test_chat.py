@@ -1,0 +1,392 @@
+"""Help chat (ADR 0023): stream parsing, the read-only CLI invocation, context, description writes, API."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import uuid
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from surplus.api.app import create_app
+from surplus.api.auth import CSRF_COOKIE, CSRF_HEADER, load_or_create_token
+from surplus.chat.prompt import (
+    SYSTEM_PROMPT,
+    BucketState,
+    ChatContext,
+    ProjectState,
+    build_message,
+    page_project,
+    render_context,
+)
+from surplus.chat.service import CHAT_TOOLS, ChatBusyError, ChatService, chat_argv
+from surplus.chat.stream import ChatStreamState, handle_line
+from surplus.clock import FakeClock
+from surplus.config import Paths, Settings
+
+FIXTURE = Path(__file__).parent / "fixtures" / "chat" / "stream.jsonl"
+BASE = "http://127.0.0.1:8765"
+MakeClient = Callable[..., TestClient]
+
+
+def _events(lines: list[str], repo: str = "/repo") -> list[dict[str, object]]:
+    state = ChatStreamState(repo=repo)
+    return [ev for line in lines for ev in handle_line(state, line)]
+
+
+def _text(events: list[dict[str, object]]) -> str:
+    return "".join(str(e["text"]) for e in events if e["type"] == "text")
+
+
+# ---------------------------------------------------------------- stream parsing (recorded CLI output)
+
+
+def test_recorded_stream_gives_session_tool_text_and_done_once() -> None:
+    events = _events(FIXTURE.read_text().splitlines())
+    kinds = [e["type"] for e in events]
+    assert kinds[0] == "session"
+    assert events[0]["model"] == "claude-haiku-5-5"
+    assert {"type": "tool", "text": "Read: /etc/hostname", "is_error": False} in events
+    refused = [e for e in events if e["type"] == "tool" and e["is_error"]]
+    assert refused and "--restricted confines the file tools" in str(refused[0]["text"])
+    # Text came as deltas: the complete assistant record must not repeat it.
+    assert _text(events).startswith("The read failed")
+    assert _text(events).count("The read failed") == 1
+    assert kinds[-1] == "done"
+    assert events[-1]["session_id"] == "fa36a427-e345-41f6-8a6c-a5c938690c3b"
+    assert events[-1]["is_error"] is False
+
+
+def test_text_without_deltas_falls_back_to_the_assistant_record() -> None:
+    lines = [
+        json.dumps(
+            {"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "One."}]}}
+        ),
+        json.dumps(
+            {
+                "type": "assistant",
+                "message": {
+                    "id": "m1",
+                    "content": [{"type": "tool_use", "name": "Grep", "input": {"pattern": "def tick"}}],
+                },
+            }
+        ),
+        json.dumps(
+            {"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": "Two."}]}}
+        ),
+    ]
+    events = _events(lines)
+    assert _text(events) == "One.\n\nTwo."
+    assert {"type": "tool", "text": "Grep: def tick", "is_error": False} in events
+
+
+def test_tool_paths_are_shown_relative_to_the_repo() -> None:
+    line = json.dumps(
+        {
+            "type": "assistant",
+            "message": {
+                "id": "m",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "Read",
+                        "input": {"file_path": "/repo/backend/surplus/cli.py"},
+                    }
+                ],
+            },
+        }
+    )
+    assert _events([line])[0]["text"] == "Read: backend/surplus/cli.py"
+
+
+def test_error_result_without_text_becomes_an_error_event() -> None:
+    line = json.dumps(
+        {"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "boom"}
+    )
+    events = _events(["not json", line])
+    assert events[0] == {"type": "error", "message": "boom"}
+    assert events[1]["type"] == "done"
+    assert events[1]["is_error"] is True
+
+
+# ---------------------------------------------------------------- the CLI invocation is read-only by construction
+
+
+def test_argv_is_read_only_and_never_carries_the_question() -> None:
+    sid = uuid.uuid4()
+    argv = chat_argv("claude", "sonnet", sid, [Path("/p/.surplus")], 30)
+    assert argv[argv.index("--tools") + 1] == CHAT_TOOLS == "Read,Glob,Grep"
+    assert "--restricted" in argv
+    assert argv[argv.index("--permission-prompts") + 1] == "none"
+    assert "--strict-mcp-config" in argv
+    assert "--disable-slash-commands" in argv
+    assert argv[argv.index("--resume") + 1] == str(sid)
+    assert "--add-dir=/p/.surplus" in argv
+    joined = " ".join(argv)
+    for forbidden in (
+        "dangerously",
+        "bypassPermissions",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash",
+        "Edit",
+        "Write",
+    ):
+        assert forbidden not in joined.replace(SYSTEM_PROMPT, "")
+    # The prompt goes in on stdin; -p takes no value here.
+    assert argv[argv.index("-p") + 1].startswith("--")
+
+
+def test_new_conversation_has_no_resume() -> None:
+    assert "--resume" not in chat_argv("claude", "haiku", None, [], 5)
+
+
+def test_read_dirs_skip_duplicates_missing_and_repo_folders(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".surplus").mkdir(parents=True)
+    other = tmp_path / "other" / ".surplus"
+    other.mkdir(parents=True)
+    svc = ChatService("claude", repo)
+    dirs = svc.read_dirs([repo / ".surplus", other, other, tmp_path / "gone" / ".surplus"])
+    assert dirs == [other.resolve()]
+
+
+# ---------------------------------------------------------------- context
+
+
+def test_context_lists_page_limits_state_and_projects() -> None:
+    ctx = ChatContext(
+        now=datetime(2026, 11, 28, 13, 0, tzinfo=UTC),
+        tz=UTC,
+        page="/projects/chart-maker/goals",
+        buckets=[BucketState("five_hour", 23.4, datetime(2026, 11, 28, 15, 0, tzinfo=UTC))],
+        lines=["Control: automatic runs off"],
+        projects=[ProjectState("chart-maker", "Chart Maker", "active", 2, 3, "/x/chart-maker/.surplus")],
+    )
+    text = render_context(ctx)
+    assert text.startswith("<surplus_state>\n") and text.endswith("\n</surplus_state>")
+    assert "Page: /projects/chart-maker/goals (project chart-maker)" in text
+    assert "five_hour 23% (resets Sat 2026-11-28 15:00)" in text
+    assert "Control: automatic runs off" in text
+    assert (
+        "- chart-maker “Chart Maker” · active · priority 2 · 3 open tasks · files: /x/chart-maker/.surplus"
+        in text
+    )
+    assert build_message("  How does pausing work?  ", ctx).endswith(
+        "</surplus_state>\n\nHow does pausing work?"
+    )
+
+
+def test_page_project() -> None:
+    assert page_project("/projects/a/goals") == "a"
+    assert page_project("/projects/new") is None
+    assert page_project("/") is None
+
+
+def test_system_prompt_names_both_proposal_blocks() -> None:
+    assert "```surplus-description:<project-id>" in SYSTEM_PROMPT
+    assert "```surplus-goals:<project-id>" in SYSTEM_PROMPT
+
+
+# ---------------------------------------------------------------- API with a fake CLI
+
+
+def _fake_cli(tmp_path: Path, mode: str) -> Path:
+    """Records argv, cwd and stdin, then plays the recorded stream (or hangs, or fails)."""
+    rec = tmp_path / "rec"
+    fake = tmp_path / f"claude-chat-{mode}"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys, time\n"
+        f"rec = {str(rec)!r}\n"
+        "os.makedirs(rec, exist_ok=True)\n"
+        "data = sys.stdin.read()\n"
+        "open(os.path.join(rec, 'stdin'), 'w').write(data)\n"
+        "open(os.path.join(rec, 'argv.json'), 'w').write(json.dumps({'argv': sys.argv, 'cwd': os.getcwd()}))\n"
+        f"mode = {mode!r}\n"
+        "if mode == 'hang':\n"
+        "    time.sleep(30)\n"
+        "if mode == 'fail':\n"
+        "    sys.stderr.write('Invalid API key')\n"
+        "    sys.exit(2)\n"
+        f"sys.stdout.write(open({str(FIXTURE)!r}).read())\n"
+    )
+    fake.chmod(0o755)
+    return fake
+
+
+def _repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "surplus-src"
+    (repo / "backend" / "surplus").mkdir(parents=True)
+    return repo
+
+
+@pytest.fixture
+def make_client(paths: Paths, clock: FakeClock, tmp_path: Path) -> Iterator[MakeClient]:
+    clients: list[TestClient] = []
+
+    def make(mode: str = "ok", repo: Path | None = None) -> TestClient:
+        settings = Settings(
+            claude_bin=str(_fake_cli(tmp_path, mode)),
+            chat_repo=str(repo or _repo(tmp_path)),
+            chat_timeout_seconds=2,
+        )
+        p = Paths(paths.data_dir, paths.config_dir, paths.claude_dir, projects_root=tmp_path / "projects")
+        c = TestClient(create_app(p, settings, clock, background=False), base_url=BASE)
+        c.__enter__()
+        token = load_or_create_token(p.api_token_file)
+        c.get(f"/auth?token={token}", follow_redirects=False)
+        c.headers[CSRF_HEADER] = c.cookies[CSRF_COOKIE]
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        c.__exit__(None, None, None)
+
+
+def _ndjson(text: str) -> list[dict[str, object]]:
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def test_chat_turn_streams_events_and_sends_state_on_stdin(make_client: MakeClient, tmp_path: Path) -> None:
+    client = make_client()
+    client.post(
+        "/api/projects",
+        json={"name": "Chart Maker", "description": "CSV to charts.", "goals": [{"title": "Ship"}]},
+    )
+    r = client.post("/api/chat", json={"message": "How does pause work?", "page": "/projects/chart-maker"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    events = _ndjson(r.text)
+    assert events[0]["type"] == "session"
+    assert events[-1]["type"] == "done"
+
+    stdin = (tmp_path / "rec" / "stdin").read_text()
+    assert stdin.startswith("<surplus_state>\n")
+    assert "Page: /projects/chart-maker (project chart-maker)" in stdin
+    assert "chart-maker “Chart Maker”" in stdin
+    assert stdin.endswith("\n\nHow does pause work?")
+    rec = json.loads((tmp_path / "rec" / "argv.json").read_text())
+    assert Path(rec["cwd"]) == (tmp_path / "surplus-src").resolve()
+    assert "How does pause work?" not in " ".join(rec["argv"])
+    meta = (tmp_path / "projects" / "chart-maker" / ".surplus").resolve()
+    assert f"--add-dir={meta}" in rec["argv"]
+
+
+def test_chat_resume_passes_the_session(make_client: MakeClient, tmp_path: Path) -> None:
+    client = make_client()
+    sid = str(uuid.uuid4())
+    assert client.post("/api/chat", json={"message": "and then?", "session_id": sid}).status_code == 200
+    argv = json.loads((tmp_path / "rec" / "argv.json").read_text())["argv"]
+    assert argv[argv.index("--resume") + 1] == sid
+
+
+def test_chat_validates_input(make_client: MakeClient) -> None:
+    client = make_client()
+    assert client.post("/api/chat", json={"message": "x", "session_id": "--dangerously"}).status_code == 422
+    assert client.post("/api/chat", json={"message": "x", "model": "gpt"}).status_code == 422
+    assert client.post("/api/chat", json={"message": ""}).status_code == 422
+    assert client.post("/api/chat", json={"message": "x", "page": "nope"}).status_code == 422
+
+
+def test_chat_needs_csrf(make_client: MakeClient) -> None:
+    client = make_client()
+    del client.headers[CSRF_HEADER]
+    assert client.post("/api/chat", json={"message": "x"}).status_code == 403
+
+
+def test_chat_info_and_missing_repo(make_client: MakeClient, tmp_path: Path) -> None:
+    ok = make_client()
+    info = ok.get("/api/chat").json()
+    assert info["available"] is True
+    assert info["models"] == ["haiku", "sonnet", "opus"]
+    assert info["default_model"] == "sonnet"
+    broken = make_client(repo=tmp_path / "nowhere")
+    assert broken.get("/api/chat").json()["available"] is False
+    assert broken.post("/api/chat", json={"message": "x"}).status_code == 503
+
+
+def test_cli_failure_is_reported(make_client: MakeClient) -> None:
+    client = make_client("fail")
+    events = _ndjson(client.post("/api/chat", json={"message": "x"}).text)
+    assert events[-1]["type"] == "error"
+    assert "exited with 2" in str(events[-1]["message"])
+    assert "Invalid API key" in str(events[-1]["message"])
+
+
+# ---------------------------------------------------------------- service: timeout, one turn at a time
+
+
+async def test_timeout_kills_the_cli(tmp_path: Path) -> None:
+    svc = ChatService(str(_fake_cli(tmp_path, "hang")), _repo(tmp_path), timeout_seconds=0.5)
+    events = [ev async for ev in svc.turn("q", "haiku", None)]
+    assert any(e["type"] == "error" and "no answer within" in str(e["message"]) for e in events)
+    assert not svc.busy
+
+
+async def test_one_turn_at_a_time_and_disconnect_stops_the_cli(tmp_path: Path) -> None:
+    svc = ChatService(str(_fake_cli(tmp_path, "hang")), _repo(tmp_path), timeout_seconds=20)
+    first = svc.turn("q", "haiku", None)
+    task = asyncio.ensure_future(first.__anext__())
+    for _ in range(100):
+        if svc.busy:
+            break
+        await asyncio.sleep(0.01)
+    assert svc.busy
+    with pytest.raises(ChatBusyError):
+        await svc.turn("q2", "haiku", None).__anext__()
+    task.cancel()  # what a dropped HTTP connection does to the response generator
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await first.aclose()
+    assert not svc.busy
+
+
+# ---------------------------------------------------------------- description writes keep the settings
+
+
+def test_description_write_keeps_front_matter(make_client: MakeClient, tmp_path: Path) -> None:
+    client = make_client()
+    client.post("/api/projects", json={"name": "Chart Maker", "description": "Old.", "model": "haiku"})
+    path = tmp_path / "projects" / "chart-maker" / ".surplus" / "project.md"
+    before = path.read_text()
+    head = before[: before.index("---", 3) + 4]
+    detail = client.get("/api/projects/chart-maker").json()
+    r = client.put(
+        "/api/projects/chart-maker/description",
+        json={"body": "# Chart Maker\n\nNew words.\n", "base_hash": detail["docs"]["project"]["hash"]},
+    )
+    assert r.status_code == 200, r.text
+    after = path.read_text()
+    assert after == head + "\n# Chart Maker\n\nNew words.\n"
+    assert client.get("/api/projects/chart-maker").json()["model"] == "haiku"
+
+    stale = client.put(
+        "/api/projects/chart-maker/description",
+        json={"body": "x", "base_hash": detail["docs"]["project"]["hash"]},
+    )
+    assert stale.status_code == 409
+    fresh = client.get("/api/projects/chart-maker").json()["docs"]["project"]["hash"]
+    sneaky = client.put(
+        "/api/projects/chart-maker/description",
+        json={"body": "---\nmodel: opus\n---\nhi", "base_hash": fresh},
+    )
+    assert sneaky.status_code == 422
+    assert path.read_text() == after
+
+
+def test_the_chat_cli_never_gets_an_api_key_or_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    from surplus.chat.service import chat_env
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "y")
+    monkeypatch.setenv("SURPLUS_TZ", "Europe/Brussels")
+    env = chat_env()
+    assert "ANTHROPIC_API_KEY" not in env and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    assert env["SURPLUS_TZ"] == "Europe/Brussels"

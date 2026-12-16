@@ -12,10 +12,10 @@ const shifted: Components = {
 };
 
 /** Renders project Markdown. Raw HTML in the files is not rendered (react-markdown escapes it by default). */
-export function Markdown({ children }: { children: string }) {
+export function Markdown({ children, components }: { children: string; components?: Components }) {
   return (
     <div className="prose-md">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={shifted}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components ? { ...shifted, ...components } : shifted}>
         {children}
       </ReactMarkdown>
     </div>

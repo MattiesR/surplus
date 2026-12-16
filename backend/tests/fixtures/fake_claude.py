@@ -2,16 +2,61 @@
 
 Mode via FAKE_CLAUDE_MODE: ok | exit (dies without answering) | hang | error | prompt_guard.
 In every mode, receiving a user message is a hard failure: the probe must never send one.
+
+Called like the help chat (`--restricted`), it instead answers the question on stdin with a goals proposal
+for the project on the page named in the <surplus_state> block (e2e).
 """
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
 FIXTURE = Path(__file__).parent / "probe" / "get_usage_response.json"
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
+
+
+def chat() -> None:
+    question = sys.stdin.read()
+    m = re.search(r"^Page: \S+ \(project ([a-z0-9_-]+)\)$", question, re.MULTILINE)
+    pid = m.group(1) if m else "unknown"
+    sid = "00000000-0000-4000-8000-000000000001"
+    answer = (
+        "Here is a draft.\n\n"
+        f"```surplus-goals:{pid}\n# Goals\n\n## G1. Render a chart from a CSV file\n\n"
+        "Acceptance:\n- a CSV with a header row becomes a line chart\n```\n"
+    )
+    lines = [
+        {
+            "type": "system",
+            "subtype": "init",
+            "session_id": sid,
+            "model": "fake",
+            "tools": ["Glob", "Grep", "Read"],
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "id": "m1",
+                "content": [
+                    {"type": "tool_use", "name": "Read", "input": {"file_path": f"/{pid}/.surplus/goals.md"}}
+                ],
+            },
+        },
+        {"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": answer}]}},
+        {"type": "result", "subtype": "success", "is_error": False, "num_turns": 2, "session_id": sid},
+    ]
+    for line in lines:
+        sys.stdout.write(json.dumps(line) + "\n")
+        sys.stdout.flush()
+        time.sleep(0.05)
+    sys.exit(0)
+
+
+if "--restricted" in sys.argv:
+    chat()
 
 if mode == "exit":
     sys.stderr.write("Invalid API key · Please run /login\n")

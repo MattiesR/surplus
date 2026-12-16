@@ -105,6 +105,10 @@ class Settings:
     egress_allow: tuple[str, ...] = ()
     # IANA name for hour-of-week slots (habits follow the wall clock, ADR 0010); "" = the system's zone.
     timezone: str = ""
+    # Help chat (ADR 0023): "" = the source checkout Surplus runs from.
+    chat_repo: str = ""
+    chat_timeout_seconds: int = 600
+    chat_max_turns: int = 30
 
     def tz(self) -> tzinfo:
         return resolve_timezone(self.timezone)
@@ -121,6 +125,8 @@ class Settings:
             )
         if os.environ.get("SURPLUS_TZ"):
             env["timezone"] = os.environ["SURPLUS_TZ"]
+        if os.environ.get("SURPLUS_CHAT_REPO"):
+            env["chat_repo"] = os.environ["SURPLUS_CHAT_REPO"]
         if os.environ.get("SURPLUS_RUNNER_IMAGE"):
             env["runner_image"] = os.environ["SURPLUS_RUNNER_IMAGE"]
         return replace(cls(), **{**env, **overrides})
