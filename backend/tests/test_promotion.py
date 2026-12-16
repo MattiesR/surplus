@@ -201,12 +201,14 @@ class FakeV2:
     def __init__(self, clock: FakeClock, score: BacktestScore | None, p90: float = 0.0) -> None:
         self.clock, self.score, self.p90 = clock, score, p90
         self.asked: list[str] = []
+        self.spans: list[timedelta] = []
 
     def backtest(self, bucket: str) -> BacktestScore | None:
         return None if self.score is None else replace(self.score, bucket=bucket)
 
     def forecast(self, bucket: str, start: datetime, end: datetime) -> Sequence[SlotForecast] | None:
         self.asked.append(bucket)
+        self.spans.append(end - start)
         first = start.replace(minute=start.minute - start.minute % 15, second=0, microsecond=0)
         n = int((end - first) / SLOT) + 1
         return _slots(bucket, first, n, 0.0, self.p90, SlotBasis.HISTORY)
@@ -238,7 +240,9 @@ def test_promoted_v2_forecasts_the_near_term_and_frees_room(
     _readings(sm, clock)
     v1_plan = _service(sm, paths, clock, None).current().plan
     _promote(sm)
-    live = _service(sm, paths, clock, FakeV2(clock, _score(now=clock.now()))).current()
+    v2 = FakeV2(clock, _score(now=clock.now()))
+    live = _service(sm, paths, clock, v2).current()
+    assert v2.spans == [timedelta(hours=5), timedelta(hours=5)]  # only the near term is asked for
     assert [(c.bucket, c.live) for c in live.near_term] == [
         (FIVE_HOUR, ForecastModel.V2),
         (SEVEN_DAY, ForecastModel.V2),

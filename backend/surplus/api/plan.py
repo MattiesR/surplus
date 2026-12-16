@@ -163,8 +163,7 @@ def _forecast_model(request: Request) -> ForecastModelOut:
         preferred = preferences.forecast_model(session)
     buckets: list[BucketVerdictOut] = []
     for bucket in (FIVE_HOUR, SEVEN_DAY):
-        score = svc.contextual.backtest(bucket)
-        verdict = svc.verdict(bucket)
+        score, verdict = svc.backtest(bucket)
         buckets.append(
             BucketVerdictOut(
                 bucket=bucket,

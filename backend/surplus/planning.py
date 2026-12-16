@@ -22,6 +22,7 @@ from surplus.predictor.baseline import SlotForecast
 from surplus.predictor.confidence import Confidence, ConfidenceInputs, confidence
 from surplus.predictor.cost_model import CoefficientSource, CostModelFit
 from surplus.predictor.promotion import (
+    BacktestScore,
     ContextualForecaster,
     ForecastModel,
     NearTerm,
@@ -71,9 +72,13 @@ class PlanService:
         self.contextual: ContextualForecaster = contextual or NoContextualModel()
         self._previous: Plan | None = None
 
+    def backtest(self, bucket: str) -> tuple[BacktestScore | None, Verdict]:
+        """v2's latest backtest for `bucket`, and whether v2 may forecast its near term now (plan §6.2)."""
+        score = self.contextual.backtest(bucket)
+        return score, evaluate(score, self.clock.now())
+
     def verdict(self, bucket: str) -> Verdict:
-        """May v2 forecast `bucket`'s near term now (plan §6.2)?"""
-        return evaluate(self.contextual.backtest(bucket), self.clock.now())
+        return self.backtest(bucket)[1]
 
     def _near_term(
         self, bucket: str, v1: list[SlotForecast], preferred: ForecastModel, until: datetime
@@ -81,7 +86,7 @@ class PlanService:
         now = self.clock.now()
         verdict = self.verdict(bucket)
         v2 = (
-            self.contextual.forecast(bucket, now, until)
+            self.contextual.forecast(bucket, now, min(now + NEAR_TERM, until))
             if preferred is ForecastModel.V2 and verdict.eligible
             else None
         )
