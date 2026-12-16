@@ -59,7 +59,13 @@ from surplus.domain.models import (
 from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR, Conversion, weekly_per_five_measured
 from surplus.predictor.activity import RECENT_JUMP, Activity, ReadingRise, user_activity
 from surplus.predictor.baseline import SeasonalBaseline, SlotObservation, fit_baseline
-from surplus.predictor.cost_model import CostModelFit, build_windows, estimate_pct, fit_cost_model
+from surplus.predictor.cost_model import (
+    CostModelFit,
+    build_windows,
+    estimate_pct,
+    fit_cost_model,
+    with_surface_invisible,
+)
 from surplus.predictor.observations import (
     CostedEvent,
     estimated_slot_observations,
@@ -210,7 +216,13 @@ class Collector:
         with self.sm.begin() as session:
             for bucket in buckets_with_readings(session, start):
                 readings, events = cost_model_inputs(session, bucket, start, now)
-                fit = fit_cost_model(bucket, build_windows(bucket, readings, events), self.clock)
+                windows = build_windows(bucket, readings, events)
+                weekly = bucket != FIVE_HOUR
+                if bucket == SEVEN_DAY:
+                    # The probe's surface breakdown is of the whole weekly limit (spike 2, ADR 0027).
+                    _, surfaces = self._surface_history(session, start)
+                    windows = with_surface_invisible(windows, surfaces)
+                fit = fit_cost_model(bucket, windows, self.clock, drop_invisible=weekly)
                 stored = save_cost_model(session, fit)
                 log.info(
                     "cost_model.fitted",

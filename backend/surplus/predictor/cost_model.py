@@ -11,16 +11,19 @@ so callers widen their margins. Families without a positive fitted coefficient n
 they get the price-ratio prior scaled from the best-fitted family, which over-estimates rather than
 under-estimates agent spend.
 
-Note: the fitted percent also contains usage Claude Code cannot see (claude.ai chat etc., plan §5.2).
-That noise lowers R² rather than biasing it silently; callers may pre-filter windows with invisible usage.
+Invisible usage (plan §5.2, ADR 0027): the percent also moves for usage Claude Code cannot see (claude.ai
+chat etc.). With `drop_invisible=True` (the weekly fits) windows whose bucket rose more than the logged tokens
+explain are left out: windows where the probe's surface breakdown shows the invisible share rising, and
+windows whose rise exceeds the fit's own prediction by more than a tolerance (one-sided trimming).
 """
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -35,6 +38,7 @@ from surplus.collector.split import (
     W_CACHE_READ,
     W_IN,
     W_OUT,
+    SurfacePoint,
 )
 from surplus.domain.models import LimitReading, TokenCounts
 
@@ -44,6 +48,18 @@ MIN_WINDOWS = 8
 MAX_WINDOW = timedelta(hours=6)
 # Two readings belong to the same limit window if their reported resets agree within this tolerance.
 RESET_TOLERANCE = timedelta(minutes=5)
+
+# Invisible-usage filter (ADR 0027). A window is "unexplained" when its rise exceeds the prediction by more
+# than max(INVISIBLE_ABS_TOL, INVISIBLE_REL_TOL * prediction). Readings are whole percent, so two readings
+# can be off by up to one point from rounding alone: the absolute tolerance must cover that.
+INVISIBLE_ABS_TOL = 1.0
+INVISIBLE_REL_TOL = 0.5
+# If more than this share of windows looks unexplained, the model (not the windows) is wrong: keep them all,
+# which over-estimates spend (the safe direction).
+MAX_INVISIBLE_SHARE = 0.5
+MAX_TRIM_ROUNDS = 5
+# A measured rise of the invisible surface share above this (percentage points) marks a window.
+SURFACE_EPS = 1e-6
 
 OTHER_FAMILY = "other"
 FAMILIES: tuple[str, ...] = (*MODEL_MULTIPLIER, OTHER_FAMILY)
@@ -109,6 +125,8 @@ class FitWindow:
     end: datetime
     delta_pct: float
     tokens: Mapping[str, TokenCounts]  # by model family
+    # Rise of the invisible surface share (probe breakdown) during the window; None if not measured.
+    invisible_pct: float | None = None
 
 
 class CoefficientSource(StrEnum):
@@ -202,6 +220,27 @@ def build_windows(
     return windows
 
 
+def with_surface_invisible(windows: Sequence[FitWindow], surfaces: Sequence[SurfacePoint]) -> list[FitWindow]:
+    """Attach the measured rise of the invisible surface share to each window (plan §5.2).
+
+    The rise is the last surface point at or before `end` minus the last one at or before `start`. Windows
+    without a surface point on both sides, or where the share dropped (a reset), stay unmeasured (None).
+    """
+    points = sorted(surfaces, key=lambda p: p.ts)
+    times = [p.ts for p in points]
+
+    def at(ts: datetime) -> float | None:
+        k = bisect.bisect_right(times, ts)
+        return points[k - 1].invisible_pct if k > 0 else None
+
+    out: list[FitWindow] = []
+    for w in windows:
+        before, after = at(w.start), at(w.end)
+        rise = None if before is None or after is None or after < before else after - before
+        out.append(replace(w, invisible_pct=rise))
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ NNLS
 
 
@@ -255,6 +294,71 @@ def r_squared(y: npt.NDArray[np.float64], y_hat: npt.NDArray[np.float64]) -> flo
 # ------------------------------------------------------------------------------------------------- fit
 
 
+def _design(
+    windows: Sequence[FitWindow], families: Sequence[str], weights: TokenWeights
+) -> npt.NDArray[np.float64]:
+    return np.array(
+        [[weights.apply(w.tokens.get(f, TokenCounts())) for f in families] for w in windows], dtype=float
+    ).reshape(len(windows), len(families))
+
+
+def _solve(x: npt.NDArray[np.float64], y: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    # Columns are millions of weighted tokens; scale them to unit norm so the solver is well conditioned.
+    scale = np.linalg.norm(x, axis=0)
+    scale[scale == 0] = 1.0
+    return nnls(x / scale, y) / scale
+
+
+def _families(windows: Iterable[FitWindow]) -> list[str]:
+    ws = list(windows)
+    return [f for f in FAMILIES if any(w.tokens.get(f, TokenCounts()).total > 0 for w in ws)]
+
+
+def drop_invisible_windows(
+    windows: Sequence[FitWindow],
+    weights: TokenWeights = PRICE_RATIO_WEIGHTS,
+    min_windows: int = MIN_WINDOWS,
+    abs_tol: float = INVISIBLE_ABS_TOL,
+    rel_tol: float = INVISIBLE_REL_TOL,
+    max_share: float = MAX_INVISIBLE_SHARE,
+) -> tuple[list[FitWindow], list[str]]:
+    """Leave out windows whose bucket rose more than the logged tokens explain (invisible usage, ADR 0027).
+
+    1. Measured: the probe's surface breakdown shows the invisible share rising during the window.
+    2. Unexplained: the rise exceeds the NNLS prediction from the remaining windows by more than
+       `max(abs_tol, rel_tol * prediction)`. Invisible usage only ever adds to a rise, so the test is
+       one-sided. It is repeated until the kept set is stable (a dropped window may come back), only runs
+       with at least `min_windows` windows, and gives up (keeps everything) when more than `max_share` of
+       the windows look unexplained: then the model is off, and keeping them over-estimates spend.
+
+    Returns the kept windows (in input order) and human-readable reasons.
+    """
+    reasons: list[str] = []
+    rest = [w for w in windows if w.invisible_pct is None or w.invisible_pct <= SURFACE_EPS]
+    measured = len(windows) - len(rest)
+    if measured:
+        reasons.append(f"dropped {measured} windows with measured invisible usage")
+    families = _families(rest)
+    if len(rest) < min_windows or not families:
+        return rest, reasons
+    x = _design(rest, families, weights)
+    y = np.array([w.delta_pct for w in rest], dtype=float)
+    keep = np.ones(len(rest), dtype=bool)
+    for _ in range(MAX_TRIM_ROUNDS):
+        pred = x @ _solve(x[keep], y[keep])
+        unexplained = y - pred > np.maximum(abs_tol, rel_tol * pred)
+        n_bad = int(unexplained.sum())
+        if n_bad > max_share * len(rest):
+            reasons.append(f"{n_bad} of {len(rest)} windows unexplained by tokens: kept all (conservative)")
+            return rest, reasons
+        if np.array_equal(~unexplained, keep):
+            break
+        keep = ~unexplained
+    if (~keep).any():
+        reasons.append(f"dropped {int((~keep).sum())} windows that rose more than their tokens explain")
+    return [w for w, k in zip(rest, keep, strict=True) if k], reasons
+
+
 def fit_cost_model(
     bucket: str,
     windows: Sequence[FitWindow],
@@ -262,23 +366,27 @@ def fit_cost_model(
     weights: TokenWeights = PRICE_RATIO_WEIGHTS,
     min_windows: int = MIN_WINDOWS,
     r2_threshold: float = R2_THRESHOLD,
+    drop_invisible: bool = False,
 ) -> CostModelFit:
-    """Fit `a_m` for every model family on the windows of one bucket (other buckets are ignored)."""
+    """Fit `a_m` for every model family on the windows of one bucket (other buckets are ignored).
+
+    With `drop_invisible`, windows with invisible usage are left out first (`drop_invisible_windows`).
+    """
     own = [w for w in windows if w.bucket == bucket]
     reasons: list[str] = []
-    seen = [f for f in FAMILIES if any(w.tokens.get(f, TokenCounts()).total > 0 for w in own)]
+    if drop_invisible:
+        own, dropped = drop_invisible_windows(own, weights, min_windows)
+        reasons.extend(dropped)
+    seen = _families(own)
     if len(own) < min_windows:
         reasons.append(f"only {len(own)} windows (need {min_windows})")
     if not seen:
         reasons.append("no windows with token data")
         return CostModelFit(bucket, clock.now(), weights, {}, None, len(own), True, tuple(reasons))
 
-    x = np.array([[weights.apply(w.tokens.get(f, TokenCounts())) for f in seen] for w in own], dtype=float)
+    x = _design(own, seen, weights)
     y = np.array([w.delta_pct for w in own], dtype=float)
-    # Columns are millions of weighted tokens; scale them to unit norm so the solver is well conditioned.
-    scale = np.linalg.norm(x, axis=0)
-    scale[scale == 0] = 1.0
-    coef = nnls(x / scale, y) / scale
+    coef = _solve(x, y)
     r2 = r_squared(y, x @ coef)
     if r2 < r2_threshold:
         reasons.append(f"R² {r2:.3f} < {r2_threshold}")

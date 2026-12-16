@@ -96,6 +96,14 @@
   resume, validation, CSRF, timeout, one turn at a time, disconnect), description writes, vitest for the
   reducer, proposals and diff, and a Playwright test (ask → Apply → file on disk → Undo).
 
+## Unreleased — weekly cost fit without invisible usage · 2026-12-01
+
+**Changed**
+- The weekly cost fit leaves out windows whose bucket rose more than the logged tokens explain (ADR 0027,
+  T-012). A window is dropped when the probe's surface breakdown shows chat/other usage in it. It is also
+  dropped when its rise exceeds the fit's prediction by more than max(1 pp, 50%), unless more than half
+  the windows look like that. What was dropped is listed in the fit's reasons. The 5-hour fit is unchanged.
+
 ## Unreleased — Phase 5: task selection and automatic runs · 2026-11-26
 
 **Added**
