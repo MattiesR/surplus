@@ -379,6 +379,33 @@ def target(
 
 
 @app.command()
+def forecast(
+    model: Annotated[str | None, typer.Argument(help="v1 to go back to the baseline; omit to show")] = None,
+) -> None:
+    """Show the near-term forecast model, or go back to v1 (ADR 0024). Promote v2 from the dashboard,
+    which checks the backtest first."""
+    from surplus import preferences
+    from surplus.predictor.promotion import ForecastModel
+
+    if model is None:
+        current = _with_session(preferences.forecast_model)
+    elif model == ForecastModel.V1.value:
+        current = _with_session(lambda s: preferences.set_forecast_model(s, ForecastModel.V1))
+    elif model == ForecastModel.V2.value:
+        raise typer.BadParameter(
+            "promote v2 from the dashboard (Forecast model card): only the server can check that v2 beats v1"
+        )
+    else:
+        raise typer.BadParameter("use v1, or omit it to show the current model")
+    typer.echo(
+        "Near-term forecast: v2 (promoted). The plan uses it only while it beats v1 on the backtest;"
+        " `surplus forecast v1` goes back."
+        if current is ForecastModel.V2
+        else "Near-term forecast: v1 (the seasonal baseline)."
+    )
+
+
+@app.command()
 def hours(
     spec: Annotated[
         str | None,

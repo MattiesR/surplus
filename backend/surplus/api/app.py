@@ -32,6 +32,7 @@ from surplus.dispatcher import Dispatcher
 from surplus.domain.events import EventBus
 from surplus.inbox import Inbox
 from surplus.planning import PlanService
+from surplus.predictor.promotion import ContextualForecaster
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
@@ -107,6 +108,7 @@ def create_app(
     probe: ProbeFn | None = None,
     background: bool = True,
     runtime: ContainerRuntime | None = None,
+    contextual: ContextualForecaster | None = None,
 ) -> FastAPI:
     paths = paths or Paths.from_env()
     settings = settings or Settings()
@@ -138,7 +140,7 @@ def create_app(
         token=lambda: read_secret(paths.secrets_file, CLAUDE_TOKEN),
         claude_bin=lambda: resolve_claude_bin(settings.claude_bin),
     )
-    planner = PlanService(sm, clock, collector)
+    planner = PlanService(sm, clock, collector, contextual)
     inbox = Inbox(sm, clock, bus, project_service)
     dispatcher = Dispatcher(
         sm, clock, bus, collector, runs, project_service, settings.max_concurrent_runs, planner, inbox

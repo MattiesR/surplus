@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from surplus.db.models import SettingRow
 from surplus.optimizer.budget import DEFAULT_WEEKLY_TARGET, MIN_WEEKLY_TARGET
+from surplus.predictor.promotion import ForecastModel
 from surplus.predictor.template import WorkingHours, parse_working_hours
 
 WORKING_HOURS_KEY = "working_hours"
@@ -84,3 +85,28 @@ def set_weekly_target(session: Session, target: float) -> float:
     else:
         row.value_json = value
     return round(float(target), 1)
+
+
+FORECAST_MODEL_KEY = "forecast_model"
+
+
+def forecast_model(session: Session) -> ForecastModel:
+    """The near-term forecast model the user chose (ADR 0024): v1 unless v2 was promoted by hand."""
+    row = session.get(SettingRow, FORECAST_MODEL_KEY)
+    if row is None:
+        return ForecastModel.V1
+    try:
+        return ForecastModel(json.loads(row.value_json))
+    except (TypeError, ValueError):
+        return ForecastModel.V1  # an unknown or hand-edited value: the live baseline (the safe side)
+
+
+def set_forecast_model(session: Session, model: ForecastModel) -> ForecastModel:
+    """Store the choice. Callers check the promotion gate before storing v2; the plan checks it again."""
+    value = json.dumps(model.value)
+    row = session.get(SettingRow, FORECAST_MODEL_KEY)
+    if row is None:
+        session.add(SettingRow(key=FORECAST_MODEL_KEY, value_json=value))
+    else:
+        row.value_json = value
+    return model
