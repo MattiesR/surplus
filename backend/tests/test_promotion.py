@@ -24,7 +24,7 @@ from surplus.config import Paths, Settings
 from surplus.db.models import SettingRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, LimitReading, ReadingSource
-from surplus.planning import PlanService
+from surplus.planning import BACKTEST_CACHE_TTL, PlanService
 from surplus.predictor.baseline import SLOT, SlotBasis, SlotForecast
 from surplus.predictor.promotion import (
     BACKTEST_WINDOW,
@@ -202,8 +202,10 @@ class FakeV2:
         self.clock, self.score, self.p90 = clock, score, p90
         self.asked: list[str] = []
         self.spans: list[timedelta] = []
+        self.backtests: list[str] = []
 
     def backtest(self, bucket: str) -> BacktestScore | None:
+        self.backtests.append(bucket)
         return None if self.score is None else replace(self.score, bucket=bucket)
 
     def forecast(self, bucket: str, start: datetime, end: datetime) -> Sequence[SlotForecast] | None:
@@ -265,10 +267,113 @@ def test_promoted_v2_falls_back_to_v1_when_it_stops_winning(
     svc = _service(sm, paths, clock, v2)
     assert svc.current().near_term[0].live is ForecastModel.V2
     v2.score = _score(now=clock.now(), v2_loss=0.5)
+    svc.collector.backtest_version += 1  # a new backtest was stored
     live = svc.current()
     assert all(c.live is ForecastModel.V1 and c.preferred is ForecastModel.V2 for c in live.near_term)
     assert "does not beat v1" in live.near_term[0].reasons[0]
     assert all(f.basis is not SlotBasis.CONTEXTUAL for f in live.forecast)
+
+
+# ---------------------------------------------------------------------- backtest cache (T-039)
+
+
+def test_plans_reuse_the_backtest_score_until_a_new_backtest_is_stored(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    _readings(sm, clock)
+    _promote(sm)
+    v2 = FakeV2(clock, _score(now=clock.now()))
+    svc = _service(sm, paths, clock, v2)
+    for _ in range(3):
+        assert svc.current().near_term[0].live is ForecastModel.V2
+        clock.advance(timedelta(minutes=1))
+    assert v2.backtests == [FIVE_HOUR, SEVEN_DAY]  # fetched once per bucket, not once per plan
+
+    v2.score = _score(now=clock.now(), v2_loss=0.5)
+    assert svc.current().near_term[0].live is ForecastModel.V2  # nothing announced a new backtest yet
+    svc.collector.backtest_version += 1
+    assert svc.current().near_term[0].live is ForecastModel.V1
+    assert v2.backtests == [FIVE_HOUR, SEVEN_DAY] * 2
+
+
+def test_a_stored_backtest_run_refreshes_the_cache(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    v2 = FakeV2(clock, None)
+    svc = _service(sm, paths, clock, v2)
+    assert not svc.verdict(FIVE_HOUR).eligible
+    svc.collector.run_backtests()  # no history: stores reports, which is all the cache needs to know
+    assert svc.collector.backtest_version == 1
+    svc.verdict(FIVE_HOUR)
+    assert v2.backtests == [FIVE_HOUR, FIVE_HOUR]
+
+
+def test_cached_score_expires_after_the_ttl(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    v2 = FakeV2(clock, _score(now=clock.now()))
+    svc = _service(sm, paths, clock, v2)
+    svc.verdict(FIVE_HOUR)
+    clock.advance(BACKTEST_CACHE_TTL - timedelta(seconds=1))
+    svc.verdict(FIVE_HOUR)
+    assert v2.backtests == [FIVE_HOUR]
+    clock.advance(timedelta(seconds=1))
+    svc.verdict(FIVE_HOUR)
+    assert v2.backtests == [FIVE_HOUR, FIVE_HOUR]
+
+
+def test_cached_score_is_refetched_when_the_clock_goes_backwards(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    v2 = FakeV2(clock, _score(now=clock.now()))
+    svc = _service(sm, paths, clock, v2)
+    svc.verdict(FIVE_HOUR)
+    clock.set(clock.now() - timedelta(minutes=1))
+    svc.verdict(FIVE_HOUR)
+    assert v2.backtests == [FIVE_HOUR, FIVE_HOUR]
+
+
+def test_the_gate_still_runs_on_every_plan_with_a_cached_score(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    # The score was computed 24 h - 1 min ago: eligible now, too old a minute later, without a refetch.
+    v2 = FakeV2(clock, _score(now=clock.now(), computed_at=clock.now() - timedelta(hours=24, minutes=-1)))
+    svc = _service(sm, paths, clock, v2)
+    assert svc.verdict(FIVE_HOUR).eligible
+    clock.advance(timedelta(minutes=2))
+    verdict = svc.verdict(FIVE_HOUR)
+    assert not verdict.eligible and "old" in verdict.reasons[0]
+    assert v2.backtests == [FIVE_HOUR]
+
+
+def test_clear_drops_every_cached_score(sm: sessionmaker[Session], paths: Paths, clock: FakeClock) -> None:
+    v2 = FakeV2(clock, None)
+    svc = _service(sm, paths, clock, v2)
+    assert not svc.verdict(FIVE_HOUR).eligible and not svc.verdict(SEVEN_DAY).eligible
+    v2.score = _score(now=clock.now())
+    assert not svc.verdict(FIVE_HOUR).eligible  # cached
+    svc.backtests.clear()
+    assert svc.verdict(FIVE_HOUR).eligible and svc.verdict(SEVEN_DAY).eligible
+    assert v2.backtests == [FIVE_HOUR, SEVEN_DAY] * 2
+
+
+def test_a_failed_backtest_fetch_is_not_cached(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    class Flaky(FakeV2):
+        def backtest(self, bucket: str) -> BacktestScore | None:
+            if not self.backtests:
+                self.backtests.append(bucket)
+                raise RuntimeError("model not ready")
+            return super().backtest(bucket)
+
+    v2 = Flaky(clock, _score(now=clock.now()))
+    svc = _service(sm, paths, clock, v2)
+    with pytest.raises(RuntimeError):
+        svc.verdict(FIVE_HOUR)
+    assert svc.verdict(FIVE_HOUR).eligible
+    assert svc.verdict(FIVE_HOUR).eligible
+    assert v2.backtests == [FIVE_HOUR, FIVE_HOUR]
 
 
 def test_without_a_v2_model_a_stored_promotion_changes_nothing(
@@ -301,6 +406,7 @@ def test_forecast_model_endpoint_promotes_only_a_winner(paths: Paths, clock: Fak
         assert c.put("/api/forecast/model", json={"model": "v3"}, headers=h).status_code == 422
 
         v2.score = _score(now=clock.now())
+        assert c.get("/api/forecast/model", headers=h).json()["can_promote"] is False  # cached score
         promoted = c.put("/api/forecast/model", json={"model": "v2"}, headers=h).json()
         assert promoted["preferred"] == "v2" and promoted["can_promote"] is True
         assert promoted["buckets"][0]["backtest"]["points"] == 600
