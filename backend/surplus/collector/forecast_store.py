@@ -90,6 +90,8 @@ def save_backtest(session: Session, report: BacktestReport) -> None:
                 p90_loss=s.p90_loss,
                 points=s.points,
                 fits=s.fits,
+                scored_start=report.scored_start,
+                scored_end=report.scored_end,
             )
         )
 
@@ -114,6 +116,8 @@ def latest_backtest(session: Session, bucket: str) -> BacktestReport | None:
         start=first.period_start,
         weeks=first.weeks,
         scores=tuple(ModelScore(r.model, r.p50_loss, r.p90_loss, r.points, r.fits) for r in rows),
+        scored_start=first.scored_start,
+        scored_end=first.scored_end,
     )
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — v2 forecast connected to the promotion path · 2026-12-21
+
+**Added**
+- r14's contextual v2 model is now behind the promotion path (ADR 0030).
+  - Once the daily backtest shows v2 winning over the last 4 weeks, you can promote it by hand.
+  - While it keeps winning, it forecasts the next 5 hours of the plan.
+- Backtests now record which slots they actually scored (migration 0009), so "covers the last 4 weeks" is
+  checked against real data. Older backtest rows cannot qualify; the next daily run replaces them.
+
+**Fixed**
+- The backtest card's "(live)" marker now follows the model the plan actually uses. Before, it always
+  showed v1.
+
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**

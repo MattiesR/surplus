@@ -273,3 +273,6 @@ class ForecastBacktestRow(Base):
     p90_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
     points: Mapped[int] = mapped_column(Integer)
     fits: Mapped[int] = mapped_column(Integer)
+    # The slots the run scored: start of the first, end of the last (ADR 0030); NULL before migration 0009.
+    scored_start: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    scored_end: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

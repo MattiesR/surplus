@@ -11,8 +11,9 @@ It forecasts the user's usage of one bucket per 15-min slot over the next few ho
 Not included yet: a holiday flag and a calendar busy/free signal (no data source for either).
 
 The booster is a small numpy implementation (no new dependency): depth-limited regression trees on binned
-features, fitted to the pinball-loss gradient, with each leaf set to the q-quantile of its residuals. The
-model is only *evaluated* against v1 for now (`backtest.py`); the live plan keeps using v1.
+features, fitted to the pinball-loss gradient, with each leaf set to the q-quantile of its residuals. It is
+scored against v1 by `backtest.py`; `forecast_slots` gives the live near-term forecast that the plan uses
+only after the user promoted v2 and while v2 wins the backtest (ADR 0029, ADR 0030).
 """
 
 from __future__ import annotations
@@ -26,7 +27,16 @@ import numpy as np
 import numpy.typing as npt
 
 from surplus.clock import ensure_utc
-from surplus.predictor.baseline import P50, P90, SLOT, SLOTS_PER_DAY, SlotObservation, slot_floor
+from surplus.predictor.baseline import (
+    P50,
+    P90,
+    SLOT,
+    SLOTS_PER_DAY,
+    SlotBasis,
+    SlotForecast,
+    SlotObservation,
+    slot_floor,
+)
 
 FloatArray = npt.NDArray[np.float64]
 IntArray = npt.NDArray[np.int64]
@@ -308,3 +318,37 @@ def fit_contextual(
         fit_quantile_booster(x, y, P50, config),
         fit_quantile_booster(x, y, P90, config),
     )
+
+
+def forecast_slots(
+    model: ContextualModel, series: UsageSeries, origin: datetime, end: datetime
+) -> list[SlotForecast]:
+    """The model's forecast for every slot from the one containing `origin` up to `end`, as made at
+    `origin`: the lag features see only the completed slots of `series` before that slot, exactly as in
+    the backtest. Empty for an unfitted model (no training samples)."""
+    if model.n_samples == 0:
+        return []
+    first = slot_floor(origin)
+    oi = series.index(first)
+    if oi > len(series):  # the series stops early: missing slots count as no usage, as in the backtest
+        series = UsageSeries(
+            series.start,
+            np.concatenate((series.values, np.zeros(oi - len(series)))),
+            np.concatenate((series.observed, np.zeros(oi - len(series), dtype=np.bool_))),
+            series.tz,
+        )
+    cum = series.cumulative()
+    lags = origin_features(series, cum, oi) if oi >= 0 else (0.0, 0.0, 0.0, 0.0)
+    starts: list[datetime] = []
+    t = first
+    while t < ensure_utc(end):
+        starts.append(t)
+        t += SLOT
+    if not starts:
+        return []
+    x = np.asarray([feature_row(series, lags, s, lead) for lead, s in enumerate(starts)], dtype=np.float64)
+    lo, hi = model.predict(x)
+    return [
+        SlotForecast(s, model.bucket, min(float(p50), 100.0), min(float(p90), 100.0), SlotBasis.CONTEXTUAL)
+        for s, p50, p90 in zip(starts, lo, hi, strict=True)
+    ]
