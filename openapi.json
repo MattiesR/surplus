@@ -81,7 +81,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -157,7 +157,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -251,7 +251,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -331,7 +331,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -410,7 +410,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -489,7 +489,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -577,7 +577,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       },
@@ -662,7 +662,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -741,7 +741,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -919,7 +919,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -981,7 +981,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1058,7 +1058,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1120,7 +1120,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1182,7 +1182,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1236,7 +1236,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -1305,7 +1305,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1367,7 +1367,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1429,7 +1429,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1491,7 +1491,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1564,7 +1564,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -2042,6 +2042,34 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/forecast/backtest/run": {
+      "post": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Run Backtest",
+        "description": "Run the daily backtest now (plan \u00a76.2). CPU only, no quota; one at a time, a few minutes apart.",
+        "operationId": "run_backtest_api_forecast_backtest_run_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "running"
+          },
+          "429": {
+            "description": "too soon"
           }
         }
       }
@@ -2524,6 +2552,28 @@
               }
             ],
             "title": "Next Run At"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "description": "a backtest is computing right now"
+          },
+          "run_now_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Now At",
+            "description": "when 'Run now' is allowed again (a few minutes after the last backtest); null = now"
+          },
+          "cooldown_minutes": {
+            "type": "number",
+            "title": "Cooldown Minutes"
           }
         },
         "type": "object",
@@ -2532,7 +2582,10 @@
           "live_model",
           "min_points",
           "refresh_hours",
-          "next_run_at"
+          "next_run_at",
+          "running",
+          "run_now_at",
+          "cooldown_minutes"
         ],
         "title": "BacktestOut"
       },

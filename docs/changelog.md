@@ -3,6 +3,10 @@
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**
+- Forecast backtest card: a **Run now** button recomputes the v1/v2 backtest at once instead of waiting for
+  the daily job (`POST /api/forecast/backtest/run`). It uses CPU only, no Claude quota. One backtest runs at a
+  time (409 while the daily job or another click is computing) and a new one by hand waits 5 minutes after
+  the last (429 with `Retry-After`). The Forecast model card and the plan refresh afterwards.
 - A Telegram bot (ADR 0026). It uses long polling, so it needs no public URL or open port.
   - It sends run reports with Merge and Discard buttons. Both ask again; the confirmation works for 5 minutes.
   - It sends agent questions with their options as buttons. A text reply answers in your own words, into

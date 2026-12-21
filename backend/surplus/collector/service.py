@@ -7,7 +7,9 @@ schedule, and answers the dashboard's queries.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
+import threading
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
@@ -103,6 +105,22 @@ FORECAST_STORE_HORIZON = timedelta(hours=5)
 # Backtest v1 against v2 (plan §6.2) once a day, for the buckets the plan uses.
 BACKTEST_EVERY = timedelta(hours=24)
 BACKTEST_BUCKETS = (FIVE_HOUR, SEVEN_DAY)
+# A backtest started by hand (dashboard) waits this long after the previous one: new data only arrives per
+# 15-minute slot, and each run refits v2 on 4 weeks of history (CPU only, never quota).
+BACKTEST_MANUAL_COOLDOWN = timedelta(minutes=5)
+
+
+class BacktestBusyError(Exception):
+    """A backtest is already running."""
+
+
+class BacktestCooldownError(Exception):
+    """The previous backtest is too recent for another one by hand."""
+
+    def __init__(self, ready_at: datetime) -> None:
+        minutes = int(BACKTEST_MANUAL_COOLDOWN.total_seconds() // 60)
+        super().__init__(f"the last backtest is less than {minutes} minutes old")
+        self.ready_at = ready_at
 
 
 class Collector:
@@ -125,6 +143,7 @@ class Collector:
         self.last_cost_fit_at: datetime | None = None
         self.last_backtest_at: datetime | None = None
         self.backtest_boost: BoostConfig = DEFAULT_BOOST
+        self._backtest_lock = threading.Lock()  # the daily job and the dashboard button never overlap
         self._baselines: dict[str, SeasonalBaseline] = {}
         self._histories: dict[str, UsageHistory] = {}
         self._conversion: tuple[datetime, Conversion | None] | None = None
@@ -211,8 +230,9 @@ class Collector:
                     await self.probe_once()
                 if self.cost_model_due():
                     await asyncio.to_thread(self.refit_cost_models)
-                if self.backtest_due():
-                    await asyncio.to_thread(self.run_backtests)
+                if self.backtest_due() and not self.backtest_running:
+                    with contextlib.suppress(BacktestBusyError):  # started by hand in the meantime
+                        await asyncio.to_thread(self.run_backtests)
             except Exception:  # the loop must survive anything; errors are logged with context
                 log.exception("collector.tick_failed")
             await asyncio.sleep(self.settings.tick_seconds)
@@ -396,14 +416,49 @@ class Collector:
 
     # ------------------------------------------------------------------ backtest (plan §6.2)
 
-    def backtest_due(self) -> bool:
+    def _last_backtest_attempt(self) -> datetime | None:
         with self.sm() as session:
             stored = latest_backtest_at(session)
         attempts = [t for t in (stored, self.last_backtest_at) if t is not None]
-        return not attempts or self.clock.now() - max(attempts) >= BACKTEST_EVERY
+        return max(attempts, default=None)
+
+    def backtest_due(self) -> bool:
+        last = self._last_backtest_attempt()
+        return last is None or self.clock.now() - last >= BACKTEST_EVERY
+
+    @property
+    def backtest_running(self) -> bool:
+        return self._backtest_lock.locked()
+
+    def backtest_ready_at(self) -> datetime | None:
+        """When a backtest may be started by hand again; None if it may start now (cooldown only)."""
+        last = self._last_backtest_attempt()
+        if last is None or self.clock.now() - last >= BACKTEST_MANUAL_COOLDOWN:
+            return None
+        return last + BACKTEST_MANUAL_COOLDOWN
+
+    def run_backtests_now(self) -> list[BacktestReport]:
+        """The dashboard's "Run now": the daily backtest, at once, unless one runs or ran minutes ago."""
+        if self.backtest_running:
+            raise BacktestBusyError("a backtest is already running")
+        ready_at = self.backtest_ready_at()
+        if ready_at is not None:
+            raise BacktestCooldownError(ready_at)
+        log.info("forecast.backtest_requested", by="user")
+        return self.run_backtests()
 
     def run_backtests(self) -> list[BacktestReport]:
-        """Backtest v1 against v2 over the last 4 weeks, score the stored v1 forecasts, store the scores."""
+        """Backtest v1 against v2 over the last 4 weeks, score the stored v1 forecasts, store the scores.
+
+        Raises `BacktestBusyError` if another backtest is running (one at a time, whoever started it)."""
+        if not self._backtest_lock.acquire(blocking=False):
+            raise BacktestBusyError("a backtest is already running")
+        try:
+            return self._run_backtests()
+        finally:
+            self._backtest_lock.release()
+
+    def _run_backtests(self) -> list[BacktestReport]:
         now = self.clock.now()
         self.last_backtest_at = now
         reports: list[BacktestReport] = []
