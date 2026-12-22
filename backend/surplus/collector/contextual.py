@@ -1,0 +1,53 @@
+"""The live v2 contextual model behind the promotion path (plan §6.2, ADR 0029, ADR 0031). An adapter: it
+reads the stored backtest and the user's observations through the collector and leaves the maths to the
+pure `predictor.contextual` and `predictor.promotion` modules.
+
+- `backtest(bucket)`: the latest stored v1-vs-v2 backtest run (daily, `Collector.run_backtests`) as the
+  gate's `BacktestScore`.
+- `forecast(bucket, start, end)`: v2's per-slot forecast from `start`, with lag features from the
+  observations up to now. The booster is refitted on the collector's observation history at most every
+  `REFIT_EVERY` (the backtest refits it weekly, so the live model is never staler than the one scored).
+
+The plan only asks for a forecast after the user promoted v2 and while its backtest qualifies, so nothing
+is fitted while v1 is live.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+
+import structlog
+
+from surplus.collector.service import Collector
+from surplus.predictor.baseline import SlotForecast
+from surplus.predictor.contextual import ContextualModel, UsageSeries, fit_contextual, forecast_slots
+from surplus.predictor.promotion import BacktestScore, score_from_report
+
+log = structlog.get_logger(__name__)
+
+REFIT_EVERY = timedelta(hours=24)
+
+
+class CollectorContextual:
+    """`ContextualForecaster` for the live app, backed by the collector's store and observations."""
+
+    def __init__(self, collector: Collector, refit_every: timedelta = REFIT_EVERY) -> None:
+        self.collector = collector
+        self.refit_every = refit_every
+        self._models: dict[str, ContextualModel] = {}
+
+    def backtest(self, bucket: str) -> BacktestScore | None:
+        return score_from_report(self.collector.backtest_report(bucket))
+
+    def forecast(self, bucket: str, start: datetime, end: datetime) -> Sequence[SlotForecast] | None:
+        now = self.collector.clock.now()
+        observations = self.collector.user_observations(bucket)
+        series = UsageSeries.build(observations, now, self.collector.settings.tz())
+        model = self._models.get(bucket)
+        if model is None or now - model.fitted_at >= self.refit_every or model.fitted_at > now:
+            model = fit_contextual(bucket, series, now, self.collector.backtest_boost)
+            self._models[bucket] = model
+            log.info("forecast.v2_fitted", bucket=bucket, samples=model.n_samples, slots=len(series))
+        slots = forecast_slots(model, series, start, end)
+        return slots or None

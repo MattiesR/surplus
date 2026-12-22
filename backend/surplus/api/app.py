@@ -29,6 +29,7 @@ from surplus.api import telegram as telegram_api
 from surplus.api.auth import LoginCodes, _eq, load_or_create_token, make_middleware, set_auth_cookies
 from surplus.chat.service import ChatService, default_repo
 from surplus.clock import Clock, SystemClock
+from surplus.collector.contextual import CollectorContextual
 from surplus.collector.reset_watcher import project_reset
 from surplus.collector.service import Collector, ProbeFn
 from surplus.config import Paths, Settings
@@ -146,7 +147,8 @@ def create_app(
         token=lambda: read_secret(paths.secrets_file, CLAUDE_TOKEN),
         claude_bin=lambda: resolve_claude_bin(settings.claude_bin),
     )
-    planner = PlanService(sm, clock, collector, contextual)
+    # r14's v2 model behind the promotion path (ADR 0031); v1 stays live until the user promotes v2.
+    planner = PlanService(sm, clock, collector, contextual or CollectorContextual(collector))
     inbox = Inbox(sm, clock, bus, project_service)
     dispatcher = Dispatcher(
         sm, clock, bus, collector, runs, project_service, settings.max_concurrent_runs, planner, inbox
