@@ -13,6 +13,16 @@
 - The backtest card's "(live)" marker now follows the model the plan actually uses. Before, it always
   showed v1.
 
+## Unreleased — cache the v2 backtest between plans (T-039) · 2026-12-21
+
+**Changed**
+- The plan no longer fetches v2's backtest score twice on every computation (after every ingest tick and on
+  every dashboard, Telegram and chat request). `PlanService.backtests` (`BacktestCache`) keeps the score per
+  bucket and fetches it again when the collector stores a new backtest run (`Collector.backtest_version`),
+  after 15 minutes (`BACKTEST_CACHE_TTL`), when the clock goes backwards, or when you change the forecast
+  model by hand (`PUT /api/forecast/model` clears it). The gate still runs on every plan against the
+  current time, so the 24-hour age limit is exact. A failed fetch is not cached. See ADR 0029, amendment.
+
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**

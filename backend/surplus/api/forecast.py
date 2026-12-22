@@ -83,7 +83,7 @@ async def run_backtest(request: Request) -> BacktestOut:
             f"The last backtest is less than {_minutes(BACKTEST_MANUAL_COOLDOWN)} minutes old.",
             headers={"Retry-After": str(retry)},
         ) from exc
-    return _report(request)
+    return await asyncio.to_thread(_report, request)
 
 
 def _minutes(delta: timedelta) -> int:

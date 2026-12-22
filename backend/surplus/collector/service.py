@@ -142,6 +142,8 @@ class Collector:
         # A fit without coefficients stores nothing; remember the attempt so it is not retried every tick.
         self.last_cost_fit_at: datetime | None = None
         self.last_backtest_at: datetime | None = None
+        # Goes up after every stored backtest run, so cached v2 backtest scores know to refresh (T-039).
+        self.backtest_version = 0
         self.backtest_boost: BoostConfig = DEFAULT_BOOST
         self._backtest_lock = threading.Lock()  # the daily job and the dashboard button never overlap
         self._baselines: dict[str, SeasonalBaseline] = {}
@@ -480,6 +482,7 @@ class Collector:
                 },
             )
             reports.append(report)
+        self.backtest_version += 1
         self.bus.publish(Event("forecast.backtested", {"buckets": [r.bucket for r in reports]}))
         return reports
 

@@ -196,6 +196,7 @@ def put_forecast_model(request: Request, body: ForecastModelIn) -> ForecastModel
     """Promote v2 by hand (only while it beats v1 on the 5-hour backtest), or go back to v1 (always)."""
     svc: PlanService = request.app.state.planner
     model = ForecastModel(body.model)
+    svc.backtests.clear()  # a change by hand is checked against, and then shows, a freshly fetched backtest
     if model is ForecastModel.V2:
         verdict = svc.verdict(PROMOTION_BUCKET)
         if not verdict.eligible:
