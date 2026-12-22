@@ -124,7 +124,7 @@ export function ControlCard({ now }: { now: Date }) {
               <span className="block text-xs muted">
                 {c.run_while_active
                   ? "Automatic runs go on when you use Claude yourself. The plan still sets aside what you are expected to use plus a reserve, and your own use counts against every run's hard stop."
-                  : "Off: the kill switch stops automatic runs as soon as you use Claude, and none start until you have been idle for 10 minutes."}
+                  : "Off: no new automatic runs start until you have been idle for 10 minutes. Runs already going keep to their hard stops, and your own use counts against them."}
               </span>
             </span>
           </label>

@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 from surplus.api.app import create_app
@@ -14,6 +15,7 @@ from surplus.clock import FakeClock
 from surplus.collector.service import Collector
 from surplus.collector.store import insert_readings
 from surplus.config import Paths, Settings
+from surplus.db.models import LimitReadingRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, LimitReading, ReadingSource
 from surplus.optimizer.budget import (
@@ -22,6 +24,7 @@ from surplus.optimizer.budget import (
     weekly_per_five_measured,
 )
 from surplus.planning import PlanService
+from surplus.predictor.activity import Activity
 
 from conftest import T0
 
@@ -144,6 +147,22 @@ def test_plan_from_live_readings(sm: sessionmaker[Session], paths: Paths, clock:
     assert live.conversion is not None and live.conversion.source == "prior"
     assert live.confidence is not None and live.confidence.value < 0.5
     assert len(live.forecast) == 4 * 49
+
+
+def test_an_active_user_leaves_the_window_plan_to_running_agents(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR 0038: activity gives new runs no room, but runs already going are planned with the normal reserve."""
+    _readings(sm, clock)
+    with sm.begin() as s:  # the week ends with this short window: its surplus belongs here
+        s.execute(update(LimitReadingRow).values(resets_at=clock.now() + timedelta(minutes=45)))
+    svc = _service(sm, paths, clock)
+    idle = svc.current().plan
+    monkeypatch.setattr(svc.collector, "activity", lambda: Activity(True, "a question", clock.now()))
+    held, running = svc.current().plan, svc.current(agents_running=True).plan
+    assert idle is not None and held is not None and running is not None
+    assert held.allowed_now == 0
+    assert running.allowed_now == pytest.approx(idle.allowed_now) and running.allowed_now > 0
 
 
 def test_plan_resyncs_when_claude_moves_the_reset(

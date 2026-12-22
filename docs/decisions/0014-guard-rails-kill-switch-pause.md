@@ -1,6 +1,6 @@
 # 0014 — Guard rails: kill switch, global pause and circuit breaker
 
-- Status: accepted · Date: 2026-11-26
+- Status: accepted · Date: 2026-11-26 · §3 amended by ADR 0038 (running agents keep going)
 
 ## Context
 Plan §7.3 lists the hard rules the dispatcher enforces in code. Phase 4's DoD: "the kill switch pauses within

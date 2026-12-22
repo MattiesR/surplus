@@ -59,9 +59,12 @@ def test_sudden_change_of_habits_is_caught_by_the_weekly_trend() -> None:
     assert res.incidents == [], res.summary()
 
 
-def test_agents_never_run_while_the_user_works() -> None:
+def test_running_agents_keep_working_when_the_user_comes_back() -> None:
+    """ADR 0038: the user's activity only blocks new starts; a running agent keeps to its absolute hard
+    stop, and the user is still never blocked."""
     res = simulate(PROFILES["heavy-weekday"], SimConfig(weeks=1))
-    assert res.kill_switch_stops > 0  # the user came back during runs, and the runs stopped
+    assert res.runs_through_activity > 0  # the user came back during runs, and the runs went on
+    assert res.incidents == [], res.summary()
 
 
 @pytest.mark.parametrize("name", sorted(PROFILES))
@@ -70,7 +73,7 @@ def test_parallel_runs_while_active_at_target_100_stay_clean(name: str) -> None:
     cfg = SimConfig(weeks=4, budget=BudgetConfig.for_target(100), parallel=4, while_active=True)
     res = simulate(PROFILES[name], cfg)
     assert res.incidents == [], res.summary()
-    assert res.kill_switch_stops == 0 and res.runs > 0
+    assert res.runs_through_activity > 0 and res.runs > 0
     base = simulate(PROFILES[name], SimConfig(weeks=4, budget=BudgetConfig.for_target(100)))
     assert res.utilisation >= base.utilisation - 0.005, (res.summary(), base.summary())
 
@@ -87,11 +90,12 @@ def test_parallel_runs_regression_seed() -> None:
 
 
 def test_while_active_helps_the_busy_user() -> None:
-    """The heavy weekday user leaves most room during their own hours: sharing it fills the week fuller."""
+    """The heavy weekday user leaves most room during their own hours: sharing it fills the week fuller.
+    The gain is under 1 pp of the week since runs already going no longer stop either way (ADR 0038)."""
     t100 = BudgetConfig.for_target(100)
     held = simulate(PROFILES["heavy-weekday"], SimConfig(weeks=2, budget=t100))
     shared = simulate(PROFILES["heavy-weekday"], SimConfig(weeks=2, budget=t100, while_active=True))
-    assert shared.incidents == [] and shared.utilisation > held.utilisation + 0.01
+    assert shared.incidents == [] and shared.utilisation > held.utilisation + 0.005
 
 
 @pytest.mark.parametrize("name", sorted(PROFILES))

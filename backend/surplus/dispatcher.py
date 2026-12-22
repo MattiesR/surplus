@@ -1,7 +1,8 @@
 """The dispatcher tick (plan §7.3): the thin shell around `optimizer.guard_rails`.
 
-It runs right after every log ingestion (so the kill switch acts within one tick, 60 s by default, of the
-user's activity) and after a pause or resume from the API. When the user has turned automatic runs on
+It runs right after every log ingestion (so the kill switch holds back new runs within one tick, 60 s by
+default, of the user's activity; running agents keep to their hard stops, ADR 0038) and after a pause or
+resume from the API. When the user has turned automatic runs on
 (ADR 0017) and the guard rails allow a start, it selects a task (ADR 0016) and starts it with the plan's
 `allowed_now` as its hard stop and its share of it as the room for the task. Up to the user's number of
 parallel runs work at once; while automatic runs are active the plan is recomputed every tick, so they stop
@@ -105,13 +106,14 @@ class Dispatcher:
         allowed: float | None = None
         week_cap: float | None = None
         # Quiet hours or a holiday block automatic runs like a pause does (ADR 0030); the guard stops them.
-        may_work = pause is None and (while_active or not activity.active) and modes.blocked is None
-        start_possible = enabled and may_work and len(active) < parallel and fresh
+        may_work = pause is None and modes.blocked is None
+        held = activity.active and not while_active  # the kill switch: no starts, running agents go on
+        start_possible = enabled and may_work and not held and len(active) < parallel and fresh
         # Stale reset times could show an old window as full: no plan-room stops on them.
         watch = may_work and fresh and any(r.trigger == "auto" for r in active)
         if (start_possible or watch) and self.planner:
             # Plan only when a run could start or automatic runs are working: the plan reads weeks of history.
-            live = await asyncio.to_thread(self.planner.current)
+            live = await asyncio.to_thread(self.planner.current, held)
             allowed = live.plan.allowed_now if live.plan else None
             if live.plan:
                 # The run's weekly hard stop: the plan's room this week, never past the weekly cap (ADR 0021),

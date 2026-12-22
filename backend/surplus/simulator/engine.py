@@ -11,8 +11,9 @@ and the hard stops. Time advances in 15-min steps:
    the new one included, room for a task. A run's hard stop is absolute, like the real runner's: the 5-hour
    usage at its start + `allowed_now`, so parallel runs share one budget and the user's own use counts
    against it;
-3. guard rails: the kill switch (checked first) stops runs when the user became active, unless they let
-   agents run; hard stops end them at the caps;
+3. guard rails: hard stops end runs at the caps. The kill switch only blocks new starts (ADR 0038, readings
+   are always fresh here): runs already going continue while the user is active, planned with the normal
+   window reserve;
 4. the agents spend (before the user, the conservative order), then the user's demand is served.
 
 A **user-blocked incident** is a slot where the user's demand could not be served because a limit was at
@@ -87,7 +88,7 @@ class SimResult:
     incidents: list[Incident] = field(default_factory=list)
     self_blocked: int = 0  # the user alone exhausted a limit: not Surplus's doing
     runs: int = 0
-    kill_switch_stops: int = 0
+    runs_through_activity: int = 0  # runs that kept working while the user was active (ADR 0038)
     hard_stops: int = 0
     plan_stops: int = 0  # running agents stopped because the plan had no room left
 
@@ -101,7 +102,8 @@ class SimResult:
             f"(user {sum(w.user_pct for w in self.weeks) / max(1, len(self.weeks)):.0f}% + agents "
             f"{sum(w.agent_pct for w in self.weeks) / max(1, len(self.weeks)):.0f}% a week), "
             f"{len(self.incidents)} user-blocked incidents, {self.runs} runs, "
-            f"{self.kill_switch_stops} kill-switch stops, {self.plan_stops} stopped when the plan ran out, "
+            f"{self.runs_through_activity} kept going while you worked, "
+            f"{self.plan_stops} stopped when the plan ran out, "
             f"{self.self_blocked} slots where you blocked yourself"
         )
 
@@ -110,6 +112,7 @@ class SimResult:
 class _Run:
     cap: float  # absolute pp5: the 5-hour usage at the start + allowed_now
     slots: int = 0
+    shared: bool = False  # the user was active while it ran
 
 
 def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
@@ -139,7 +142,8 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
     history = UsageHistory.build([])
     runs: list[_Run] = []
     active = False
-    budget = cfg.budget.sharing_while_active() if cfg.while_active else cfg.budget
+    # Agents only plan next to an active user when they may work: runs already going, or while-active.
+    budget = cfg.budget.sharing_while_active()
 
     for i in range(n):
         t = start + i * SLOT
@@ -164,10 +168,6 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             f_starts = [f.slot_start for f in f5]
             history_days = b5.history_days
             history = UsageHistory.build(obsw)
-        # ---- kill switch: the user became active and did not let agents run while they work
-        if runs and active and not cfg.while_active:
-            result.kill_switch_stops += len(runs)
-            runs = []
         # ---- dispatcher (agents only after the warm-up)
         if evaluating and (runs or (len(runs) < cfg.parallel and (cfg.while_active or not active))):
             k = bisect.bisect_left(f_starts, t)
@@ -215,7 +215,11 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             ):
                 runs.append(_Run(cap=five_used + p.allowed_now))
                 result.runs += 1
-        # ---- guard rails: hard stops
+        for run in runs:
+            if active and not run.shared:
+                run.shared = True
+                result.runs_through_activity += 1
+        # ---- guard rails: hard stops (the kill switch only blocks starts: the dispatcher above)
         week_cap = weekly_cap(next_week - t, cfg.budget)
         if runs and (five_used >= cfg.budget.max_five_hour_pct or weekly_used >= week_cap):
             result.hard_stops += len(runs)

@@ -45,7 +45,10 @@ describe("controlHeadline", () => {
     expect(controlHeadline({ ...base, auto_enabled: false }, now).text).toBe("Automatic runs are off");
   });
   it("shows the kill switch when the user is active", () => {
-    expect(controlHeadline({ ...base, user_active: true }, now).tone).toBe("warning");
+    expect(controlHeadline({ ...base, user_active: true }, now)).toEqual({
+      tone: "warning",
+      text: "You are active: no new automatic runs start",
+    });
   });
   it("says agents keep working next to an active user who allowed it", () => {
     const shared = controlHeadline({ ...base, user_active: true, run_while_active: true }, now);

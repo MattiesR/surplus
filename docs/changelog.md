@@ -276,6 +276,10 @@
   starts it with `trigger=auto` and a hard stop of current usage + `allowed_now`. A split-mode prompt asks
   for smaller tasks instead of changes. A refused start backs off for 30 minutes. Migration 0007 adds
   `run.mode`; the run page shows who started a run and its mode.
+- Kill switch (ADR 0038, T-022): asking Claude a question while an agent works no longer stops the agent.
+  User activity holds back new automatic runs, and running ones keep to their absolute hard stops, which
+  leave the user's forecast and reserve free. Only with stale readings do automatic runs still wrap up. The
+  simulator lets runs continue through activity and stays at 0 incidents.
 - Tests: opt-in, guard rails, budget, split mode, back-off, and a minute-by-minute fake-clock day (start, kill
   switch, no start while active, restart when idle).
 - Inbox (ADR 0018): the open questions from run reports across projects (`GET /api/inbox`, an Inbox page with

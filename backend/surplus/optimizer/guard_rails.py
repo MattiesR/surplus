@@ -2,15 +2,20 @@
 
 Every tick (right after log ingestion, so within a minute of the user's activity):
 - **global pause** → every active run wraps up, nothing starts;
-- **kill switch**: the user is active → runs that *Surplus* started (`trigger == "auto"`) wrap up, and no
-  automatic run starts. Runs the user started by hand keep going (the user chose them; ADR 0014) but the
-  start panel warns. The user can let automatic runs go on while they work (ADR 0024): then the kill switch
-  is off, and the plan keeps the normal window reserve next to the user's P90 instead of all of the window;
+- **kill switch**: the user is active → no automatic run starts. Runs already going keep working: their
+  hard stops (current usage + `allowed_now` when they started, ADR 0017) leave the user's P90 forecast and
+  the reserve free, so a question in a chat is paid from the user's own room and does not cost the agent its
+  work (ADR 0038). Only when the readings are not fresh, so those hard stops cannot see the user's spend, do
+  runs that *Surplus* started (`trigger == "auto"`) wrap up. Runs the user started by hand always keep going
+  (the user chose them; ADR 0014) but the start panel warns. The user can also let automatic runs *start*
+  while they work (ADR 0024): then the kill switch is off, and the plan keeps the normal window reserve next
+  to the user's P90 instead of all of the window;
 - **quiet hours / holiday mode** (ADR 0030): while they block, automatic runs wrap up (paused, continuable)
-  and none start; manual runs keep going;
+  and none start, whether the user is active or not; manual runs keep going;
 - **plan room**: while automatic runs are active the plan is recomputed every tick; when it has no room left
   for agents (`allowed_now` ~ 0) they wrap up. A run's hard stop was set by the plan at its start, and it can
-  outlive a 5-hour reset or a newer, smaller plan (ADR 0024);
+  outlive a 5-hour reset or a newer, smaller plan (ADR 0024). For runs that go on next to an active user the
+  caller plans with the normal window reserve, so the user's activity alone never empties the plan (ADR 0038);
 - automatic starts additionally need the user's opt-in (ADR 0017), fresh reset times, a free run slot (at
   most `max_concurrent` runs at once, manual ones included) and `allowed_now` that leaves every run, the new
   one included, `min_run_pct` of room. Parallel runs share one budget: each gets the same absolute hard stop
@@ -28,6 +33,7 @@ from surplus.runner.state import ExitReason
 
 MIN_RUN_PCT = 5.0  # pp5: an automatic run needs room for a task (ADR 0013)
 PLAN_EMPTY_PCT = 0.01  # pp5: below this the plan has no room left for agents in this window
+PLAN_EMPTY = "the plan has no room left for agents in this 5-hour window"
 
 
 @dataclass(frozen=True)
@@ -69,8 +75,20 @@ def guard(
     auto = [r for r in active if r.trigger == "auto"]
     if activity.active and not while_active:
         detail = activity.reason or "you are active"
-        stops = tuple(Stop(r.id, ExitReason.USER_ACTIVE, detail) for r in auto)
-        return GuardDecision(stops, False, f"kill switch: {detail}")
+        if not resets_fresh:
+            detail = f"{detail}, and no fresh readings to hold the hard stops"
+            stops = tuple(Stop(r.id, ExitReason.USER_ACTIVE, detail) for r in auto)
+            return GuardDecision(stops, False, f"kill switch: {detail}")
+        held = f"kill switch: {detail}: no new automatic runs"
+        # Running agents go on (ADR 0038), but quiet hours and an empty plan still end them.
+        if auto and modes_block is not None:
+            stops = tuple(Stop(r.id, ExitReason.PAUSED, modes_block) for r in auto)
+            return GuardDecision(stops, False, f"{held}; {modes_block}")
+        if auto and allowed_now is not None and allowed_now < PLAN_EMPTY_PCT:
+            stops = tuple(Stop(r.id, ExitReason.BUDGET, PLAN_EMPTY) for r in auto)
+            return GuardDecision(stops, False, f"{held}; {PLAN_EMPTY}")
+        keep = "; running agents keep to their hard stops" if active else ""
+        return GuardDecision((), False, held + keep)
     note = "you are active, and agents may run while you work; " if activity.active else ""
     if modes_block is not None:
         stops = tuple(Stop(r.id, ExitReason.PAUSED, modes_block) for r in auto)
@@ -80,9 +98,8 @@ def guard(
             )
         return GuardDecision(stops, False, note + modes_block)
     if auto and allowed_now is not None and allowed_now < PLAN_EMPTY_PCT:
-        detail = "the plan has no room left for agents in this 5-hour window"
-        stops = tuple(Stop(r.id, ExitReason.BUDGET, detail) for r in auto)
-        return GuardDecision(stops, False, note + detail)
+        stops = tuple(Stop(r.id, ExitReason.BUDGET, PLAN_EMPTY) for r in auto)
+        return GuardDecision(stops, False, note + PLAN_EMPTY)
     if not auto_enabled:
         return GuardDecision((), False, note + "automatic runs are off: runs start only when you press Run")
     if not resets_fresh:
