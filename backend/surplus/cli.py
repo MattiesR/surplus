@@ -893,6 +893,53 @@ def simulate(
         raise typer.Exit(1)
 
 
+@app.command("simulate-cost-fit")
+def simulate_cost_fit(
+    profile: Annotated[
+        str, typer.Option(help="light, heavy-weekday, irregular, deadline-weeks or all")
+    ] = "all",
+    chat_share: Annotated[
+        str, typer.Option(help="comma-separated shares of usage the logs cannot see, each 0-0.9")
+    ] = "0,0.15,0.3,0.5",
+    seeds: Annotated[int, typer.Option(help="seeds per cell (1..N)", min=1, max=50)] = 5,
+    weeks: Annotated[int, typer.Option(min=1, max=12)] = 4,
+    reading_every: Annotated[
+        int,
+        typer.Option(help="15-min slots between paired readings (1 = the collector's 15 min)", min=1, max=24),
+    ] = 1,
+) -> None:
+    """Measure how much the invisible-usage filter improves the weekly cost coefficient (ADR 0027, 0033).
+
+    Synthetic logs, whole-percent readings and chat usage the logs cannot see; the production cost fit runs
+    with and without the filter, with and without the probe's surface breakdown. Spends no quota.
+    """
+    from surplus.simulator.cost_fit import format_table, summarise
+    from surplus.simulator.profiles import PROFILES, STRESS_PROFILES
+
+    known = {**PROFILES, **STRESS_PROFILES}
+    names = list(known) if profile == "all" else [profile]
+    if any(n not in known for n in names):
+        raise typer.BadParameter(f"unknown profile {profile}; choose from {', '.join(known)} or all")
+    try:
+        shares = [float(x) for x in chat_share.split(",") if x.strip()]
+    except ValueError as exc:
+        raise typer.BadParameter(f"chat shares must be numbers: {chat_share}") from exc
+    if not shares or any(not 0 <= s <= 0.9 for s in shares):
+        raise typer.BadParameter("chat shares must be between 0 and 0.9")
+    cells = [
+        summarise(known[name], share, surfaces, range(1, seeds + 1), weeks=weeks, reading_every=reading_every)
+        for name in names
+        for share in shares
+        for surfaces in (True, False)
+    ]
+    typer.echo(format_table(cells))
+    typer.echo(
+        "plain = fit without the filter, filter = with it (ADR 0027). Ratio = estimated / true cost of the "
+        "logged usage (> 1 over-estimates spend, the safe side). lowc = fits flagged low_confidence. "
+        "caught = dirty windows dropped, false = clean windows dropped per seed."
+    )
+
+
 @app.command()
 def openapi(out: Path = Path("openapi.json")) -> None:
     """Write the OpenAPI schema (the frontend's typed client is generated from it)."""

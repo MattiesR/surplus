@@ -29,6 +29,9 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   scored (migration 0009), and older backtests never qualify.
 - Quiet hours and holiday mode (ADR 0030): only automatic runs; `surplus quiet|holiday`, pure check in
   `optimizer/quiet.py`, fed to `guard(modes_block=…)`. The planner does not know about them yet.
+- Weekly cost filter measured (ADR 0033, `surplus simulate-cost-fit`): the ADR 0027 filter removes 35-54% of
+  the chat-induced over-estimate with the surface breakdown and never under-estimates, but 15-min whole-percent
+  windows keep every weekly fit low_confidence (R² ≤ 0.13); longer windows would make it trustworthy.
 - Forecast (ADR 0022): log backfill for slots without readings; weekly need = next 5 h per-slot P90 + the
   highest same stretch of past weeks (`predictor/span.py`).
 - Runs while active and parallel runs (ADR 0024), both opt-in: `surplus while-active on`, `surplus parallel N`
@@ -54,6 +57,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
 - `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|while-active|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|ntfy|runs …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|runs …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 
