@@ -296,13 +296,14 @@ async def test_merge_and_discard(env: Env) -> None:
     assert not (env.svc.run_dir(run.id) / "repo").exists()  # clone cleaned up
 
 
-async def test_merge_refuses_a_dirty_tree(env: Env) -> None:
+async def test_merge_leaves_uncommitted_work_alone(env: Env) -> None:
     env.runtime.agents.append(hello_agent())
     run = await run_to_end(env)
     (env.folder / "README.md").write_text("local edit\n")
-    with pytest.raises(RunActionError, match="uncommitted"):
-        await env.svc.merge(run.id)
-    assert env.svc.get(run.id).state == "awaiting_feedback"
+    assert (await env.svc.merge(run.id)).resolution == "merged"
+    assert (env.folder / "hello.txt").read_text() == "hello\n"
+    assert (env.folder / "README.md").read_text() == "local edit\n"
+    assert git(env.folder, "status", "--porcelain", "-uno").strip() == "M README.md"
 
 
 async def test_rerun_gets_a_unique_branch(env: Env) -> None:

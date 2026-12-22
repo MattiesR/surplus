@@ -202,6 +202,6 @@ export const api = {
   setHoliday: (body: S["HolidayIn"]) => request<Control>("/api/control/holiday", json("PUT", body)),
   clearHoliday: () => request<Control>("/api/control/holiday", { method: "DELETE" }),
   telegramTest: () => request<TelegramTest>("/api/telegram/test", { method: "POST" }),
-  runAction: (id: number, action: "stop" | "cancel" | "merge" | "discard") =>
-    request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
+  runAction: (id: number, action: "stop" | "cancel" | "discard") => request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
+  merge: (id: number, saveLocal = false) => request<Run>(`/api/runs/${id}/merge?save_local=${saveLocal}`, { method: "POST" }),
 };

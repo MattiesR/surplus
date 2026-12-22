@@ -1378,6 +1378,7 @@
           "runs"
         ],
         "summary": "Merge Run",
+        "description": "Merge. When newer commits conflict, an agent combines them first: `state` is then still\n`awaiting_feedback`, with `resolution` \"merging\".",
         "operationId": "merge_run_api_runs__run_id__merge_post",
         "parameters": [
           {
@@ -1388,6 +1389,18 @@
               "type": "integer",
               "title": "Run Id"
             }
+          },
+          {
+            "name": "save_local",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Commit your own changes in the same files first",
+              "default": false,
+              "title": "Save Local"
+            },
+            "description": "Commit your own changes in the same files first"
           }
         ],
         "responses": {
@@ -5535,6 +5548,35 @@
             },
             "type": "array",
             "title": "Not Done"
+          },
+          "merging": {
+            "type": "boolean",
+            "title": "Merging",
+            "description": "You pressed Merge; an agent combines it with newer commits first"
+          },
+          "fix_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fix Run Id",
+            "description": "The run that is doing that now; empty while it waits its turn"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "Why it is not merged yet, after such an attempt"
           }
         },
         "type": "object",
@@ -5552,7 +5594,10 @@
           "can_continue",
           "summary",
           "done",
-          "not_done"
+          "not_done",
+          "merging",
+          "fix_run_id",
+          "note"
         ],
         "title": "ReviewRunOut"
       },
@@ -5787,7 +5832,7 @@
           "mode": {
             "type": "string",
             "title": "Mode",
-            "description": "work, or split: propose smaller tasks instead of implementing"
+            "description": "work; split: propose smaller tasks; merge: combine the parent run with newer commits"
           },
           "can_continue": {
             "type": "boolean",
@@ -6200,7 +6245,7 @@
           "mode": {
             "type": "string",
             "title": "Mode",
-            "description": "work, or split: propose smaller tasks instead of implementing"
+            "description": "work; split: propose smaller tasks; merge: combine the parent run with newer commits"
           },
           "can_continue": {
             "type": "boolean",

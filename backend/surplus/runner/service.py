@@ -62,6 +62,23 @@ class RunActionError(ValueError):
     pass
 
 
+class ConflictingRunError(RunActionError):
+    """The run conflicts with newer commits; an agent can combine them (ADR 0037)."""
+
+
+class UnsavedWorkError(RunActionError):
+    """The user's uncommitted changes are in the way; they may agree to commit those first."""
+
+    def __init__(self, message: str, files: list[str]) -> None:
+        super().__init__(message)
+        self.files = files
+
+
+MERGE_MODE = "merge"  # `run.mode` of a run that solves conflicts
+MERGING = "merging"  # `run.resolution` while the user's Merge waits for that
+SOURCE_ROOT = Path(__file__).resolve().parents[3]
+
+
 @dataclass(frozen=True)
 class Preflight:
     problems: list[str]
@@ -137,6 +154,9 @@ class RunService:
         self._tasks: dict[int, asyncio.Task[None]] = {}
         self._live: dict[int, _Live] = {}
         self._start_lock = asyncio.Lock()
+        self._merge_lock = asyncio.Lock()
+        self._advance_lock = asyncio.Lock()
+        self._closing = False
         self.limits = Limits(settings.run_max_five_hour_pct, settings.run_max_weekly_pct)
         self.instance = instance_id(paths.data_dir)
 
@@ -466,6 +486,7 @@ class RunService:
                     cap_weekly_pct=limits.max_weekly_pct,
                     timeout_minutes=parent.timeout_minutes,
                     parent_run_id=parent.id,
+                    mode=MERGE_MODE if parent.mode == MERGE_MODE else "work",
                     session_id=parent.session_id,
                     branch=parent.branch,
                     base_branch=parent.base_branch,
@@ -526,28 +547,200 @@ class RunService:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+        if self.get(run_id).state == S.QUEUED.value:  # cancelled before its first step: `_drive` never ran
+            self._tasks.pop(run_id, None)
+            self._live.pop(run_id, None)
+            self._update(
+                run_id, state=S.CANCELLED, exit_reason=ExitReason.USER_STOP, ended_at=self.clock.now()
+            )
 
-    async def merge(self, run_id: int) -> RunRow:
-        row = self.get(run_id)
-        if row.state != S.AWAITING_FEEDBACK.value or not row.branch:
-            raise RunActionError("only a finished run with a branch can be merged")
-        if not row.head_sha:
-            raise RunActionError("the run made no commits; discard it instead")
-        folder = self.projects.folder(row.project_id)
-        title = f"{row.task_id} {row.task_title or ''}".strip()
-        msg = f"Merge {row.branch} (Surplus run {run_name(run_id)}: {title})"
-        try:
-            sha = await asyncio.to_thread(gitops.merge, folder, row.branch, row.base_branch, msg)
-        except gitops.GitError as exc:
-            raise RunActionError(str(exc)) from exc
-        log.info("run.merged", run=run_id, branch=row.branch, sha=sha)
-        self._finish_feedback(run_id, "merged")
+    async def merge(self, run_id: int, save_local: bool = False) -> RunRow:
+        """Merge a run's branch. With `save_local`, the user's uncommitted changes in the same files are
+        committed first (only ever when the user said so)."""
+        async with self._merge_lock:
+            row = self.get(run_id)
+            if row.state != S.AWAITING_FEEDBACK.value or not row.branch:
+                raise RunActionError("only a finished run with a branch can be merged")
+            if not row.head_sha:
+                raise RunActionError("the run made no commits; discard it instead")
+            folder = self.projects.folder(row.project_id)
+            title = f"{row.task_id} {row.task_title or ''}".strip()
+            msg = f"Merge {row.branch} (Surplus run {run_name(run_id)}: {title})"
+            try:
+                if save_local:
+                    note = f"Save my changes before merging Surplus run {run_name(run_id)}"
+                    await asyncio.to_thread(gitops.save_local, folder, row.branch, note)
+                sha = await asyncio.to_thread(gitops.merge, folder, row.branch, row.base_branch, msg)
+            except gitops.MergeConflictError as exc:
+                raise ConflictingRunError(str(exc)) from exc
+            except gitops.LocalChangesError as exc:
+                raise UnsavedWorkError(str(exc), exc.files) from exc
+            except gitops.GitError as exc:
+                raise RunActionError(str(exc)) from exc
+            log.info("run.merged", run=run_id, branch=row.branch, sha=sha)
+            self._finish_feedback(run_id, "merged")
+            # A run that solved conflicts contains the runs it was started for.
+            for older in self._merge_ancestors(row):
+                if older.state == S.AWAITING_FEEDBACK.value:
+                    self._finish_feedback(older.id, "merged")
         return self.get(run_id)
+
+    # ------------------------------------------------------------------ conflicts (ADR 0037)
+
+    async def merge_or_fix(self, run_id: int, save_local: bool = False) -> RunRow:
+        """The user pressed Merge. When newer work is in the way, the request is remembered (`resolution` is
+        "merging" while the run still waits) and an agent combines the two, now or as soon as one may run."""
+        row = self.get(run_id)
+        if fix := self.fix_of(run_id):
+            if fix.state == S.AWAITING_FEEDBACK.value:
+                raise RunActionError(f"{run_name(fix.id)} already contains this work; merge that one")
+            return row
+        try:
+            return await self.merge(run_id, save_local)
+        except ConflictingRunError as exc:
+            log.info("run.merge_conflict", run=run_id, detail=str(exc))
+            self._log(run_id, "surplus", f"{exc}; an agent will combine them")
+            self._update(run_id, resolution=MERGING, error=None)
+        await self.advance_merges()
+        return self.get(run_id)
+
+    def _merge_ancestors(self, row: RunRow) -> list[RunRow]:
+        out: list[RunRow] = []
+        while row.mode == MERGE_MODE and row.parent_run_id is not None:
+            row = self.get(row.parent_run_id)
+            out.append(row)
+        return out
+
+    def fix_of(self, run_id: int) -> RunRow | None:
+        """The run that is combining this one with newer work, or has done so and waits for a review."""
+        open_states = [s.value for s in (*ACTIVE, S.AWAITING_FEEDBACK)]
+        with self.sm() as session:
+            stmt = select(RunRow).where(RunRow.mode == MERGE_MODE, RunRow.state.in_(open_states))
+            rows = list(session.scalars(stmt.order_by(RunRow.id.desc())))
+            session.expunge_all()
+        return next((r for r in rows if any(a.id == run_id for a in self._merge_ancestors(r))), None)
+
+    async def advance_merges(self) -> None:
+        """Carry on with merges the user asked for: called on the click and by every dispatcher tick."""
+        async with self._advance_lock:
+            with self.sm() as session:
+                stmt = select(RunRow.id).where(
+                    RunRow.state == S.AWAITING_FEEDBACK.value, RunRow.resolution == MERGING
+                )
+                ids = list(session.scalars(stmt.order_by(RunRow.id)))
+            for run_id in ids:
+                if self.fix_of(run_id):
+                    continue
+                try:
+                    await self.merge(run_id)  # the conflict may be gone by now
+                    self._publish_reported(run_id)
+                except ConflictingRunError:
+                    try:
+                        await self._start_fix(run_id)
+                    except PreflightError as exc:
+                        log.info("run.fix_waits", run=run_id, problems=exc.problems)
+                except Exception as exc:  # one broken project must not hold up the others
+                    log.warning("run.merge_stopped", run=run_id, error=str(exc))
+                    self._update(run_id, resolution=None, error=f"Not merged: {exc}")
+
+    async def _start_fix(self, run_id: int) -> None:
+        async with self._start_lock:
+            parent = self.get(run_id)
+            meta = self.projects.snapshot(parent.project_id).meta
+            limits = self.project_limits(meta)
+            problems = self._runtime_problems(limits)
+            if not await self.runtime.image_exists(self.settings.runner_image):
+                problems.append(f"runner image {self.settings.runner_image} is missing")
+            if problems:
+                raise PreflightError(problems)
+            now = self.clock.now()
+            with self.sm.begin() as session:
+                row = RunRow(
+                    project_id=parent.project_id,
+                    task_id=parent.task_id,
+                    task_title=parent.task_title,
+                    state=S.QUEUED.value,
+                    model=parent.model,
+                    max_turns=parent.max_turns,
+                    budget_pct=budget_pct(self.latest_readings(), limits),
+                    effort=parent.effort,
+                    cap_five_hour_pct=limits.max_five_hour_pct,
+                    cap_weekly_pct=limits.max_weekly_pct,
+                    timeout_minutes=parent.timeout_minutes,
+                    parent_run_id=parent.id,
+                    base_branch=parent.base_branch,
+                    mode=MERGE_MODE,
+                    commits=0,
+                    base_dirty=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(row)
+                session.flush()
+                fix_id = row.id
+            self._log(run_id, "surplus", f"{run_name(fix_id)} combines this work with newer work")
+            log.info("run.fix_queued", parent=run_id, run=fix_id)
+            self._live[fix_id] = _Live()
+            self._publish_changed(fix_id)
+            self._tasks[fix_id] = asyncio.create_task(self._drive(fix_id), name=f"run-{fix_id}")
+
+    async def _fix_ended(self, run_id: int) -> None:
+        """Finish the merge the user asked for, or say on the run why it needs them."""
+        row = self.get(run_id)
+        parents = [p for p in self._merge_ancestors(row) if p.state == S.AWAITING_FEEDBACK.value]
+        if row.state in (S.PAUSED_BY_USER.value, S.BUDGET_EXHAUSTED.value) or self._closing:
+            return  # it never started working: `advance_merges` tries again when it may
+        error: str | None = None
+        if row.state != S.AWAITING_FEEDBACK.value:
+            error = f"The conflicts are not solved: {run_name(run_id)} {row.error or 'was cancelled'}"
+        elif not row.head_sha:
+            await self.discard(run_id)
+            error = f"The conflicts are not solved: {run_name(run_id)} changed nothing. Its report says why."
+        else:
+            try:
+                if why := await asyncio.to_thread(self._fix_problem, row, parents[0] if parents else None):
+                    raise RunActionError(why)
+                await self.merge(run_id)
+            except (RunActionError, gitops.GitError) as exc:
+                self._update(run_id, error=f"Combined with newer work, but not merged yet: {exc}")
+                log.info("run.fix_needs_review", run=run_id, reason=str(exc))
+        for p in parents:
+            if self.get(p.id).state == S.AWAITING_FEEDBACK.value:
+                self._update(p.id, resolution=None, error=error)
+        if row.state == S.AWAITING_FEEDBACK.value:
+            self._publish_reported(run_id)
+
+    def _fix_problem(self, row: RunRow, parent: RunRow | None) -> str | None:
+        """Why Surplus does not finish this merge by itself, or None when it may."""
+        folder = self.projects.folder(row.project_id)
+        if parent is None:
+            return "the run it was made for no longer waits"
+        if row.exit_reason != ExitReason.COMPLETED.value:
+            return f"the agent was stopped early ({(row.exit_reason or '').replace('_', ' ')})"
+        ref = f"refs/heads/{row.branch}"
+        if not (parent.head_sha and row.base_sha and gitops.is_ancestor(folder, parent.head_sha, ref)):
+            return "the result does not contain the approved work"
+        marked, extra = gitops.merge_leftovers(folder, row.base_sha, parent.head_sha, ref)
+        if marked:
+            return f"conflicts are left in {', '.join(marked[:5])}"
+        if row.verified_tests != "pass":
+            return "its tests fail" if row.verified_tests == "fail" else "there are no tests to check it with"
+        if extra:
+            return f"the agent also changed {', '.join(extra[:5])}"
+        if folder.resolve() == SOURCE_ROOT:
+            return "this is Surplus's own code, which runs outside the sandbox, so look at it first"
+        return None
+
+    def _publish_reported(self, run_id: int) -> None:
+        self.bus.publish(Event("run.reported", {"id": run_id, "project_id": self.get(run_id).project_id}))
 
     async def discard(self, run_id: int) -> RunRow:
         row = self.get(run_id)
         if row.state != S.AWAITING_FEEDBACK.value:
             raise RunActionError("only a run waiting for feedback can be discarded")
+        if (fix := self.fix_of(run_id)) and fix.state != S.AWAITING_FEEDBACK.value:
+            with contextlib.suppress(RunActionError):
+                await self.cancel(fix.id)
         if row.branch:
             await asyncio.to_thread(gitops.delete_branch, self.projects.folder(row.project_id), row.branch)
         log.info("run.discarded", run=run_id, branch=row.branch)
@@ -596,6 +789,7 @@ class RunService:
                 await self.runtime.remove(name)
 
     async def shutdown(self) -> None:
+        self._closing = True
         for task in list(self._tasks.values()):
             task.cancel()
         for task in list(self._tasks.values()):
@@ -690,6 +884,11 @@ class RunService:
                 await asyncio.to_thread(self._ingest_run_logs, run_id)
             self._tasks.pop(run_id, None)
             self._live.pop(run_id, None)
+            if self.get(run_id).mode == MERGE_MODE:
+                try:
+                    await self._fix_ended(run_id)
+                except Exception:
+                    log.exception("run.fix_end_failed", run=run_id)
 
     async def _execute(self, run_id: int) -> str | None:
         row = self.get(run_id)
@@ -704,7 +903,13 @@ class RunService:
         snap = self.projects.snapshot(row.project_id)
         if snap.backlog is None or snap.meta is None:
             raise PreflightError(["project files have errors"])
-        task = snap.backlog.get(row.task_id or "")
+        fixing = row.mode == MERGE_MODE
+        try:
+            task = snap.backlog.get(row.task_id or "")
+        except KeyError:
+            if not fixing:
+                raise
+            task = BacklogItem(id=row.task_id or "T-000", title=row.task_title or "merge")
         token = self._token()
         claude_bin = self._claude_bin()
         if token is None or claude_bin is None:
@@ -722,6 +927,15 @@ class RunService:
             await asyncio.to_thread(gitops.prepare_clone, folder, clone, branch, True)
             base_sha = row.base_sha or ""
             update_branch = True
+        elif fixing:
+            parent = self.get(row.parent_run_id or 0)
+            target = f"refs/heads/{row.base_branch}" if row.base_branch else "HEAD"
+            start = (await asyncio.to_thread(gitops.git, folder, "rev-parse", target)).strip()
+            branch = await asyncio.to_thread(gitops.unique_branch, folder, f"{parent.branch}-combined")
+            base_sha = await asyncio.to_thread(gitops.prepare_clone, folder, clone, branch, False, start)
+            message = f"Combine {parent.branch} with {row.base_branch or 'newer work'}"
+            await asyncio.to_thread(gitops.begin_merge, clone, parent.head_sha or "", message)
+            update_branch = False
         else:
             branch = await asyncio.to_thread(gitops.unique_branch, folder, prompt.branch_name(task))
             base_sha = await asyncio.to_thread(gitops.prepare_clone, folder, clone, branch)
@@ -747,7 +961,7 @@ class RunService:
         self._update(
             run_id,
             branch=branch,
-            base_branch=row.base_branch if update_branch else state.branch,
+            base_branch=row.base_branch if update_branch or fixing else state.branch,
             base_sha=base_sha,
             container=container,
         )
@@ -755,7 +969,9 @@ class RunService:
             self._log(run_id, "surplus", f"continuing {run_name(row.parent_run_id or 0)} on {branch}")
         else:
             self._log(
-                run_id, "surplus", f"branch {branch} from {state.branch or 'detached HEAD'} @ {base_sha[:10]}"
+                run_id,
+                "surplus",
+                f"branch {branch} from {self.get(run_id).base_branch or 'detached HEAD'} @ {base_sha[:10]}",
             )
         await self.runtime.ensure_network()
         await self.runtime.ensure_proxy(self.settings.runner_image, self.settings.egress_allow)
@@ -805,6 +1021,16 @@ class RunService:
             user_prompt = prompt.continuation_prompt(
                 task, parent.exit_reason or "", live.limits.max_five_hour_pct, row.max_turns
             )
+        elif fixing:
+            parent = self.get(row.parent_run_id or 0)
+            _, conflicts = await asyncio.to_thread(
+                gitops.merge_tree, folder, base_sha, parent.head_sha or "HEAD"
+            )
+            summary = json.loads(parent.report_json)["summary"] if parent.report_json else ""
+            user_prompt = prompt.merge_prompt(
+                task, row.base_branch or "HEAD", parent.branch or "", conflicts, summary
+            )
+        if user_prompt != composed.prompt:
             (rdir / "prompt.md").write_text(
                 user_prompt + "\n\n---\n\n" + composed.system_append, encoding="utf-8"
             )
@@ -914,7 +1140,8 @@ class RunService:
             report_path=str(report_path),
             ended_at=ended,
         )
-        self.bus.publish(Event("run.reported", {"id": run_id, "project_id": row.project_id}))
+        if not fixing:  # else `_fix_ended` reports, once it is clear whether the user is needed
+            self._publish_reported(run_id)
         return container
 
     async def _run_agent(

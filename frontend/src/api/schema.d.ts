@@ -325,7 +325,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Merge Run */
+        /**
+         * Merge Run
+         * @description Merge. When newer commits conflict, an agent combines them first: `state` is then still
+         *     `awaiting_feedback`, with `resolution` "merging".
+         */
         post: operations["merge_run_api_runs__run_id__merge_post"];
         delete?: never;
         options?: never;
@@ -2088,6 +2092,21 @@ export interface components {
             done: string[];
             /** Not Done */
             not_done: string[];
+            /**
+             * Merging
+             * @description You pressed Merge; an agent combines it with newer commits first
+             */
+            merging: boolean;
+            /**
+             * Fix Run Id
+             * @description The run that is doing that now; empty while it waits its turn
+             */
+            fix_run_id: number | null;
+            /**
+             * Note
+             * @description Why it is not merged yet, after such an attempt
+             */
+            note: string | null;
         };
         /** RunDetailOut */
         RunDetailOut: {
@@ -2154,7 +2173,7 @@ export interface components {
             trigger: string;
             /**
              * Mode
-             * @description work, or split: propose smaller tasks instead of implementing
+             * @description work; split: propose smaller tasks; merge: combine the parent run with newer commits
              */
             mode: string;
             /**
@@ -2260,7 +2279,7 @@ export interface components {
             trigger: string;
             /**
              * Mode
-             * @description work, or split: propose smaller tasks instead of implementing
+             * @description work; split: propose smaller tasks; merge: combine the parent run with newer commits
              */
             mode: string;
             /**
@@ -3675,7 +3694,10 @@ export interface operations {
     };
     merge_run_api_runs__run_id__merge_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Commit your own changes in the same files first */
+                save_local?: boolean;
+            };
             header?: never;
             path: {
                 run_id: number;

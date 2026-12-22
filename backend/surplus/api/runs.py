@@ -17,6 +17,7 @@ from surplus.runner.service import (
     RunActionError,
     RunNotFoundError,
     RunService,
+    UnsavedWorkError,
     can_continue,
     run_name,
 )
@@ -56,7 +57,9 @@ class RunOut(BaseModel):
     timeout_minutes: int | None
     parent_run_id: int | None = Field(description="Set on a continuation: the run it carries on")
     trigger: str = Field(description="manual: you pressed Run; auto: the dispatcher started it")
-    mode: str = Field(description="work, or split: propose smaller tasks instead of implementing")
+    mode: str = Field(
+        description="work; split: propose smaller tasks; merge: combine the parent run with newer commits"
+    )
     can_continue: bool = Field(description="Stopped by its cap, turns or time; the user may let it continue")
     created_at: datetime
     started_at: datetime | None
@@ -275,11 +278,19 @@ async def cancel_run(request: Request, run_id: int) -> RunOut:
 
 
 @router.post("/runs/{run_id}/merge", responses=ERRORS)
-async def merge_run(request: Request, run_id: int) -> RunOut:
+async def merge_run(
+    request: Request,
+    run_id: int,
+    save_local: bool = Query(default=False, description="Commit your own changes in the same files first"),
+) -> RunOut:
+    """Merge. When newer commits conflict, an agent combines them first: `state` is then still
+    `awaiting_feedback`, with `resolution` "merging"."""
     svc = _svc(request)
     _get(svc, run_id)
     try:
-        return _out(await svc.merge(run_id))
+        return _out(await svc.merge_or_fix(run_id, save_local))
+    except UnsavedWorkError as exc:
+        raise HTTPException(409, {"detail": "not merged", "problems": [str(exc)]}) from None
     except RunActionError as exc:
         raise HTTPException(409, str(exc)) from None
 

@@ -595,10 +595,14 @@ def runs_show(
 @runs_app.command("merge")
 def runs_merge(run_id: Annotated[int, typer.Argument(help="the run number")]) -> None:
     """Merge a finished run's branch into its base branch (the same checks as the dashboard's Merge)."""
-    from surplus.runner.service import RunActionError
+    from surplus.runner.service import ConflictingRunError, RunActionError
 
     try:
         row = asyncio.run(_run_service().merge(run_id))
+    except ConflictingRunError as exc:
+        hint = "Press Merge in the dashboard or the app: Claude then combines them."
+        typer.secho(f"r{run_id} not merged: {exc}. {hint}", fg="red", err=True)
+        raise typer.Exit(1) from exc
     except RunActionError as exc:
         typer.secho(f"r{run_id} not merged: {exc}", fg="red", err=True)
         raise typer.Exit(1) from exc

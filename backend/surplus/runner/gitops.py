@@ -32,6 +32,26 @@ class GitError(RuntimeError):
     pass
 
 
+def _names(files: list[str]) -> str:
+    return ", ".join(files[:5]) + (f" and {len(files) - 5} more" if len(files) > 5 else "")
+
+
+class MergeConflictError(GitError):
+    """The run and newer commits changed the same lines."""
+
+    def __init__(self, target: str, files: list[str]) -> None:
+        super().__init__(f"it conflicts with newer work on {target} in {_names(files)}")
+        self.files = files
+
+
+class LocalChangesError(GitError):
+    """The merge needs files that hold uncommitted work of the user, and the two do not simply combine."""
+
+    def __init__(self, files: list[str]) -> None:
+        super().__init__(f"you have uncommitted changes in files this work also changes: {_names(files)}")
+        self.files = files
+
+
 def _env() -> dict[str, str]:
     """A minimal environment: the user's global git config applies (it is trusted), nothing else leaks in."""
     env = {"GIT_TERMINAL_PROMPT": "0", "PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": str(Path.home())}
@@ -64,7 +84,9 @@ def repo_state(repo: Path) -> RepoState:
     """HEAD, current branch, and tracked files with uncommitted changes (`.surplus/` is ignored)."""
     head = git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False).strip() or None
     branch = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).strip() or None
-    status = git(repo, "status", "--porcelain=v1", "--untracked-files=no", "-z") if head else ""
+    status = (
+        git(repo, "status", "--porcelain=v1", "--untracked-files=no", "--no-renames", "-z") if head else ""
+    )
     dirty = [e[3:] for e in status.split("\0") if len(e) > 3]
     dirty = [p for p in dirty if not p.startswith(".surplus/")]
     return RepoState(head, branch, dirty)
@@ -112,9 +134,12 @@ def clone_problem(repo: Path) -> str | None:
     return f"the repository cannot be cloned: {err.splitlines()[-1] if err else proc.returncode}"
 
 
-def prepare_clone(repo: Path, dest: Path, branch: str, existing: bool = False) -> str:
-    """Clone `repo` into `dest` (copied objects, no hardlinks, no remote) on a new `branch`, or, with
-    `existing`, on the project's existing `branch` (a continuation picks up where its parent stopped).
+def prepare_clone(
+    repo: Path, dest: Path, branch: str, existing: bool = False, start: str | None = None
+) -> str:
+    """Clone `repo` into `dest` (copied objects, no hardlinks, no remote) on a new `branch` from `start`
+    (default: the project's HEAD), or, with `existing`, on the project's existing `branch` (a continuation
+    picks up where its parent stopped).
 
     Returns the commit sha the clone starts from.
     """
@@ -134,7 +159,7 @@ def prepare_clone(repo: Path, dest: Path, branch: str, existing: bool = False) -
         git(dest, "checkout", "--quiet", "-B", branch, f"refs/remotes/origin/{branch}")
     git(dest, "remote", "remove", "origin")
     if not existing:
-        git(dest, "checkout", "--quiet", "-b", branch)
+        git(dest, "checkout", "--quiet", "-b", branch, *([start] if start else []))
     return git(dest, "rev-parse", "HEAD").strip()
 
 
@@ -168,8 +193,9 @@ def commits_between(repo: Path, base: str, branch: str) -> list[str]:
 
 
 def files_between(repo: Path, base: str, branch: str) -> list[str]:
-    out = git(repo, "diff", "--name-only", "--no-ext-diff", "--no-textconv", f"{base}...refs/heads/{branch}")
-    return [line for line in out.splitlines() if line.strip()]
+    ref = branch if branch.startswith("refs/") else f"refs/heads/{branch}"
+    out = git(repo, "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", f"{base}...{ref}")
+    return [f for f in out.split("\0") if f]
 
 
 def diff(repo: Path, base: str, branch: str, max_bytes: int = 400_000) -> tuple[str, bool]:
@@ -190,36 +216,125 @@ def diff(repo: Path, base: str, branch: str, max_bytes: int = 400_000) -> tuple[
     return data[:max_bytes].decode("utf-8", "ignore"), True
 
 
-def merge(repo: Path, branch: str, expected_branch: str | None, message: str) -> str:
-    """Merge the run branch into the currently checked-out branch. Refuses on a dirty tree or wrong branch."""
-    state = repo_state(repo)
-    if state.branch is None:
-        raise GitError("the project is on a detached HEAD; check out a branch first")
-    if expected_branch and state.branch != expected_branch:
-        raise GitError(f"the project is on {state.branch}, but the run started from {expected_branch}")
-    contained = subprocess.run(
-        [*_BASE, "-C", str(repo), "merge-base", "--is-ancestor", f"refs/heads/{branch}", "HEAD"],
+def is_ancestor(repo: Path, older: str, newer: str) -> bool:
+    proc = subprocess.run(
+        [*_BASE, "-C", str(repo), "merge-base", "--is-ancestor", older, newer],
         capture_output=True,
         timeout=GIT_TIMEOUT,
         env=_env(),
     )
-    if contained.returncode == 0:  # merged by hand before: no file changes, so uncommitted work is safe
-        return git(repo, "rev-parse", "HEAD").strip()
-    if state.dirty_files:
-        raise GitError(
-            f"uncommitted changes in {', '.join(state.dirty_files[:5])}; commit or stash them first"
-        )
+    return proc.returncode == 0
+
+
+def merge_tree(repo: Path, ours: str, theirs: str, base: str | None = None) -> tuple[str, list[str]]:
+    """Merge two commits without touching the working tree: (tree, files with conflicts)."""
+    args = ["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages"]
     proc = subprocess.run(
-        [*_BASE, "-C", str(repo), "merge", "--no-ff", "--no-edit", "-m", message, f"refs/heads/{branch}"],
+        [*_BASE, "-C", str(repo), *args, *([f"--merge-base={base}"] if base else []), ours, theirs],
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT,
+        env=_env(),
+    )
+    if proc.returncode not in (0, 1):
+        raise GitError(f"git merge-tree: {proc.stderr.strip()[-400:]}")
+    tree, *files = [x for x in proc.stdout.split("\0") if x]
+    return tree, files
+
+
+def _operation_in_progress(repo: Path) -> bool:
+    marks = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+    return any((repo / git(repo, "rev-parse", "--git-path", m).strip()).exists() for m in marks)
+
+
+def _local_overlap(repo: Path, branch: str, dirty: list[str]) -> list[str]:
+    """Files the branch changes that also hold work of the user which is in no commit."""
+    changed = files_between(repo, "HEAD", branch)
+    on_disk = [f for f in changed if os.path.lexists(repo / f)]
+    # Without --exclude-standard, ignored files count too: git merge would overwrite those silently.
+    loose = git(repo, "ls-files", "--others", "-z", "--", *on_disk).split("\0") if on_disk else []
+    return sorted((set(dirty) | {f for f in loose if f}) & set(changed))
+
+
+def save_local(repo: Path, branch: str, message: str) -> None:
+    """Commit the user's own changes in the files `branch` also changes, and nothing else."""
+    if _operation_in_progress(repo):
+        raise GitError("the project is in the middle of a merge or rebase; finish or abort that first")
+    if files := _local_overlap(repo, branch, repo_state(repo).dirty_files):
+        git(repo, "add", "--force", "--", *files)
+        git(repo, "commit", "--quiet", "--only", "-m", message, "--", *files)
+
+
+def merge(repo: Path, branch: str, expected_branch: str | None, message: str) -> str:
+    """Merge the run branch into the branch the run started from.
+
+    Uncommitted work never blocks a merge that leaves it alone, and it stays uncommitted. Everything that can
+    go wrong is found before a file changes: `MergeConflictError` when the commits conflict,
+    `LocalChangesError` when the user's uncommitted work does.
+    """
+    state = repo_state(repo)
+    target = expected_branch or state.branch
+    if target is None:
+        raise GitError("the project is on a detached HEAD; check out a branch first")
+    if _operation_in_progress(repo):
+        raise GitError("the project is in the middle of a merge or rebase; finish or abort that first")
+    if not branch_exists(repo, target) or not branch_exists(repo, branch):
+        raise GitError(f"branch {branch if branch_exists(repo, target) else target} no longer exists")
+    ours, theirs = f"refs/heads/{target}", f"refs/heads/{branch}"
+    old = git(repo, "rev-parse", ours).strip()
+    if is_ancestor(repo, theirs, ours):  # merged by hand before
+        return old
+    checked_out = state.branch == target
+    overlap = _local_overlap(repo, theirs, state.dirty_files) if checked_out else []
+    tree, conflicts = merge_tree(repo, ours, theirs)
+    if overlap:
+        mine = git(repo, "stash", "create").strip()  # a commit object only; the files are not touched
+        untracked = set(overlap) - set(state.dirty_files)
+        merged = git(repo, "commit-tree", tree, "-p", old, "-m", "check").strip()
+        if conflicts or untracked or merge_tree(repo, merged, mine, base=old)[1]:
+            raise LocalChangesError(overlap)
+    if conflicts:
+        raise MergeConflictError(target, conflicts)
+    if not checked_out:
+        # Another branch is checked out: move the target branch only, the user's files stay as they are.
+        if f"branch {ours}\n" in git(repo, "worktree", "list", "--porcelain"):
+            raise GitError(f"{target} is checked out in another worktree; merge it there")
+        sha = git(repo, "commit-tree", tree, "-p", old, "-p", theirs, "-m", message).strip()
+        git(repo, "update-ref", "-m", message, ours, sha, old)
+        return sha
+    # Staged changes make git refuse any merge, so those are set aside and put back as well.
+    staged = bool(git(repo, "diff", "--cached", "--name-only"))
+    aside = ["--autostash"] if overlap or staged else []
+    proc = subprocess.run(
+        [*_BASE, "-C", str(repo), "merge", "--no-ff", "--no-edit", *aside, "-m", message, theirs],
         capture_output=True,
         text=True,
         timeout=GIT_TIMEOUT,
         env=_env(),
     )
     if proc.returncode != 0:
-        git(repo, "merge", "--abort", check=False)
-        raise GitError(f"merge failed and was aborted: {(proc.stdout + proc.stderr).strip()[-400:]}")
+        if _operation_in_progress(repo):  # ours: there was none when we started
+            git(repo, "merge", "--abort", check=False)
+        raise GitError(f"merge failed and was undone: {(proc.stdout + proc.stderr).strip()[-400:]}")
     return git(repo, "rev-parse", "HEAD").strip()
+
+
+def begin_merge(clone: Path, sha: str, message: str) -> None:
+    """Start merging `sha` in a fresh run clone and leave the conflicts for the agent. Only before the agent
+    has touched the clone (ADR 0006)."""
+    git(clone, "merge", "--no-ff", "--no-commit", "-m", message, sha, check=False)
+    if not _operation_in_progress(clone):
+        raise GitError("could not start the merge in the run clone")
+
+
+def merge_leftovers(repo: Path, base: str, theirs: str, result: str) -> tuple[list[str], list[str]]:
+    """Check an agent's merge of `theirs` into `base`: (files with conflict markers, files it changed beyond
+    those with conflicts)."""
+    tree, conflicts = merge_tree(repo, base, theirs)
+    marked = git(repo, "grep", "-l", "-z", "-E", "^(<{7}|>{7}) ", result, "--", *conflicts, check=False)
+    touched = git(repo, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "-z", tree, result)
+    extra = [f for f in touched.split("\0") if f and f not in conflicts]
+    return [f.split(":", 1)[1] for f in marked.split("\0") if f], extra
 
 
 def delete_branch(repo: Path, branch: str) -> None:

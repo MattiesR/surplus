@@ -666,7 +666,13 @@ class TelegramBot:
             return "That confirmation expired. Press Merge or Discard again.", True
         try:
             if cb.kind == "merge":
-                await self.runs.merge(row.id)
+                merged = await self.runs.merge_or_fix(row.id)
+                if merged.state != RunState.DONE.value:
+                    text = (
+                        f"r{row.id} ({title}) conflicts with newer work. Claude combines them, then merges."
+                    )
+                    await self._send(api, chat_id, text)
+                    return "Claude is on it.", True
                 log.info("telegram.merged", run=row.id)
                 await self._send(api, chat_id, f"Merged r{row.id} ({title}).")
                 return "Merged.", True

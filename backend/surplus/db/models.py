@@ -180,7 +180,9 @@ class RunRow(Base):
     report_source: Mapped[str | None] = mapped_column(String, nullable=True)  # agent|repaired|fallback
     report_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     report_path: Mapped[str | None] = mapped_column(String, nullable=True)
-    resolution: Mapped[str | None] = mapped_column(String, nullable=True)  # merged|discarded|continued
+    resolution: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )  # merged|discarded|continued; "merging" while the user's Merge waits for an agent (ADR 0037)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_dirty: Mapped[bool] = mapped_column(Boolean, default=False)
     # Limits this run was started with (project overrides or global defaults; ADR 0008).
@@ -193,6 +195,7 @@ class RunRow(Base):
     # Who started it: "manual" (the user pressed Run) or "auto" (the dispatcher, Phase 5). ADR 0014.
     trigger: Mapped[str] = mapped_column(String, default="manual")
     # "work", or "split": the task is too large for the slot and the agent proposes smaller tasks (ADR 0016).
+    # "merge": the agent combines its parent run with newer commits (ADR 0037).
     mode: Mapped[str] = mapped_column(String, default="work")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

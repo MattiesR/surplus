@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Idea, type Review, type ReviewRun } from "../api/client";
 import { SpeakField } from "../components/SpeakField";
 import { since } from "../lib/format";
-import { brief, byProject, type Draft, nextId, useDraft } from "../lib/review";
+import { brief, byProject, type Draft, mergeRun, nextId, useDraft } from "../lib/review";
 import { Link, navigate } from "../lib/router";
 import { QuestionCard } from "./Inbox";
 
@@ -59,6 +59,10 @@ function Tests({ run }: { run: ReviewRun }) {
     </span>
   );
 }
+
+/** Newer work was in the way of the merge: what Claude is doing about it. */
+const mergeStatus = (r: ReviewRun) =>
+  r.fix_run_id ? "Claude is combining it with newer work" : "Waiting for Claude to combine it with newer work";
 
 /** Suggestions to tick, and a box for your own words. */
 function Improve({ ideas, draft, onDraft, id, prompt }: { ideas: Idea[]; draft: Draft; onDraft: (d: Draft) => void; id: string; prompt: string }) {
@@ -203,6 +207,7 @@ export function ReviewPage() {
                     </span>
                     <span className="block font-medium">{r.task_title ?? `Run ${r.id}`}</span>
                     <span className="block text-sm muted">{brief(r.summary, 130)}</span>
+                    {(r.merging || r.note) && <span className="block text-xs">{r.merging ? `◐ ${mergeStatus(r)}` : "▲ Not merged yet: have a look"}</span>}
                     {asks + ideas > 0 && (
                       <span className="block text-xs">
                         {[asks && plural(asks, "question"), ideas && plural(ideas, "suggestion")].filter(Boolean).join(" · ")}
@@ -245,6 +250,7 @@ export function ReviewRunPage({ id }: { id: number }) {
   const [saved, setDraft] = useDraft(`run:${id}`);
   const [more, setMore] = useState(false);
   const [merged, setMerged] = useState(false);
+  const combining = useRef(false); // newer work was in the way: Claude finishes the merge
   const d = review.data;
   const runs = d ? byProject(d.runs, d.projects) : [];
   const last = useRef<ReviewRun | undefined>(undefined);
@@ -261,7 +267,7 @@ export function ReviewRunPage({ id }: { id: number }) {
     mutationFn: async (what: "merge" | "discard" | "send") => {
       // Merge first: an agent that picks up a request then starts from this work.
       if (what === "merge" && !merged) {
-        await api.runAction(id, "merge");
+        combining.current = (await mergeRun(id)).state !== "done";
         setMerged(true);
       }
       if (n > 0 && what !== "discard") await api.improve(run!.project_id, { ...draft, text: draft.text.trim(), run_id: id });
@@ -270,7 +276,7 @@ export function ReviewRunPage({ id }: { id: number }) {
     onSuccess: (_, what) => {
       setDraft({ accept: [], text: "" });
       const sent = n > 0 ? `${plural(n, "task")} given to the agents` : "";
-      const did = { merge: "Merged", discard: "Discarded", send: "" }[what];
+      const did = { merge: combining.current ? "Claude combines it with newer work, then merges" : "Merged", discard: "Discarded", send: "" }[what];
       qc.setQueryData(FLASH, `${[did, what === "discard" ? "" : sent].filter(Boolean).join(", ")}: ${run!.task_title ?? `run ${id}`}`);
       if (what !== "send") {
         const next = nextId(ids, id);
@@ -303,6 +309,7 @@ export function ReviewRunPage({ id }: { id: number }) {
     if (confirm(`Discard “${run.task_title ?? `run ${id}`}”? Its branch is deleted.${lost}`)) act.mutate("discard");
   };
   const merge = () => {
+    if (run.merging) return act.mutate("send");
     const warn = run.tests === "fail" ? "Its tests FAIL. " : "";
     if (merged || confirm(`${warn}Merge into ${run.base_branch ?? "the current branch"} of ${run.project_name}?`)) act.mutate("merge");
   };
@@ -337,6 +344,11 @@ export function ReviewRunPage({ id }: { id: number }) {
         </p>
         <h1 className="mt-1 text-xl font-semibold leading-snug">{run.task_title ?? `Run ${id}`}</h1>
       </div>
+      {(run.merging || run.note) && (
+        <p className="card px-4 py-3 text-sm" role="status">
+          {run.merging ? `${mergeStatus(run)}. It merges by itself; you get a message when it is done.` : run.note}
+        </p>
+      )}
       {(run.commits === 0 || run.can_continue) && (
         <p className="card px-4 py-3 text-sm">
           <span aria-hidden style={{ color: "var(--status-warning)" }}>
@@ -372,7 +384,7 @@ export function ReviewRunPage({ id }: { id: number }) {
           Improve next
         </h2>
         <Improve ideas={ideas} draft={draft} onDraft={setDraft} id="improve" prompt="Say or type what should change…" />
-        {n > 0 && !merged && (
+        {n > 0 && !merged && !run.merging && (
           <p className="text-xs muted">
             <button type="button" className="underline" disabled={act.isPending} onClick={() => act.mutate("send")}>
               Send without merging
@@ -394,8 +406,8 @@ export function ReviewRunPage({ id }: { id: number }) {
               Discard
             </button>
           )}
-          <button type="button" className="btn btn-big btn-primary flex-1" disabled={act.isPending || (run.commits === 0 && !merged)} onClick={merge}>
-            {act.isPending ? "Working…" : merged ? `Send ${plural(n, "task")}` : n > 0 ? `Merge and send ${plural(n, "task")}` : "Merge"}
+          <button type="button" className="btn btn-big btn-primary flex-1" disabled={act.isPending || (run.commits === 0 && !merged) || (run.merging && n === 0)} onClick={merge}>
+            {act.isPending ? "Working…" : run.merging && n === 0 ? "Merging…" : merged || run.merging ? `Send ${plural(n, "task")}` : n > 0 ? `Merge and send ${plural(n, "task")}` : "Merge"}
           </button>
         </div>
       </div>

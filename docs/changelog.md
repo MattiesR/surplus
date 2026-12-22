@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — Merge solves what is in the way · 2026-12-22
+
+**Changed**
+- Uncommitted files no longer block a merge that leaves them alone. When your unsaved work is in the same place, Surplus
+  offers to commit just those files first (ADR 0037).
+- When newer work conflicts, Claude combines the two in the sandbox and Surplus merges once the tests pass. If the result is
+  doubtful, or it is Surplus's own code, it waits in Review with the reason.
+- A run can be merged while another branch is checked out.
+
+**Fixed**
+- A run cancelled right after it was queued stayed "queued".
+
 ## Unreleased — review work on your phone · 2026-12-22
 
 **Added**

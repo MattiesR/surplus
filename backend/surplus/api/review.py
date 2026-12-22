@@ -15,7 +15,7 @@ from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.service import NotFoundError, ProjectService
 from surplus.runner.report import RunReport
-from surplus.runner.service import RunService, can_continue
+from surplus.runner.service import MERGING, RunService, can_continue
 from surplus.runner.state import RunState
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -47,6 +47,11 @@ class ReviewRunOut(BaseModel):
     summary: str
     done: list[str]
     not_done: list[str]
+    merging: bool = Field(description="You pressed Merge; an agent combines it with newer commits first")
+    fix_run_id: int | None = Field(
+        description="The run that is doing that now; empty while it waits its turn"
+    )
+    note: str | None = Field(description="Why it is not merged yet, after such an attempt")
 
 
 class ReviewProjectOut(BaseModel):
@@ -92,6 +97,9 @@ def get_review(request: Request) -> ReviewOut:
             reasons.setdefault((row.project_id, _key(s.title)), (row.id, s.why))
         if row.state != RunState.AWAITING_FEEDBACK.value:
             continue
+        fix = runs.fix_of(row.id)
+        if fix and fix.state == RunState.AWAITING_FEEDBACK.value:
+            continue  # the combined run is listed instead
         waiting.append(
             ReviewRunOut(
                 id=row.id,
@@ -108,6 +116,9 @@ def get_review(request: Request) -> ReviewOut:
                 summary=rep.summary if rep else (row.error or "This run has no report."),
                 done=rep.done if rep else [],
                 not_done=rep.not_done if rep else [],
+                merging=row.resolution == MERGING,
+                fix_run_id=fix.id if fix else None,
+                note=row.error if rep else None,
             )
         )
     ideas = []

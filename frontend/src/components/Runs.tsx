@@ -12,7 +12,7 @@ export function runTone(run: Pick<Run, "state" | "resolution">): { tone: Tone; l
   if (IN_PROGRESS.has(run.state)) return { tone: "active", label: run.state.replace("_", " ") };
   switch (run.state) {
     case "awaiting_feedback":
-      return { tone: "warning", label: "needs review" };
+      return run.resolution === "merging" ? { tone: "active", label: "merging" } : { tone: "warning", label: "needs review" };
     case "done":
       return run.resolution === "merged" ? { tone: "good", label: "merged" } : { tone: "neutral", label: "discarded" };
     case "failed":

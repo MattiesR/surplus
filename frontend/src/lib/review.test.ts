@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { brief, byProject, nextId } from "./review";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError } from "../api/client";
+import { brief, byProject, mergeRun, nextId } from "./review";
 import { joinSpeech, speechProblem } from "./speech";
 
 describe("review", () => {
@@ -25,5 +26,27 @@ describe("review", () => {
     expect(joinSpeech("Please", "")).toBe("Please");
     expect(speechProblem("service-not-allowed")).toMatch(/keyboard/);
     expect(speechProblem("aborted")).toBeNull();
+  });
+});
+
+describe("merging over unsaved work", () => {
+  afterEach(() => void vi.restoreAllMocks());
+  const clash = new ApiError(409, "not merged: x", null, null, ["you have uncommitted changes in a.txt"]);
+
+  it("commits your changes only after you agree", async () => {
+    const merge = vi.spyOn(api, "merge").mockRejectedValue(clash);
+    await expect(mergeRun(3, () => false)).rejects.toBe(clash);
+    expect(merge.mock.calls).toEqual([[3]]);
+    merge.mockReset().mockRejectedValueOnce(clash).mockResolvedValueOnce({ id: 3 } as never);
+    const asked: string[] = [];
+    await expect(mergeRun(3, (q) => Boolean(asked.push(q)))).resolves.toEqual({ id: 3 });
+    expect(asked[0]).toContain("a.txt");
+    expect(merge.mock.calls).toEqual([[3], [3, true]]);
+  });
+
+  it("does not ask when something else is wrong", async () => {
+    const other = new ApiError(409, "the project is in the middle of a merge");
+    vi.spyOn(api, "merge").mockRejectedValue(other);
+    await expect(mergeRun(3, () => expect.fail("asked"))).rejects.toBe(other);
   });
 });

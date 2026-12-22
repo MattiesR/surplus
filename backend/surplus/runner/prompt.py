@@ -102,6 +102,27 @@ def branch_name(task: BacklogItem) -> str:
     return f"surplus/{task.id}-{slug}" if slug else f"surplus/{task.id}"
 
 
+def merge_prompt(task: BacklogItem, target: str, branch: str, files: list[str], summary: str) -> str:
+    """The user message of a run that solves a merge conflict (ADR 0037)."""
+    listed = "\n".join(f"- {f}" for f in files) or "- see `git status`"
+    return (
+        f"The user approved the finished work on {task.id} ({task.title}), but it conflicts with newer work "
+        f"on `{target}`. A merge of that work (branch `{branch}`) into the newer code is already started in "
+        f"/workspace, with conflict markers in:\n{listed}\n\n"
+        f"What the approved work does: {summary or '(no summary)'}\n\n"
+        "Finish this merge:\n"
+        "1. Read both sides (`git log`, `git diff`, `git show`) until you know what each one is for.\n"
+        "2. Resolve every conflict so that both keep working. Never drop one side to make it go away.\n"
+        "3. Change only the files with conflicts, unless the combined code needs a small fix elsewhere. Add "
+        "no features and no clean-ups.\n"
+        "4. Run the tests, `git add` the files, and conclude the merge with `git commit --no-edit`. Do "
+        "not abort the merge, rebase or squash.\n\n"
+        "If both sides truly cannot be combined, stop and explain it in `questions`. End with the report "
+        "JSON block as the rules describe: `summary` says in plain words how you combined them; leave "
+        "`next_suggestions` empty."
+    )
+
+
 STOP_EXPLANATIONS = {
     "budget_exhausted": "it reached the 5-hour hard stop",
     "max_turns": "it used all its turns",

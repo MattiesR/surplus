@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type RunDetail, type RunLogEntry } from "../api/client";
 import { isActive, RunStateBadge } from "../components/Runs";
 import { since } from "../lib/format";
+import { mergeRun } from "../lib/review";
 import { Link, navigate } from "../lib/router";
 
 /** Called for every `run.log` SSE event: append to the cached log (if this run's log is loaded). */
@@ -250,7 +251,7 @@ export function RunDetailPage({ id }: { id: number }) {
   const [showDiff, setShowDiff] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const action = useMutation({
-    mutationFn: (a: "stop" | "cancel" | "merge" | "discard") => api.runAction(id, a),
+    mutationFn: (a: "stop" | "cancel" | "merge" | "discard") => (a === "merge" ? mergeRun(id) : api.runAction(id, a)),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["run", id] });
       void qc.invalidateQueries({ queryKey: ["runs"] });
@@ -302,7 +303,7 @@ export function RunDetailPage({ id }: { id: number }) {
               <>
                 <button
                   className="btn"
-                  disabled={action.isPending || r.commits === 0}
+                  disabled={action.isPending || r.commits === 0 || r.resolution === "merging"}
                   title={r.commits === 0 ? "No commits to merge" : `Merge into ${r.base_branch ?? "the current branch"}`}
                   onClick={() => confirm(`Merge ${r.branch} into ${r.base_branch ?? "the current branch"}?`) && action.mutate("merge")}
                 >
@@ -326,13 +327,19 @@ export function RunDetailPage({ id }: { id: number }) {
         )}
         {r.parent_run_id != null && (
           <p className="mt-1 text-xs muted">
-            Continues <Link href={`/runs/${r.parent_run_id}`} className="underline">r{r.parent_run_id}</Link> (allowed
-            by you).
+            {r.mode === "merge" ? "Combines newer work with" : "Continues"}{" "}
+            <Link href={`/runs/${r.parent_run_id}`} className="underline">r{r.parent_run_id}</Link>
+            {r.mode === "merge" ? "" : " (allowed by you)"}.
           </p>
         )}
         {r.continued_by != null && (
           <p className="mt-1 text-xs muted">
             Continued in <Link href={`/runs/${r.continued_by}`} className="underline">r{r.continued_by}</Link>.
+          </p>
+        )}
+        {r.state === "awaiting_feedback" && r.resolution === "merging" && (
+          <p role="status" className="mt-1 text-sm">
+            You pressed Merge, but newer work changed the same lines. Claude combines the two, then merges.
           </p>
         )}
         {r.error && (

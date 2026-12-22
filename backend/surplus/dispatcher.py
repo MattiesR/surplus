@@ -178,6 +178,7 @@ class Dispatcher:
         return decision
 
     async def loop_tick(self) -> GuardDecision:
+        await self.runs.advance_merges()  # work the user approved goes before new automatic runs
         return await self.tick(allow_start=True)
 
     # ------------------------------------------------------------------ automatic runs (ADR 0017)

@@ -26,18 +26,20 @@ def run_view(projects: ProjectService, row: RunRow) -> tuple[msg.RunView, RunRep
     if row.report_json:
         with contextlib.suppress(ValidationError):
             report = RunReport.model_validate_json(row.report_json)
+    # Why Surplus did not finish a merge by itself (ADR 0037) comes before what the run did.
+    summary = "\n\n".join(x for x in (row.error, report.summary) if x) if report else None
     view = msg.RunView(
         run_id=row.id,
         project_name=project_name(projects, row.project_id),
         task_id=row.task_id,
         task_title=row.task_title,
-        state=row.state,
+        state=row.resolution or row.state if row.state == "done" else row.state,
         exit_reason=row.exit_reason,
         tests=row.verified_tests,
         spent_pct=row.spent_pct_est,
         commits=row.commits,
         trigger=row.trigger,
-        summary=report.summary if report else None,
+        summary=summary,
         done=tuple(report.done) if report else (),
         not_done=tuple(report.not_done) if report else (),
         questions=len(report.questions) if report else 0,

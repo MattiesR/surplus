@@ -1,5 +1,20 @@
-/** The Review page (ADR 0036): short texts, order and drafts — pure except for the draft storage. */
+/** The Review page (ADR 0036): short texts, order and drafts — pure except for merging and the draft storage. */
 import { useCallback, useState } from "react";
+import { api, ApiError, type Run } from "../api/client";
+
+/**
+ * Merge a run. Unsaved work of your own in the same files is only committed after you agree (ADR 0037).
+ * The run still waits for feedback when an agent has to combine it with newer work first.
+ */
+export async function mergeRun(id: number, ask: (question: string) => boolean = (q) => confirm(q)): Promise<Run> {
+  try {
+    return await api.merge(id);
+  } catch (e) {
+    const why = e instanceof ApiError ? e.problems[0] : undefined;
+    if (!why || !ask(`Not merged yet: ${why}.\n\nSave your changes as a commit first? Nothing of yours is lost.`)) throw e;
+    return api.merge(id, true);
+  }
+}
 
 /** The first sentences of a report that fit in `max` characters; the whole text when it is short. */
 export function brief(text: string, max = 220): string {
