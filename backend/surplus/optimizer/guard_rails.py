@@ -6,6 +6,8 @@ Every tick (right after log ingestion, so within a minute of the user's activity
   automatic run starts. Runs the user started by hand keep going (the user chose them; ADR 0014) but the
   start panel warns. The user can let automatic runs go on while they work (ADR 0024): then the kill switch
   is off, and the plan keeps the normal window reserve next to the user's P90 instead of all of the window;
+- **quiet hours / holiday mode** (ADR 0030): while they block, automatic runs wrap up (paused, continuable)
+  and none start; manual runs keep going;
 - **plan room**: while automatic runs are active the plan is recomputed every tick; when it has no room left
   for agents (`allowed_now` ~ 0) they wrap up. A run's hard stop was set by the plan at its start, and it can
   outlive a 5-hour reset or a newer, smaller plan (ADR 0024);
@@ -59,6 +61,7 @@ def guard(
     min_run_pct: float = MIN_RUN_PCT,
     auto_enabled: bool = True,
     while_active: bool = False,  # the user lets automatic runs go on while they work (ADR 0024)
+    modes_block: str | None = None,  # quiet.ModeState.blocked: quiet hours or holiday mode block auto runs
 ) -> GuardDecision:
     if pause_text is not None:
         stops = tuple(Stop(r.id, ExitReason.PAUSED, pause_text) for r in active)
@@ -69,6 +72,13 @@ def guard(
         stops = tuple(Stop(r.id, ExitReason.USER_ACTIVE, detail) for r in auto)
         return GuardDecision(stops, False, f"kill switch: {detail}")
     note = "you are active, and agents may run while you work; " if activity.active else ""
+    if modes_block is not None:
+        stops = tuple(Stop(r.id, ExitReason.PAUSED, modes_block) for r in auto)
+        if not auto_enabled:
+            return GuardDecision(
+                stops, False, note + "automatic runs are off: runs start only when you press Run"
+            )
+        return GuardDecision(stops, False, note + modes_block)
     if auto and allowed_now is not None and allowed_now < PLAN_EMPTY_PCT:
         detail = "the plan has no room left for agents in this 5-hour window"
         stops = tuple(Stop(r.id, ExitReason.BUDGET, detail) for r in auto)

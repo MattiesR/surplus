@@ -34,9 +34,11 @@ from surplus.optimizer.guard_rails import (
     breaker_trips,
     guard,
 )
+from surplus.optimizer.quiet import Holiday, ModeState, check_modes
 from surplus.optimizer.selection import Candidate, idle, select_task
 from surplus.planning import PlanService
 from surplus.predictor.activity import Activity
+from surplus.predictor.template import WorkingHours
 from surplus.projects import repo
 from surplus.projects.service import ProjectService
 from surplus.runner.service import PreflightError, RunActionError, RunService, run_name
@@ -58,6 +60,9 @@ class DispatcherStatus:
     auto_enabled: bool = False
     run_while_active: bool = False
     parallel_runs: int = 1
+    quiet_hours: WorkingHours | None = None
+    holiday: Holiday | None = None  # current or upcoming
+    modes: ModeState | None = None
 
 
 class Dispatcher:
@@ -92,11 +97,15 @@ class Dispatcher:
             enabled = preferences.auto_runs_enabled(session)
             while_active = preferences.run_while_active(session)
             parallel = preferences.parallel_runs(session, self.max_concurrent)
+            quiet = preferences.get_quiet_hours(session)
+            holiday = preferences.get_holiday(session, now)
+        modes = check_modes(now, self.collector.settings.tz(), quiet, holiday)
         active = [ActiveRun(r.id, r.trigger) for r in self.runs.active_runs()]
         fresh = self.runs.resets_fresh()
         allowed: float | None = None
         week_cap: float | None = None
-        may_work = pause is None and (while_active or not activity.active)
+        # Quiet hours or a holiday block automatic runs like a pause does (ADR 0030); the guard stops them.
+        may_work = pause is None and (while_active or not activity.active) and modes.blocked is None
         start_possible = enabled and may_work and len(active) < parallel and fresh
         # Stale reset times could show an old window as full: no plan-room stops on them.
         watch = may_work and fresh and any(r.trigger == "auto" for r in active)
@@ -118,6 +127,7 @@ class Dispatcher:
             max_concurrent=parallel,
             auto_enabled=enabled,
             while_active=while_active,
+            modes_block=modes.blocked,
         )
         for stop in decision.stops:
             try:
@@ -132,7 +142,17 @@ class Dispatcher:
             decision = GuardDecision(decision.stops, decision.auto_start, f"{decision.reason}; {why}")
         changed = decision.reason != self._last_reason or bool(decision.stops) or started is not None
         self.status = DispatcherStatus(
-            now, activity, pause, decision, self.status.tripped, enabled, while_active, parallel
+            now,
+            activity,
+            pause,
+            decision,
+            self.status.tripped,
+            enabled,
+            while_active,
+            parallel,
+            quiet,
+            holiday,
+            modes,
         )
         if changed:
             self._last_reason = decision.reason
@@ -147,6 +167,9 @@ class Dispatcher:
                 user_active=activity.active,
                 activity=activity.reason,
                 paused=pause is not None,
+                quiet_now=modes.quiet_now,
+                holiday_now=modes.holiday_now,
+                modes_block=modes.blocked,
                 active_runs=[r.id for r in active],
                 stops=[s.run_id for s in decision.stops],
                 started=started.id if started else None,
@@ -354,6 +377,29 @@ class Dispatcher:
         log.info("dispatcher.auto_runs", enabled=enabled)
         await self.tick()
         return enabled
+
+    async def set_quiet_hours(self, spec: str | None) -> WorkingHours | None:
+        """Raises ValueError for a spec that does not parse."""
+        with self.sm.begin() as session:
+            hours = preferences.set_quiet_hours(session, spec)
+        log.info("dispatcher.quiet_hours", spec=hours.spec if hours else None)
+        await self.tick()
+        return hours
+
+    async def set_holiday(self, holiday: Holiday | None) -> Holiday | None:
+        with self.sm.begin() as session:
+            if holiday is None:
+                preferences.clear_holiday(session)
+            else:
+                preferences.set_holiday(session, holiday)
+        log.info(
+            "dispatcher.holiday",
+            start=str(holiday.start) if holiday else None,
+            end=str(holiday.end) if holiday else None,
+            allow_runs=holiday.allow_runs if holiday else None,
+        )
+        await self.tick()
+        return holiday
 
     async def pause(self, duration: timedelta | None, reason: str = "") -> control.PauseState:
         with self.sm.begin() as session:

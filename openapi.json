@@ -1777,6 +1777,108 @@
         }
       }
     },
+    "/api/control/quiet-hours": {
+      "put": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Put Quiet Hours",
+        "description": "When automatic runs must not run (ADR 0030). Takes effect at once: automatic runs wrap up.",
+        "operationId": "put_quiet_hours_api_control_quiet_hours_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuietHoursIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/control/holiday": {
+      "put": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Put Holiday",
+        "operationId": "put_holiday_api_control_holiday_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HolidayIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Delete Holiday",
+        "operationId": "delete_holiday_api_control_holiday_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/preferences": {
       "get": {
         "tags": [
@@ -2913,6 +3015,108 @@
           "max_parallel_runs": {
             "type": "integer",
             "title": "Max Parallel Runs"
+          },
+          "quiet_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Hours",
+            "description": "e.g. 'mon-sun 22:00-24:00; mon-sun 00:00-07:00'"
+          },
+          "quiet_hours_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Hours Text"
+          },
+          "quiet_now": {
+            "type": "boolean",
+            "title": "Quiet Now"
+          },
+          "quiet_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Until",
+            "description": "end of the current quiet stretch"
+          },
+          "holiday_first_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday First Day",
+            "description": "local date; the holiday is current or upcoming"
+          },
+          "holiday_last_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Last Day"
+          },
+          "holiday_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Until"
+          },
+          "holiday_allow_runs": {
+            "type": "boolean",
+            "title": "Holiday Allow Runs",
+            "description": "true: automatic runs at any hour while away; false: none"
+          },
+          "holiday_now": {
+            "type": "boolean",
+            "title": "Holiday Now"
+          },
+          "modes_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modes Block",
+            "description": "why quiet hours or holiday mode block automatic runs now"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
           }
         },
         "type": "object",
@@ -2931,7 +3135,18 @@
           "auto_enabled",
           "run_while_active",
           "parallel_runs",
-          "max_parallel_runs"
+          "max_parallel_runs",
+          "quiet_hours",
+          "quiet_hours_text",
+          "quiet_now",
+          "quiet_until",
+          "holiday_first_day",
+          "holiday_last_day",
+          "holiday_until",
+          "holiday_allow_runs",
+          "holiday_now",
+          "modes_block",
+          "timezone"
         ],
         "title": "ControlOut"
       },
@@ -3445,6 +3660,34 @@
           "hash"
         ],
         "title": "HashOut"
+      },
+      "HolidayIn": {
+        "properties": {
+          "first_day": {
+            "type": "string",
+            "format": "date",
+            "title": "First Day",
+            "description": "local date, included"
+          },
+          "last_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Day",
+            "description": "local date, included"
+          },
+          "allow_runs": {
+            "type": "boolean",
+            "title": "Allow Runs",
+            "description": "false: no automatic runs; true: automatic runs at any hour (quiet too)",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "first_day",
+          "last_day"
+        ],
+        "title": "HolidayIn"
       },
       "LogEntryOut": {
         "properties": {
@@ -4409,6 +4652,25 @@
           "asked_at"
         ],
         "title": "QuestionOut"
+      },
+      "QuietHoursIn": {
+        "properties": {
+          "spec": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec",
+            "description": "null or '' removes quiet hours"
+          }
+        },
+        "type": "object",
+        "title": "QuietHoursIn"
       },
       "ReorderIn": {
         "properties": {

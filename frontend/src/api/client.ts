@@ -171,6 +171,9 @@ export const api = {
   telegram: () => request<Telegram>("/api/telegram"),
   telegramPair: () => request<PairCode>("/api/telegram/pair", { method: "POST" }),
   telegramUnpair: () => request<Telegram>("/api/telegram/pair", { method: "DELETE" }),
+  setQuietHours: (spec: string | null) => request<Control>("/api/control/quiet-hours", json("PUT", { spec })),
+  setHoliday: (body: S["HolidayIn"]) => request<Control>("/api/control/holiday", json("PUT", body)),
+  clearHoliday: () => request<Control>("/api/control/holiday", { method: "DELETE" }),
   runAction: (id: number, action: "stop" | "cancel" | "merge" | "discard") =>
     request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
 };

@@ -25,6 +25,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   against the numpy v2 booster (`predictor/contextual.py`) by pinball loss over 4 weeks. v2 is not live yet.
 - v2 promotion path (ADR 0029): `ContextualForecaster` seam; a promoted v2 forecasts only the next 5 h, and only
   while it wins a fresh 4-week backtest (≥ 500 slots). Promotion is by hand (dashboard/API); `surplus forecast-model v1` demotes.
+- Quiet hours and holiday mode (ADR 0030): only automatic runs; `surplus quiet|holiday`, pure check in
+  `optimizer/quiet.py`, fed to `guard(modes_block=…)`. The planner does not know about them yet.
 - Forecast (ADR 0022): log backfill for slots without readings; weekly need = next 5 h per-slot P90 + the
   highest same stretch of past weeks (`predictor/span.py`).
 - Runs while active and parallel runs (ADR 0024), both opt-in: `surplus while-active on`, `surplus parallel N`

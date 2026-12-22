@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { ControlCard } from "../components/Control";
 import { ForecastBacktestCard } from "../components/ForecastBacktest";
 import { ForecastModelCard } from "../components/ForecastModel";
+import { QuietModesCard } from "../components/QuietModes";
 import { Gauge } from "../components/Gauge";
 import { PlanTimeline } from "../components/PlanTimeline";
 import { CalibrateCard, SourcesCard, SplitCard } from "../components/Panels";
@@ -91,6 +92,7 @@ export function Dashboard() {
         <WeeklyTargetCard />
         <PhoneCard />
         <ForecastModelCard />
+        <QuietModesCard />
       </div>
 
       <ForecastBacktestCard />

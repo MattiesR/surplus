@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 import structlog
@@ -14,6 +14,7 @@ from surplus.dispatcher import Dispatcher
 from surplus.domain.events import Event
 from surplus.optimizer import control
 from surplus.optimizer.budget import MIN_WEEKLY_TARGET
+from surplus.optimizer.quiet import holiday_from_dates
 
 router = APIRouter(prefix="/api", tags=["control"])
 log = structlog.get_logger(__name__)
@@ -35,6 +36,18 @@ class ControlOut(BaseModel):
     run_while_active: bool  # automatic runs go on while the user works (ADR 0024)
     parallel_runs: int  # runs that may work at once (ADR 0024)
     max_parallel_runs: int
+    # Quiet hours and holiday mode (ADR 0030): they only affect automatic runs.
+    quiet_hours: str | None = Field(description="e.g. 'mon-sun 22:00-24:00; mon-sun 00:00-07:00'")
+    quiet_hours_text: str | None
+    quiet_now: bool
+    quiet_until: datetime | None = Field(description="end of the current quiet stretch")
+    holiday_first_day: date | None = Field(description="local date; the holiday is current or upcoming")
+    holiday_last_day: date | None
+    holiday_until: datetime | None
+    holiday_allow_runs: bool = Field(description="true: automatic runs at any hour while away; false: none")
+    holiday_now: bool
+    modes_block: str | None = Field(description="why quiet hours or holiday mode block automatic runs now")
+    timezone: str
 
 
 class PauseIn(BaseModel):
@@ -52,6 +65,8 @@ def _dispatcher(request: Request) -> Dispatcher:
 def _out(d: Dispatcher) -> ControlOut:
     st = d.status
     pause, activity, decision = st.pause, st.activity, st.decision
+    tz = d.collector.settings.tz()
+    quiet, holiday, modes = st.quiet_hours, st.holiday, st.modes
     return ControlOut(
         paused=pause is not None,
         paused_until=pause.until if pause else None,
@@ -68,6 +83,17 @@ def _out(d: Dispatcher) -> ControlOut:
         run_while_active=st.run_while_active,
         parallel_runs=st.parallel_runs,
         max_parallel_runs=preferences.MAX_PARALLEL_RUNS,
+        quiet_hours=quiet.spec if quiet else None,
+        quiet_hours_text=quiet.describe() if quiet else None,
+        quiet_now=bool(modes and modes.quiet_now),
+        quiet_until=modes.quiet_until if modes else None,
+        holiday_first_day=holiday.start.astimezone(tz).date() if holiday else None,
+        holiday_last_day=(holiday.end - timedelta(microseconds=1)).astimezone(tz).date() if holiday else None,
+        holiday_until=holiday.end if holiday else None,
+        holiday_allow_runs=bool(holiday and holiday.allow_runs),
+        holiday_now=bool(modes and modes.holiday_now),
+        modes_block=modes.blocked if modes else None,
+        timezone=str(getattr(tz, "key", tz)),
     )
 
 
@@ -129,6 +155,49 @@ async def set_parallel(request: Request, body: ParallelIn) -> ControlOut:
 async def resume(request: Request) -> ControlOut:
     d = _dispatcher(request)
     await d.resume()
+    return _out(d)
+
+
+class QuietHoursIn(BaseModel):
+    spec: str | None = Field(default=None, max_length=200, description="null or '' removes quiet hours")
+
+
+@router.put("/control/quiet-hours")
+async def put_quiet_hours(request: Request, body: QuietHoursIn) -> ControlOut:
+    """When automatic runs must not run (ADR 0030). Takes effect at once: automatic runs wrap up."""
+    d = _dispatcher(request)
+    try:
+        await d.set_quiet_hours(body.spec)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return _out(d)
+
+
+class HolidayIn(BaseModel):
+    first_day: date = Field(description="local date, included")
+    last_day: date = Field(description="local date, included")
+    allow_runs: bool = Field(
+        default=False, description="false: no automatic runs; true: automatic runs at any hour (quiet too)"
+    )
+
+
+@router.put("/control/holiday")
+async def put_holiday(request: Request, body: HolidayIn) -> ControlOut:
+    d = _dispatcher(request)
+    try:
+        holiday = holiday_from_dates(
+            body.first_day, body.last_day, body.allow_runs, d.collector.settings.tz(), d.clock.now()
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await d.set_holiday(holiday)
+    return _out(d)
+
+
+@router.delete("/control/holiday")
+async def delete_holiday(request: Request) -> ControlOut:
+    d = _dispatcher(request)
+    await d.set_holiday(None)
     return _out(d)
 
 

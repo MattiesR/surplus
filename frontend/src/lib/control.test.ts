@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { controlHeadline, type ControlState } from "./control";
+import { controlHeadline, modesSummary, type ControlState } from "./control";
 
 const base: ControlState = {
   paused: false,
@@ -17,6 +17,17 @@ const base: ControlState = {
   run_while_active: false,
   parallel_runs: 1,
   max_parallel_runs: 4,
+  quiet_hours: null,
+  quiet_hours_text: null,
+  quiet_now: false,
+  quiet_until: null,
+  holiday_first_day: null,
+  holiday_last_day: null,
+  holiday_until: null,
+  holiday_allow_runs: false,
+  holiday_now: false,
+  modes_block: null,
+  timezone: "UTC",
 };
 
 describe("controlHeadline", () => {
@@ -45,5 +56,51 @@ describe("controlHeadline", () => {
   it("is calm otherwise, and only promises agent work when a start is allowed", () => {
     expect(controlHeadline(base, now)).toEqual({ tone: "ok", text: "Not paused, and you are idle" });
     expect(controlHeadline({ ...base, auto_start: true }, now).text).toContain("may use spare capacity");
+  });
+});
+
+describe("quiet hours and holiday mode", () => {
+  const now = new Date("2026-11-30T23:10:00Z");
+  const quiet: ControlState = {
+    ...base,
+    quiet_hours: "mon-sun 22-24; mon-sun 0-7",
+    quiet_now: true,
+    quiet_until: "2026-12-01T07:00:00Z",
+    modes_block: "quiet hours until Tue 07:00: no automatic runs",
+  };
+  const away: ControlState = {
+    ...base,
+    holiday_first_day: "2026-11-28",
+    holiday_last_day: "2026-12-06",
+    holiday_now: true,
+  };
+  it("headlines a block from quiet hours or a holiday", () => {
+    const q = controlHeadline(quiet, now);
+    expect(q.tone).toBe("paused");
+    expect(q.text).toMatch(/^Quiet hours: no automatic runs until \S/);
+    const h = controlHeadline({ ...away, modes_block: "holiday mode" }, now);
+    expect(h).toEqual({ tone: "paused", text: "Holiday: no automatic runs until the end of 2026-12-06" });
+  });
+  it("lets a pause, the kill switch and the off switch come first", () => {
+    expect(controlHeadline({ ...quiet, user_active: true }, now).tone).toBe("warning");
+    expect(controlHeadline({ ...quiet, auto_enabled: false }, now).text).toBe("Automatic runs are off");
+  });
+  it("summarises what is set", () => {
+    expect(modesSummary(base)).toBeNull();
+    expect(modesSummary(quiet)).toBe("Quiet hours mon-sun 22-24; mon-sun 0-7.");
+    expect(modesSummary(away)).toBe("On holiday 2026-11-28 to 2026-12-06: no automatic runs.");
+    const lifted = modesSummary({
+      ...quiet,
+      holiday_first_day: away.holiday_first_day,
+      holiday_last_day: away.holiday_last_day,
+      holiday_now: true,
+      holiday_allow_runs: true,
+      modes_block: null,
+    });
+    expect(lifted).toBe(
+      "On holiday 2026-11-28 to 2026-12-06: automatic runs at any hour. Quiet hours mon-sun 22-24; mon-sun 0-7 (lifted by the holiday).",
+    );
+    const one = { ...base, holiday_first_day: "2026-12-24", holiday_last_day: "2026-12-24" };
+    expect(modesSummary(one)).toBe("Holiday 2026-12-24: no automatic runs.");
   });
 });
