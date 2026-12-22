@@ -51,6 +51,18 @@ AUTO_BACKOFF = timedelta(minutes=30)  # a task whose automatic start was refused
 FINISHED = frozenset({RunState.AWAITING_FEEDBACK, RunState.DONE, RunState.FAILED})
 
 
+@dataclass(frozen=True)
+class Waiting:
+    """Automatic runs found nothing to start that only the user can change (T-043): open tasks held back by a
+    run waiting for review or by a question, and proposed tasks not accepted yet. For a dashboard banner."""
+
+    review: int
+    answer: int
+    proposed: int
+    review_runs: tuple[int, ...] = ()  # runs awaiting review that hold a task back, oldest first
+    proposed_projects: tuple[str, ...] = ()  # projects with proposed tasks, in registry order
+
+
 @dataclass
 class DispatcherStatus:
     at: datetime | None = None
@@ -64,6 +76,7 @@ class DispatcherStatus:
     quiet_hours: WorkingHours | None = None
     holiday: Holiday | None = None  # current or upcoming
     modes: ModeState | None = None
+    waiting: Waiting | None = None  # set only while automatic runs are idle because they wait on the user
 
 
 class Dispatcher:
@@ -87,6 +100,7 @@ class Dispatcher:
         self.max_concurrent = max_concurrent
         self.status = DispatcherStatus()
         self._last_reason: str | None = None
+        self._waiting: Waiting | None = None
 
     async def tick(self, allow_start: bool = False) -> GuardDecision:
         """Apply the guard rails. Only the regular loop passes `allow_start` (via `loop_tick`): a page load
@@ -139,9 +153,14 @@ class Dispatcher:
                 pass  # it ended or is already wrapping up
         self._check_breakers()
         started: RunRow | None = None
-        if allow_start and decision.auto_start and allowed is not None:
-            started, why = await self._start_auto(allowed, week_cap, decision.room)
-            decision = GuardDecision(decision.stops, decision.auto_start, f"{decision.reason}; {why}")
+        if not decision.auto_start:
+            self._waiting = None  # nothing could start anyway: the agents do not wait on the user
+        elif allow_start:
+            self._waiting = None
+            if allowed is not None:
+                started, why = await self._start_auto(allowed, week_cap, decision.room)
+                decision = GuardDecision(decision.stops, decision.auto_start, f"{decision.reason}; {why}")
+        # A page load (no `allow_start`) keeps the last loop tick's answer: it does not select tasks itself.
         changed = decision.reason != self._last_reason or bool(decision.stops) or started is not None
         self.status = DispatcherStatus(
             now,
@@ -155,6 +174,7 @@ class Dispatcher:
             quiet,
             holiday,
             modes,
+            self._waiting,
         )
         if changed:
             self._last_reason = decision.reason
@@ -265,7 +285,22 @@ class Dispatcher:
         ]
         sel = select_task(cands, room if room is not None else allowed, self.spend_7d())
         if sel.choice is None:
-            waiting = idle(sel.skipped, len(self.projects.proposed()))
+            proposed = self.projects.proposed()
+            waiting = idle(sel.skipped, len(proposed))
+            if waiting.user_can_unblock:
+                self._waiting = Waiting(
+                    review=waiting.review,
+                    answer=waiting.answer,
+                    proposed=waiting.proposed,
+                    review_runs=self._review_runs(
+                        {
+                            (c.project_id, c.task_id)
+                            for c in cands
+                            if c.awaiting_review and not c.question_pending
+                        }
+                    ),
+                    proposed_projects=tuple(dict.fromkeys(p.project_id for p in proposed)),
+                )
             self.bus.publish(
                 Event(
                     "dispatcher.idle",
@@ -310,6 +345,18 @@ class Dispatcher:
         )
         self.bus.publish(Event("run.changed", {"id": row.id}))
         return row, f"started {run_name(row.id)} on {c.project_id}/{c.task_id} ({c.reason})"
+
+    def _review_runs(self, tasks: set[tuple[str, str]]) -> tuple[int, ...]:
+        """Runs awaiting review of these (project, task) pairs, oldest first."""
+        if not tasks:
+            return ()
+        with self.sm() as session:
+            rows = session.execute(
+                select(RunRow.id, RunRow.project_id, RunRow.task_id)
+                .where(RunRow.state == RunState.AWAITING_FEEDBACK.value)
+                .order_by(RunRow.id)
+            ).all()
+        return tuple(run_id for run_id, p, t in rows if (p, t) in tasks)
 
     def _check_breakers(self) -> None:
         with self.sm() as session:
