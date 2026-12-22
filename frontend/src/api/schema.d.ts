@@ -632,6 +632,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cost-model/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Cost Model History
+         * @description How R², the low-confidence flag and the coefficients moved from refit to refit, per bucket.
+         */
+        get: operations["get_cost_model_history_api_cost_model_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/forecast/backtest": {
         parameters: {
             query?: never;
@@ -643,6 +663,26 @@ export interface paths {
         get: operations["get_backtest_api_forecast_backtest_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forecast/backtest/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Backtest
+         * @description Run the daily backtest now (plan §6.2). CPU only, no quota; one at a time, a few minutes apart.
+         */
+        post: operations["run_backtest_api_forecast_backtest_run_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -737,6 +777,26 @@ export interface paths {
         post: operations["pair_code_api_telegram_pair_post"];
         /** Unpair */
         delete: operations["unpair_api_telegram_pair_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/telegram/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Test
+         * @description Send one test message to the paired chat. 409: no token or not paired; 502: Telegram failed.
+         */
+        post: operations["send_test_api_telegram_test_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -916,6 +976,18 @@ export interface components {
             refresh_hours: number;
             /** Next Run At */
             next_run_at: string | null;
+            /**
+             * Running
+             * @description a backtest is computing right now
+             */
+            running: boolean;
+            /**
+             * Run Now At
+             * @description when 'Run now' is allowed again (a few minutes after the last backtest); null = now
+             */
+            run_now_at: string | null;
+            /** Cooldown Minutes */
+            cooldown_minutes: number;
         };
         /** BucketBacktestOut */
         BucketBacktestOut: {
@@ -937,6 +1009,16 @@ export interface components {
             v2_better: boolean;
             /** Scores */
             scores: components["schemas"]["ScoreOut"][];
+        };
+        /** BucketHistoryOut */
+        BucketHistoryOut: {
+            /** Bucket */
+            bucket: string;
+            /**
+             * Fits
+             * @description oldest first; at most one per nightly refit
+             */
+            fits: components["schemas"]["CostModelFitOut"][];
         };
         /** BucketOut */
         BucketOut: {
@@ -1119,8 +1201,16 @@ export interface components {
             fitted_at: string;
             /** R2 */
             r2: number | null;
-            /** N Windows */
+            /**
+             * N Windows
+             * @description windows the fit used (after any were left out)
+             */
             n_windows: number;
+            /**
+             * Dropped Windows
+             * @description windows left out for invisible usage (weekly fits, ADR 0027)
+             */
+            dropped_windows: number;
             /**
              * Low Confidence
              * @description True → callers widen their margins or fall back to the prior
@@ -1137,6 +1227,15 @@ export interface components {
             };
             /** Coefficients */
             coefficients: components["schemas"]["CoefficientOut"][];
+        };
+        /** CostModelHistoryOut */
+        CostModelHistoryOut: {
+            /** Days */
+            days: number;
+            /** R2 Threshold */
+            r2_threshold: number;
+            /** Buckets */
+            buckets: components["schemas"]["BucketHistoryOut"][];
         };
         /** CostModelOut */
         CostModelOut: {
@@ -2117,6 +2216,14 @@ export interface components {
             connected: boolean;
             paired: components["schemas"]["PairedOut"] | null;
         };
+        /** TelegramTestOut */
+        TelegramTestOut: {
+            /**
+             * Sent To
+             * @description the name of the paired chat; may be empty
+             */
+            sent_to: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -2279,7 +2386,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2337,7 +2444,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2400,7 +2507,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2462,7 +2569,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2524,7 +2631,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2586,7 +2693,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2647,7 +2754,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2710,7 +2817,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2772,7 +2879,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2916,7 +3023,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2965,7 +3072,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3016,7 +3123,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3065,7 +3172,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3114,7 +3221,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3165,7 +3272,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3214,7 +3321,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3263,7 +3370,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3312,7 +3419,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3361,7 +3468,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3414,7 +3521,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3895,6 +4002,37 @@ export interface operations {
             };
         };
     };
+    get_cost_model_history_api_cost_model_history_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostModelHistoryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_backtest_api_forecast_backtest_get: {
         parameters: {
             query?: never;
@@ -3912,6 +4050,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BacktestOut"];
                 };
+            };
+        };
+    };
+    run_backtest_api_forecast_backtest_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestOut"];
+                };
+            };
+            /** @description running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too soon */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -4089,6 +4261,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TelegramOut"];
+                };
+            };
+        };
+    };
+    send_test_api_telegram_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramTestOut"];
                 };
             };
         };

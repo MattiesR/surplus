@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -320,19 +321,11 @@ def save_cost_model(session: Session, fit: CostModelFit) -> int:
     return len(fit.coefficients)
 
 
-def latest_cost_model(session: Session, bucket: str) -> CostModelFit | None:
-    """The most recent stored fit for `bucket`."""
-    ts = session.scalar(select(func.max(CostModelRow.ts_fitted)).where(CostModelRow.bucket == bucket))
-    if ts is None:
-        return None
-    rows = list(
-        session.scalars(
-            select(CostModelRow).where(CostModelRow.bucket == bucket, CostModelRow.ts_fitted == ts)
-        )
-    )
+def _fit_from_rows(rows: Sequence[CostModelRow]) -> CostModelFit:
+    """One fit from its rows (one per model family; the fit-level columns are the same in all of them)."""
     first = rows[0]
     return CostModelFit(
-        bucket=bucket,
+        bucket=first.bucket,
         fitted_at=first.ts_fitted,
         weights=TokenWeights(**json.loads(first.weights_json)),
         coefficients={
@@ -346,6 +339,30 @@ def latest_cost_model(session: Session, bucket: str) -> CostModelFit | None:
         low_confidence=first.low_confidence,
         reasons=tuple(json.loads(first.reasons_json)),
     )
+
+
+def latest_cost_model(session: Session, bucket: str) -> CostModelFit | None:
+    """The most recent stored fit for `bucket`."""
+    ts = session.scalar(select(func.max(CostModelRow.ts_fitted)).where(CostModelRow.bucket == bucket))
+    if ts is None:
+        return None
+    rows = list(
+        session.scalars(
+            select(CostModelRow).where(CostModelRow.bucket == bucket, CostModelRow.ts_fitted == ts)
+        )
+    )
+    return _fit_from_rows(rows)
+
+
+def cost_model_history(session: Session, since: datetime) -> list[CostModelFit]:
+    """Every fit stored since `since`, per bucket and oldest first."""
+    rows = session.scalars(
+        select(CostModelRow)
+        .where(CostModelRow.ts_fitted >= since)
+        .order_by(CostModelRow.bucket, CostModelRow.ts_fitted, CostModelRow.id)
+    )
+    grouped = itertools.groupby(rows, key=lambda r: (r.bucket, r.ts_fitted))
+    return [_fit_from_rows(list(group)) for _, group in grouped]
 
 
 def cost_model_buckets(session: Session) -> list[str]:

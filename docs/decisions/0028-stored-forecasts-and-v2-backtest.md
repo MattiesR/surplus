@@ -12,7 +12,7 @@ in memory only, so nobody could check afterwards what it had predicted.
    row (bucket, fit time, history days, cold start) and one `forecast` row per slot for the **next 5 hours**
    (P50, P90, basis), migration 0008. A fit is stored once (bucket + model + fit time). The 5-hour horizon
    is the window whose forecast sets agents' hard stops. It keeps the table small (about 1,000 rows a day for
-   two buckets). Nothing is pruned yet.
+   two buckets). Old fits are deleted; see 6.
 2. **v2 model** (`predictor/contextual.py`): gradient-boosted quantile regression (P50 and P90) written in
    numpy, so there is no new dependency. It uses 60 depth-3 trees on 16-bin features, fitted to the
    pinball-loss gradient, with each leaf set to the q-quantile of its residuals. A tie (residual 0) has
@@ -41,8 +41,16 @@ in memory only, so nobody could check afterwards what it had predicted.
 5. **No automatic promotion.** The live plan keeps using v1 even when `v2_better` is true. v2 only forecasts
    5 hours ahead, while the plan needs the whole week. Switching the near-term forecast to v2 changes agents'
    hard stops, so that is left to the owner (safer choice: less quota risk).
+6. **Retention** (added 2026-12-22, T-032). Once a day, and when the daemon starts, the collector deletes every
+   fit older than **8 weeks** with all its slots (`Collector.prune_stored_forecasts`).
+   - The only reader is `stored_loss`, which looks back 4 weeks, so no score changes. 8 weeks leaves room for a
+     longer backtest and matches the history the models are fitted on (`FORECAST_HISTORY`).
+   - Fits are deleted whole, by fit time. Superseded forecasts inside the 8 weeks are kept, because they allow
+     scoring by lead time later.
+   - Backtest scores (`forecast_backtest`) are kept: about 6 rows a day, and they show accuracy over time.
+   - It needs no migration. The database file does not shrink; SQLite reuses the freed pages.
 
 ## Consequences
 - Accuracy of the live forecast becomes visible, and v2 has a fair, look-ahead-free comparison to win.
-- About 1,000 forecast rows a day accumulate; a retention rule can follow.
+- The `forecast` table levels off at about 55,000 rows (about 1,000 a day for 8 weeks).
 - A follow-up decides whether and how a winning v2 replaces v1's next-5-hour forecast.

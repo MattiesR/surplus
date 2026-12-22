@@ -29,6 +29,7 @@ from surplus.api import telegram as telegram_api
 from surplus.api.auth import LoginCodes, _eq, load_or_create_token, make_middleware, set_auth_cookies
 from surplus.chat.service import ChatService, default_repo
 from surplus.clock import Clock, SystemClock
+from surplus.collector.contextual import CollectorContextual
 from surplus.collector.reset_watcher import project_reset
 from surplus.collector.service import Collector, ProbeFn
 from surplus.config import Paths, Settings
@@ -36,6 +37,7 @@ from surplus.db.session import make_engine, make_sessionmaker, migrate
 from surplus.dispatcher import Dispatcher
 from surplus.domain.events import EventBus
 from surplus.inbox import Inbox
+from surplus.notify.ntfy import NtfyNotifier
 from surplus.notify.telegram import TelegramBot
 from surplus.planning import PlanService
 from surplus.predictor.promotion import ContextualForecaster
@@ -44,7 +46,7 @@ from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
 from surplus.runner.container import ContainerRuntime, PodmanRuntime
 from surplus.runner.service import RunService
-from surplus.secrets import CLAUDE_TOKEN, TELEGRAM_TOKEN, read_secret
+from surplus.secrets import CLAUDE_TOKEN, NTFY_URL, TELEGRAM_TOKEN, read_secret
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ICON = Path(__file__).resolve().parent.parent / "icon.svg"
@@ -146,7 +148,8 @@ def create_app(
         token=lambda: read_secret(paths.secrets_file, CLAUDE_TOKEN),
         claude_bin=lambda: resolve_claude_bin(settings.claude_bin),
     )
-    planner = PlanService(sm, clock, collector, contextual)
+    # r14's v2 model behind the promotion path (ADR 0031); v1 stays live until the user promotes v2.
+    planner = PlanService(sm, clock, collector, contextual or CollectorContextual(collector))
     inbox = Inbox(sm, clock, bus, project_service)
     dispatcher = Dispatcher(
         sm, clock, bus, collector, runs, project_service, settings.max_concurrent_runs, planner, inbox
@@ -164,6 +167,15 @@ def create_app(
         collector,
         planner=planner,
         tz=settings.tz(),
+    )
+    ntfy = NtfyNotifier(
+        clock,
+        bus,
+        lambda: read_secret(paths.secrets_file, NTFY_URL),
+        runs,
+        inbox,
+        project_service,
+        collector,
     )
     chat = ChatService(
         settings.claude_bin,
@@ -184,6 +196,7 @@ def create_app(
                 asyncio.create_task(collector.run_forever()),
                 asyncio.create_task(watcher.run_forever()),
                 asyncio.create_task(telegram.run_forever()),
+                asyncio.create_task(ntfy.run_forever()),
             ]
             if background
             else []
@@ -210,6 +223,7 @@ def create_app(
     app.state.inbox = inbox
     app.state.chat = chat
     app.state.telegram = telegram
+    app.state.ntfy = ntfy
     app.include_router(projects_api.router)
     app.include_router(runs_api.router)
     app.include_router(control_api.router)

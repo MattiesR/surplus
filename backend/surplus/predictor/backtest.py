@@ -16,7 +16,7 @@ so the live v1 can be checked without refitting.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
 import numpy as np
@@ -79,6 +79,10 @@ class BacktestReport:
     start: datetime  # first origin
     weeks: int
     scores: tuple[ModelScore, ...]
+    # The slots both models were scored on: start of the first, end of the last. None when nothing was
+    # scored, or for reports stored before these were recorded (ADR 0031).
+    scored_start: datetime | None = None
+    scored_end: datetime | None = None
 
     def score(self, model: str) -> ModelScore | None:
         return next((s for s in self.scores if s.model == model), None)
@@ -140,6 +144,8 @@ def backtest(
         return v2_models[fold]
 
     l1, l2 = _Losses(), _Losses()
+    first: int | None = None
+    last: int | None = None
     origin = start
     while origin < end:
         oi = series.index(origin)
@@ -149,6 +155,8 @@ def backtest(
             if 0 <= oi + lead < len(series) and series.observed[oi + lead]
         ]
         if targets:
+            first = targets[0] if first is None else min(first, targets[0])
+            last = targets[-1] if last is None else max(last, targets[-1])
             m1 = v1_at(origin)
             m2 = v2_at(origin)
             lags = origin_features(series, cum, oi) if oi >= 0 else (0.0, 0.0, 0.0, 0.0)
@@ -167,6 +175,8 @@ def backtest(
         start=start,
         weeks=weeks,
         scores=(l1.score(V1, len(v1_models)), l2.score(V2, len(v2_models))),
+        scored_start=None if first is None else series.at(first),
+        scored_end=None if last is None else series.at(last) + SLOT,
     )
 
 
@@ -194,6 +204,4 @@ def stored_loss(
 
 
 def with_stored(report: BacktestReport, stored: ModelScore) -> BacktestReport:
-    return BacktestReport(
-        report.bucket, report.computed_at, report.start, report.weeks, (*report.scores, stored)
-    )
+    return replace(report, scores=(*report.scores, stored))

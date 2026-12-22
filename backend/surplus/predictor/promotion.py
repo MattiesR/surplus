@@ -27,6 +27,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from surplus.clock import ensure_utc
+from surplus.predictor.backtest import V1, V2, BacktestReport
 from surplus.predictor.baseline import SlotBasis, SlotForecast, slot_floor
 from surplus.predictor.span import NEAR_TERM
 
@@ -53,6 +54,29 @@ class BacktestScore:
     points: int  # scored forecast slots
     v1_loss: float
     v2_loss: float
+
+
+def score_from_report(report: BacktestReport | None) -> BacktestScore | None:
+    """The gate's view of a stored backtest run (ADR 0031): v1 and v2 on the same slots, or None when either
+    model has no score. The window is the stretch of slots the run actually scored, not the stretch it
+    looked at; a report stored without it (before migration 0009) gets an empty window, so it cannot
+    qualify. Points are the (origin, slot) pairs both models were scored on."""
+    if report is None:
+        return None
+    a, b = report.score(V1), report.score(V2)
+    if a is None or b is None or a.score is None or b.score is None:
+        return None
+    start = report.scored_start or report.start
+    end = report.scored_end or start
+    return BacktestScore(
+        bucket=report.bucket,
+        computed_at=report.computed_at,
+        window_start=start,
+        window_end=end,
+        points=min(a.points, b.points),
+        v1_loss=a.score / 2,  # mean of the P50 and P90 losses
+        v2_loss=b.score / 2,
+    )
 
 
 class ContextualForecaster(Protocol):

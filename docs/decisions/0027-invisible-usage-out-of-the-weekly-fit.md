@@ -34,3 +34,6 @@ actually fitted. The collector enables the filter for every weekly bucket (every
   floor keeps that small. The over-half guard stops it when the model itself fits badly.
 - Dropping windows can push a fit under `MIN_WINDOWS`. It is then flagged `low_confidence` (wider margins),
   which is honest.
+- Measured in ADR 0033 (`surplus simulate-cost-fit`): the filter removes a third to four fifths of the
+  chat-induced over-estimate with the surface breakdown, never fell below the truth on average, and dropped
+  no clean window.

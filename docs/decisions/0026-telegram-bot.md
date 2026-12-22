@@ -78,8 +78,14 @@ Also:
 - What was already sent (digest date, last reminder per project) is kept in the `setting` table, so a restart
   sends nothing twice. Unpairing clears it.
 
+## Added later: a test message
+`surplus telegram test` and `POST /api/telegram/test` (the Phone card's button) share `notify/ping.py`. They
+send exactly one message to the paired chat, without a retry, and give up after 15 seconds. The caller only
+triggers it: the chat and the text are fixed. The command calls Telegram itself, so it also works while the server
+is down; sending does not disturb the server's long poll.
+
 ## Not built yet (rest of Phase 6)
-- Email (SMTP and IMAP replies) and ntfy.
+- Email (SMTP and IMAP replies). (ntfy came later: ADR 0032.)
 - 👍/👎 ratings.
 
 ## Consequences

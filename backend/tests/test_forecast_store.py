@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -13,12 +14,19 @@ from surplus.api.app import create_app
 from surplus.api.auth import load_or_create_token
 from surplus.clock import FakeClock
 from surplus.collector.forecast_store import latest_backtest, stored_forecasts
-from surplus.collector.service import Collector
+from surplus.collector.service import (
+    BACKTEST_MANUAL_COOLDOWN,
+    FORECAST_RETENTION,
+    FORECAST_STORE_HORIZON,
+    BacktestBusyError,
+    BacktestCooldownError,
+    Collector,
+)
 from surplus.config import Paths, Settings
 from surplus.db.models import ForecastFitRow, ForecastRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
-from surplus.predictor.backtest import V1, V1_STORED, V2
+from surplus.predictor.backtest import BACKTEST_WEEKS, V1, V1_STORED, V2
 from surplus.predictor.baseline import SLOT, SlotObservation
 from surplus.predictor.contextual import BoostConfig
 
@@ -114,3 +122,147 @@ def test_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.M
     v1 = five["scores"][0]
     assert v1["score"] == pytest.approx(v1["p50_loss"] + v1["p90_loss"]) and v1["description"]
     assert body["next_run_at"] is not None and body["refresh_hours"] == 24
+
+
+def test_backtest_by_hand_waits_for_the_cooldown_and_never_overlaps(
+    collector: Collector, clock: FakeClock
+) -> None:
+    assert collector.backtest_ready_at() is None and not collector.backtest_running
+    assert [r.bucket for r in collector.run_backtests_now()] == [FIVE_HOUR, SEVEN_DAY]
+    assert collector.backtest_ready_at() == clock.now() + BACKTEST_MANUAL_COOLDOWN
+    with pytest.raises(BacktestCooldownError) as cooldown:
+        collector.run_backtests_now()
+    assert cooldown.value.ready_at == clock.now() + BACKTEST_MANUAL_COOLDOWN
+    clock.advance(BACKTEST_MANUAL_COOLDOWN)
+    assert collector.backtest_ready_at() is None
+
+    collector._backtest_lock.acquire()  # the daily job is computing
+    try:
+        assert collector.backtest_running
+        with pytest.raises(BacktestBusyError):
+            collector.run_backtests_now()
+        with pytest.raises(BacktestBusyError):
+            collector.run_backtests()
+    finally:
+        collector._backtest_lock.release()
+    assert not collector.backtest_running
+    assert len(collector.run_backtests_now()) == 2
+
+
+def test_run_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app(paths, Settings(), clock, background=False)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        h = {"Authorization": f"Bearer {load_or_create_token(paths.api_token_file)}"}
+        collector: Collector = app.state.collector
+        history = _obs(T0 - timedelta(weeks=5), T0)
+        monkeypatch.setattr(collector, "user_observations", lambda bucket: history)
+        collector.backtest_boost = FAST
+        before = c.get("/api/forecast/backtest", headers=h).json()
+        assert before["running"] is False and before["run_now_at"] is None and before["cooldown_minutes"] == 5
+
+        ran = c.post("/api/forecast/backtest/run", headers=h)
+        assert ran.status_code == 200, ran.text
+        body = ran.json()
+        assert [r["bucket"] for r in body["reports"]] == [FIVE_HOUR, SEVEN_DAY]
+        assert body["running"] is False and body["run_now_at"] is not None
+
+        again = c.post("/api/forecast/backtest/run", headers=h)
+        assert again.status_code == 429 and again.headers["retry-after"] == "300"
+        assert "minutes old" in again.json()["detail"]
+
+        clock.advance(BACKTEST_MANUAL_COOLDOWN)
+        collector._backtest_lock.acquire()
+        try:
+            busy = c.post("/api/forecast/backtest/run", headers=h)
+            assert busy.status_code == 409
+            assert c.get("/api/forecast/backtest", headers=h).json()["running"] is True
+        finally:
+            collector._backtest_lock.release()
+        assert c.post("/api/forecast/backtest/run", headers=h).status_code == 200
+
+
+def _counts(sm: sessionmaker[Session]) -> tuple[int, int]:
+    with sm() as s:
+        fits = s.scalar(select(func.count(ForecastFitRow.id))) or 0
+        return fits, s.scalar(select(func.count(ForecastRow.id))) or 0
+
+
+def test_prune_deletes_whole_fits_past_the_retention(
+    collector: Collector, sm: sessionmaker[Session], clock: FakeClock
+) -> None:
+    collector.forecast_model(FIVE_HOUR)
+    collector.forecast_model(SEVEN_DAY)
+    clock.advance(timedelta(hours=1))
+    collector.forecast_model(FIVE_HOUR)
+    assert _counts(sm) == (3, 60)
+
+    clock.advance(FORECAST_RETENTION - timedelta(hours=1))  # the first two are exactly at the limit: kept
+    assert collector.prune_stored_forecasts() == 0
+    assert _counts(sm) == (3, 60)
+
+    clock.advance(timedelta(minutes=1))
+    assert collector.prune_stored_forecasts() == 40  # both buckets; the later fit keeps all its slots
+    assert _counts(sm) == (1, 20)
+    with sm() as s:
+        kept = s.scalars(select(ForecastFitRow)).one()
+        assert kept.ts_fitted == T0 + timedelta(hours=1)
+        assert set(s.scalars(select(ForecastRow.fit_id))) == {kept.id}
+
+
+def test_prune_never_changes_the_backtest(
+    collector: Collector, sm: sessionmaker[Session], clock: FakeClock
+) -> None:
+    """The retention covers every slot the backtest reads, and the scores themselves are kept."""
+    window = timedelta(weeks=BACKTEST_WEEKS)
+    assert window + FORECAST_STORE_HORIZON < FORECAST_RETENTION
+    collector.forecast_model(FIVE_HOUR)
+    collector.run_backtests()
+    before = collector.backtest_report(FIVE_HOUR)
+    clock.advance(window)
+    with sm() as s:
+        read = stored_forecasts(s, FIVE_HOUR, clock.now() - window, clock.now())
+    assert len(read) == 20
+    collector.prune_stored_forecasts()
+    with sm() as s:
+        assert stored_forecasts(s, FIVE_HOUR, clock.now() - window, clock.now()) == read
+    clock.advance(FORECAST_RETENTION)
+    assert collector.prune_stored_forecasts() == 20
+    assert before is not None and collector.backtest_report(FIVE_HOUR) == before
+
+
+def test_prune_is_due_at_start_then_daily(collector: Collector, clock: FakeClock) -> None:
+    assert collector.prune_due()
+    collector.prune_stored_forecasts()
+    assert not collector.prune_due()
+    clock.advance(timedelta(hours=23, minutes=59))
+    assert not collector.prune_due()
+    clock.advance(timedelta(minutes=1))
+    assert collector.prune_due()
+
+
+async def test_the_collector_loop_prunes_even_after_a_failed_backtest(
+    collector: Collector, sm: sessionmaker[Session], clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    collector.forecast_model(FIVE_HOUR)
+    clock.advance(FORECAST_RETENTION + timedelta(days=1))
+    attempts: list[int] = []
+
+    async def no_probe() -> None:
+        collector.last_probe_at = clock.now()
+
+    def failing_backtest() -> None:
+        attempts.append(1)
+        collector.last_backtest_at = clock.now()
+        raise RuntimeError("backtest failed")
+
+    monkeypatch.setattr(collector, "probe_once", no_probe)
+    monkeypatch.setattr(collector, "run_backtests", failing_backtest)
+    monkeypatch.setattr(collector, "settings", Settings(tick_seconds=0))
+    task = asyncio.create_task(collector.run_forever())
+    try:
+        async with asyncio.timeout(10):
+            while collector.last_prune_at is None or _counts(sm)[0]:
+                await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+    assert attempts == [1] and _counts(sm) == (0, 0)

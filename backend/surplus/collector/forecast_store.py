@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.orm import Session
 
 from surplus.db.models import ForecastBacktestRow, ForecastFitRow, ForecastRow
@@ -66,6 +67,19 @@ def stored_forecasts(
     return out
 
 
+def prune_forecasts(session: Session, before: datetime) -> tuple[int, int]:
+    """Delete every fit made before `before`, with all its slots. Backtest scores are kept.
+    Returns the number of (fits, slot rows) deleted."""
+    old = select(ForecastFitRow.id).where(ForecastFitRow.ts_fitted < before)
+    no_sync = {"synchronize_session": False}
+    # The slots first, by hand, so that the count is known; the foreign key would cascade anyway.
+    slots = session.execute(delete(ForecastRow).where(ForecastRow.fit_id.in_(old)), execution_options=no_sync)
+    fits = session.execute(
+        delete(ForecastFitRow).where(ForecastFitRow.ts_fitted < before), execution_options=no_sync
+    )
+    return cast(CursorResult[Any], fits).rowcount, cast(CursorResult[Any], slots).rowcount
+
+
 def forecast_fit_count(session: Session, bucket: str, since: datetime) -> int:
     return int(
         session.scalar(
@@ -90,6 +104,8 @@ def save_backtest(session: Session, report: BacktestReport) -> None:
                 p90_loss=s.p90_loss,
                 points=s.points,
                 fits=s.fits,
+                scored_start=report.scored_start,
+                scored_end=report.scored_end,
             )
         )
 
@@ -114,6 +130,8 @@ def latest_backtest(session: Session, bucket: str) -> BacktestReport | None:
         start=first.period_start,
         weeks=first.weeks,
         scores=tuple(ModelScore(r.model, r.p50_loss, r.p90_loss, r.points, r.fits) for r in rows),
+        scored_start=first.scored_start,
+        scored_end=first.scored_end,
     )
 
 

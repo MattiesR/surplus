@@ -32,6 +32,8 @@ runs_app = typer.Typer(
 app.add_typer(runs_app, name="runs")
 telegram_app = typer.Typer(help="Telegram bot for your phone (Phase 6, ADR 0026).", no_args_is_help=True)
 app.add_typer(telegram_app, name="telegram")
+ntfy_app = typer.Typer(help="ntfy pushes to your phone (Phase 6, ADR 0032).", no_args_is_help=True)
+app.add_typer(ntfy_app, name="ntfy")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -598,6 +600,89 @@ def telegram_status() -> None:
     )
 
 
+@telegram_app.command("test")
+def telegram_test() -> None:
+    """Send one test message to the paired chat, or say why not. Works while the server is down."""
+    from surplus.notify import pairing, ping, telegram_api
+    from surplus.secrets import TELEGRAM_TOKEN, read_secret
+
+    owner = _with_session(pairing.paired)
+    token = read_secret(Paths.from_env().secrets_file, TELEGRAM_TOKEN)
+    try:
+        sent_to = asyncio.run(ping.send_test(token, owner, telegram_api.HttpTelegramApi))
+    except ping.NotSentError as exc:
+        typer.secho(f"Not sent: {exc}", fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Sent a test message to {sent_to.name or 'the paired chat'}.")
+
+
+@ntfy_app.command("url")
+def ntfy_url() -> None:
+    """Store your ntfy topic URL in secrets.env (typed hidden; never printed or logged). Turns pushes on."""
+    import getpass
+
+    from surplus.notify.ntfy import parse_url
+    from surplus.secrets import NTFY_URL, write_secret
+
+    paths = Paths.from_env()
+    paths.ensure()
+    value = getpass.getpass("ntfy topic URL, e.g. https://ntfy.sh/<long random topic> (hidden): ").strip()
+    try:
+        parse_url(value)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    write_secret(paths.secrets_file, NTFY_URL, value)
+    typer.echo(
+        f"Saved {NTFY_URL} in {paths.secrets_file} (0600). The running server pushes from now on;"
+        " `surplus ntfy test` sends a test push."
+    )
+
+
+@ntfy_app.command("test")
+def ntfy_test() -> None:
+    """Send a test push to the stored topic."""
+    from surplus.notify import messages as msg
+    from surplus.notify.ntfy import HttpNtfyApi, NtfyError
+    from surplus.secrets import NTFY_URL, read_secret
+
+    url = read_secret(Paths.from_env().secrets_file, NTFY_URL)
+    if not url:
+        typer.echo("No ntfy URL stored (surplus ntfy url).", err=True)
+        raise typer.Exit(1)
+
+    async def send() -> None:
+        api = HttpNtfyApi(url)
+        try:
+            await api.publish(msg.Push("Surplus", "Test push: ntfy works.", tags=("tada",)))
+        finally:
+            await api.aclose()
+
+    try:
+        asyncio.run(send())
+    except (ValueError, NtfyError) as exc:
+        typer.echo(f"The test push failed: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo("Sent. It should be on your phone now.")
+
+
+@ntfy_app.command("off")
+def ntfy_off() -> None:
+    """Remove the ntfy URL from secrets.env: pushes stop at once."""
+    from surplus.secrets import NTFY_URL, remove_secret
+
+    had = remove_secret(Paths.from_env().secrets_file, NTFY_URL)
+    typer.echo("ntfy pushes off." if had else "No ntfy URL was stored.")
+
+
+@ntfy_app.command("status")
+def ntfy_status() -> None:
+    """Is an ntfy URL stored? (The URL itself is never shown.)"""
+    from surplus.secrets import NTFY_URL, has_secret
+
+    stored = has_secret(Paths.from_env().secrets_file, NTFY_URL)
+    typer.echo("ntfy: on (URL stored)" if stored else "ntfy: off (surplus ntfy url)")
+
+
 @app.command()
 def forecast(
     risk: Annotated[
@@ -808,6 +893,53 @@ def simulate(
             )
     if incidents:
         raise typer.Exit(1)
+
+
+@app.command("simulate-cost-fit")
+def simulate_cost_fit(
+    profile: Annotated[
+        str, typer.Option(help="light, heavy-weekday, irregular, deadline-weeks or all")
+    ] = "all",
+    chat_share: Annotated[
+        str, typer.Option(help="comma-separated shares of usage the logs cannot see, each 0-0.9")
+    ] = "0,0.15,0.3,0.5",
+    seeds: Annotated[int, typer.Option(help="seeds per cell (1..N)", min=1, max=50)] = 5,
+    weeks: Annotated[int, typer.Option(min=1, max=12)] = 4,
+    reading_every: Annotated[
+        int,
+        typer.Option(help="15-min slots between paired readings (1 = the collector's 15 min)", min=1, max=24),
+    ] = 1,
+) -> None:
+    """Measure how much the invisible-usage filter improves the weekly cost coefficient (ADR 0027, 0033).
+
+    Synthetic logs, whole-percent readings and chat usage the logs cannot see; the production cost fit runs
+    with and without the filter, with and without the probe's surface breakdown. Spends no quota.
+    """
+    from surplus.simulator.cost_fit import format_table, summarise
+    from surplus.simulator.profiles import PROFILES, STRESS_PROFILES
+
+    known = {**PROFILES, **STRESS_PROFILES}
+    names = list(known) if profile == "all" else [profile]
+    if any(n not in known for n in names):
+        raise typer.BadParameter(f"unknown profile {profile}; choose from {', '.join(known)} or all")
+    try:
+        shares = [float(x) for x in chat_share.split(",") if x.strip()]
+    except ValueError as exc:
+        raise typer.BadParameter(f"chat shares must be numbers: {chat_share}") from exc
+    if not shares or any(not 0 <= s <= 0.9 for s in shares):
+        raise typer.BadParameter("chat shares must be between 0 and 0.9")
+    cells = [
+        summarise(known[name], share, surfaces, range(1, seeds + 1), weeks=weeks, reading_every=reading_every)
+        for name in names
+        for share in shares
+        for surfaces in (True, False)
+    ]
+    typer.echo(format_table(cells))
+    typer.echo(
+        "plain = fit without the filter, filter = with it (ADR 0027). Ratio = estimated / true cost of the "
+        "logged usage (> 1 over-estimates spend, the safe side). lowc = fits flagged low_confidence. "
+        "caught = dirty windows dropped, false = clean windows dropped per seed."
+    )
 
 
 @app.command()

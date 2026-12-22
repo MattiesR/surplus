@@ -81,7 +81,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -157,7 +157,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -251,7 +251,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -331,7 +331,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -410,7 +410,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -489,7 +489,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -577,7 +577,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       },
@@ -662,7 +662,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -741,7 +741,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -919,7 +919,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -981,7 +981,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1058,7 +1058,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1120,7 +1120,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1182,7 +1182,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1236,7 +1236,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -1305,7 +1305,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1367,7 +1367,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1429,7 +1429,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1491,7 +1491,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1564,7 +1564,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -2127,6 +2127,52 @@
         }
       }
     },
+    "/api/cost-model/history": {
+      "get": {
+        "tags": [
+          "cost-model"
+        ],
+        "summary": "Get Cost Model History",
+        "description": "How R\u00b2, the low-confidence flag and the coefficients moved from refit to refit, per bucket.",
+        "operationId": "get_cost_model_history_api_cost_model_history_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 365,
+              "minimum": 1,
+              "default": 90,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostModelHistoryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/forecast/backtest": {
       "get": {
         "tags": [
@@ -2144,6 +2190,34 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/forecast/backtest/run": {
+      "post": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Run Backtest",
+        "description": "Run the daily backtest now (plan \u00a76.2). CPU only, no quota; one at a time, a few minutes apart.",
+        "operationId": "run_backtest_api_forecast_backtest_run_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "running"
+          },
+          "429": {
+            "description": "too soon"
           }
         }
       }
@@ -2333,6 +2407,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TelegramOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/telegram/test": {
+      "post": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Send Test",
+        "description": "Send one test message to the paired chat. 409: no token or not paired; 502: Telegram failed.",
+        "operationId": "send_test_api_telegram_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramTestOut"
                 }
               }
             }
@@ -2626,6 +2722,28 @@
               }
             ],
             "title": "Next Run At"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "description": "a backtest is computing right now"
+          },
+          "run_now_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Now At",
+            "description": "when 'Run now' is allowed again (a few minutes after the last backtest); null = now"
+          },
+          "cooldown_minutes": {
+            "type": "number",
+            "title": "Cooldown Minutes"
           }
         },
         "type": "object",
@@ -2634,7 +2752,10 @@
           "live_model",
           "min_points",
           "refresh_hours",
-          "next_run_at"
+          "next_run_at",
+          "running",
+          "run_now_at",
+          "cooldown_minutes"
         ],
         "title": "BacktestOut"
       },
@@ -2680,6 +2801,28 @@
           "scores"
         ],
         "title": "BucketBacktestOut"
+      },
+      "BucketHistoryOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "title": "Bucket"
+          },
+          "fits": {
+            "items": {
+              "$ref": "#/components/schemas/CostModelFitOut"
+            },
+            "type": "array",
+            "title": "Fits",
+            "description": "oldest first; at most one per nightly refit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "fits"
+        ],
+        "title": "BucketHistoryOut"
       },
       "BucketOut": {
         "properties": {
@@ -3174,7 +3317,13 @@
           },
           "n_windows": {
             "type": "integer",
-            "title": "N Windows"
+            "title": "N Windows",
+            "description": "windows the fit used (after any were left out)"
+          },
+          "dropped_windows": {
+            "type": "integer",
+            "title": "Dropped Windows",
+            "description": "windows left out for invisible usage (weekly fits, ADR 0027)"
           },
           "low_confidence": {
             "type": "boolean",
@@ -3210,12 +3359,39 @@
           "fitted_at",
           "r2",
           "n_windows",
+          "dropped_windows",
           "low_confidence",
           "reasons",
           "weights",
           "coefficients"
         ],
         "title": "CostModelFitOut"
+      },
+      "CostModelHistoryOut": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "r2_threshold": {
+            "type": "number",
+            "title": "R2 Threshold"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/BucketHistoryOut"
+            },
+            "type": "array",
+            "title": "Buckets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "r2_threshold",
+          "buckets"
+        ],
+        "title": "CostModelHistoryOut"
       },
       "CostModelOut": {
         "properties": {
@@ -6196,6 +6372,20 @@
           "paired"
         ],
         "title": "TelegramOut"
+      },
+      "TelegramTestOut": {
+        "properties": {
+          "sent_to": {
+            "type": "string",
+            "title": "Sent To",
+            "description": "the name of the paired chat; may be empty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sent_to"
+        ],
+        "title": "TelegramTestOut"
       },
       "ValidationError": {
         "properties": {

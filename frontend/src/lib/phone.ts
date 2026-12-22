@@ -1,4 +1,4 @@
-import type { Telegram } from "../api/client";
+import type { Telegram, TelegramTest } from "../api/client";
 
 /** One line about the Telegram bot's state (ADR 0026), and what to do next. */
 export function phoneStatus(t: Telegram): string {
@@ -9,4 +9,9 @@ export function phoneStatus(t: Telegram): string {
   return t.connected
     ? `Paired${who} since ${since}. Run reports, questions and alerts go to your phone.`
     : `Paired${who} since ${since}, but Telegram cannot be reached right now.`;
+}
+
+/** What the Phone card says after a test message went out. */
+export function testSent(r: TelegramTest): string {
+  return `Test message sent to ${r.sent_to || "the paired chat"}. Check your phone.`;
 }

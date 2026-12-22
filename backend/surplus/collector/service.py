@@ -7,7 +7,9 @@ schedule, and answers the dashboard's queries.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
+import threading
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
@@ -20,6 +22,7 @@ from surplus.collector import reset_watcher
 from surplus.collector.forecast_store import (
     latest_backtest,
     latest_backtest_at,
+    prune_forecasts,
     save_backtest,
     save_forecast,
     stored_forecasts,
@@ -39,6 +42,7 @@ from surplus.collector.store import (
     IngestStats,
     buckets_with_readings,
     cost_model_buckets,
+    cost_model_history,
     cost_model_inputs,
     ingest_logs,
     insert_readings,
@@ -100,9 +104,29 @@ CONVERSION_HISTORY = timedelta(weeks=4)  # recent enough for today's plan and mo
 CONVERSION_REFRESH = timedelta(hours=1)
 # Every fit stores what it forecast for the next 5 hours, the backtest horizon (ADR 0028).
 FORECAST_STORE_HORIZON = timedelta(hours=5)
+# Stored forecasts are deleted after 8 weeks: twice what the backtest reads, and as long as the history the
+# models are fitted on (ADR 0028). Must stay longer than BACKTEST_WEEKS plus FORECAST_STORE_HORIZON.
+FORECAST_RETENTION = timedelta(weeks=8)
+FORECAST_PRUNE_EVERY = timedelta(hours=24)
 # Backtest v1 against v2 (plan §6.2) once a day, for the buckets the plan uses.
 BACKTEST_EVERY = timedelta(hours=24)
 BACKTEST_BUCKETS = (FIVE_HOUR, SEVEN_DAY)
+# A backtest started by hand (dashboard) waits this long after the previous one: new data only arrives per
+# 15-minute slot, and each run refits v2 on 4 weeks of history (CPU only, never quota).
+BACKTEST_MANUAL_COOLDOWN = timedelta(minutes=5)
+
+
+class BacktestBusyError(Exception):
+    """A backtest is already running."""
+
+
+class BacktestCooldownError(Exception):
+    """The previous backtest is too recent for another one by hand."""
+
+    def __init__(self, ready_at: datetime) -> None:
+        minutes = int(BACKTEST_MANUAL_COOLDOWN.total_seconds() // 60)
+        super().__init__(f"the last backtest is less than {minutes} minutes old")
+        self.ready_at = ready_at
 
 
 class Collector:
@@ -124,7 +148,11 @@ class Collector:
         # A fit without coefficients stores nothing; remember the attempt so it is not retried every tick.
         self.last_cost_fit_at: datetime | None = None
         self.last_backtest_at: datetime | None = None
+        # Goes up after every stored backtest run, so cached v2 backtest scores know to refresh (T-039).
+        self.backtest_version = 0
+        self.last_prune_at: datetime | None = None
         self.backtest_boost: BoostConfig = DEFAULT_BOOST
+        self._backtest_lock = threading.Lock()  # the daily job and the dashboard button never overlap
         self._baselines: dict[str, SeasonalBaseline] = {}
         self._histories: dict[str, UsageHistory] = {}
         self._conversion: tuple[datetime, Conversion | None] | None = None
@@ -211,8 +239,11 @@ class Collector:
                     await self.probe_once()
                 if self.cost_model_due():
                     await asyncio.to_thread(self.refit_cost_models)
-                if self.backtest_due():
-                    await asyncio.to_thread(self.run_backtests)
+                if self.backtest_due() and not self.backtest_running:
+                    with contextlib.suppress(BacktestBusyError):  # started by hand in the meantime
+                        await asyncio.to_thread(self.run_backtests)
+                if self.prune_due():
+                    await asyncio.to_thread(self.prune_stored_forecasts)
             except Exception:  # the loop must survive anything; errors are logged with context
                 log.exception("collector.tick_failed")
             await asyncio.sleep(self.settings.tick_seconds)
@@ -266,6 +297,11 @@ class Collector:
         with self.sm() as session:
             fits = [latest_cost_model(session, b) for b in cost_model_buckets(session)]
         return [f for f in fits if f is not None]
+
+    def cost_model_history(self, days: int) -> list[CostModelFit]:
+        """Every fit stored in the last `days` days, per bucket and oldest first."""
+        with self.sm() as session:
+            return cost_model_history(session, self.clock.now() - timedelta(days=days))
 
     def last_cost_fit_attempt(self) -> datetime | None:
         """When a refit last ran (stored or in this process; a fit without coefficients stores nothing)."""
@@ -396,14 +432,49 @@ class Collector:
 
     # ------------------------------------------------------------------ backtest (plan §6.2)
 
-    def backtest_due(self) -> bool:
+    def _last_backtest_attempt(self) -> datetime | None:
         with self.sm() as session:
             stored = latest_backtest_at(session)
         attempts = [t for t in (stored, self.last_backtest_at) if t is not None]
-        return not attempts or self.clock.now() - max(attempts) >= BACKTEST_EVERY
+        return max(attempts, default=None)
+
+    def backtest_due(self) -> bool:
+        last = self._last_backtest_attempt()
+        return last is None or self.clock.now() - last >= BACKTEST_EVERY
+
+    @property
+    def backtest_running(self) -> bool:
+        return self._backtest_lock.locked()
+
+    def backtest_ready_at(self) -> datetime | None:
+        """When a backtest may be started by hand again; None if it may start now (cooldown only)."""
+        last = self._last_backtest_attempt()
+        if last is None or self.clock.now() - last >= BACKTEST_MANUAL_COOLDOWN:
+            return None
+        return last + BACKTEST_MANUAL_COOLDOWN
+
+    def run_backtests_now(self) -> list[BacktestReport]:
+        """The dashboard's "Run now": the daily backtest, at once, unless one runs or ran minutes ago."""
+        if self.backtest_running:
+            raise BacktestBusyError("a backtest is already running")
+        ready_at = self.backtest_ready_at()
+        if ready_at is not None:
+            raise BacktestCooldownError(ready_at)
+        log.info("forecast.backtest_requested", by="user")
+        return self.run_backtests()
 
     def run_backtests(self) -> list[BacktestReport]:
-        """Backtest v1 against v2 over the last 4 weeks, score the stored v1 forecasts, store the scores."""
+        """Backtest v1 against v2 over the last 4 weeks, score the stored v1 forecasts, store the scores.
+
+        Raises `BacktestBusyError` if another backtest is running (one at a time, whoever started it)."""
+        if not self._backtest_lock.acquire(blocking=False):
+            raise BacktestBusyError("a backtest is already running")
+        try:
+            return self._run_backtests()
+        finally:
+            self._backtest_lock.release()
+
+    def _run_backtests(self) -> list[BacktestReport]:
         now = self.clock.now()
         self.last_backtest_at = now
         reports: list[BacktestReport] = []
@@ -425,12 +496,29 @@ class Collector:
                 },
             )
             reports.append(report)
+        self.backtest_version += 1
         self.bus.publish(Event("forecast.backtested", {"buckets": [r.bucket for r in reports]}))
         return reports
 
     def backtest_report(self, bucket: str) -> BacktestReport | None:
         with self.sm() as session:
             return latest_backtest(session, bucket)
+
+    # ------------------------------------------------------------------ retention (ADR 0028)
+
+    def prune_due(self) -> bool:
+        """At daemon start, then once a day. Not stored: a prune with nothing to delete is cheap."""
+        return self.last_prune_at is None or self.clock.now() - self.last_prune_at >= FORECAST_PRUNE_EVERY
+
+    def prune_stored_forecasts(self) -> int:
+        """Delete stored forecasts older than FORECAST_RETENTION. Returns the number of slot rows deleted."""
+        now = self.clock.now()
+        self.last_prune_at = now  # before the work, so that a failure is retried tomorrow, not every tick
+        before = now - FORECAST_RETENTION
+        with self.sm.begin() as session:
+            fits, slots = prune_forecasts(session, before)
+        log.info("forecast.pruned", before=before.isoformat(), fits=fits, slots=slots)
+        return slots
 
     def activity(self, recent_jump: timedelta = RECENT_JUMP) -> Activity:
         """Is the user working right now? (plan §6.3)"""

@@ -14,6 +14,11 @@
   --series-manual: #338ced; /* slot 1 blue */
   --series-invisible: #e76624; /* slot 2 orange */
   --series-agent: #00a888; /* slot 3 aqua */
+  /* Model families (cost model history): categorical slots 1-4, validated in this order in both modes. */
+  --family-haiku: #338ced;
+  --family-sonnet: #e76624;
+  --family-opus: #00a888;
+  --family-other: #d28e05;
   --status-good: #0aac23;
   --status-warning: #fbb315;
   --status-critical: #dc3c3d;
@@ -34,6 +39,10 @@
     --series-manual: #257de0;
     --series-invisible: #f47230;
     --series-agent: #00b894;
+    --family-haiku: #257de0;
+    --family-sonnet: #f47230;
+    --family-opus: #00b894;
+    --family-other: #f2a600;
     --focus: #1b64be;
   }
 }

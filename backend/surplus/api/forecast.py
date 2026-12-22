@@ -2,18 +2,30 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import asyncio
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
-from surplus.collector.service import BACKTEST_BUCKETS, BACKTEST_EVERY, Collector
+from surplus import preferences
+from surplus.collector.service import (
+    BACKTEST_BUCKETS,
+    BACKTEST_EVERY,
+    BACKTEST_MANUAL_COOLDOWN,
+    BacktestBusyError,
+    BacktestCooldownError,
+    Collector,
+)
+from surplus.domain.models import FIVE_HOUR
+from surplus.planning import PlanService
 from surplus.predictor.backtest import MIN_POINTS, V1, V1_STORED, V2
+from surplus.predictor.promotion import ForecastModel
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
 
 DESCRIPTIONS = {
-    V1: "Seasonal baseline (live), refitted daily in the backtest",
+    V1: "Seasonal baseline, refitted daily in the backtest",
     V2: "Contextual gradient-boosted model, refitted weekly in the backtest",
     V1_STORED: "The forecasts Surplus actually made and stored",
 }
@@ -40,14 +52,45 @@ class BucketBacktestOut(BaseModel):
 
 class BacktestOut(BaseModel):
     reports: list[BucketBacktestOut]
-    live_model: str  # the model the plan uses
+    live_model: str  # the model the plan uses for the next 5 h of the 5-hour bucket (ADR 0029, 0031)
     min_points: int
     refresh_hours: float
     next_run_at: datetime | None
+    running: bool = Field(description="a backtest is computing right now")
+    run_now_at: datetime | None = Field(
+        description="when 'Run now' is allowed again (a few minutes after the last backtest); null = now"
+    )
+    cooldown_minutes: float
 
 
 @router.get("/backtest")
 def get_backtest(request: Request) -> BacktestOut:
+    return _report(request)
+
+
+@router.post("/backtest/run", responses={409: {"description": "running"}, 429: {"description": "too soon"}})
+async def run_backtest(request: Request) -> BacktestOut:
+    """Run the daily backtest now (plan §6.2). CPU only, no quota; one at a time, a few minutes apart."""
+    collector: Collector = request.app.state.collector
+    try:
+        await asyncio.to_thread(collector.run_backtests_now)
+    except BacktestBusyError as exc:
+        raise HTTPException(409, "A backtest is already running.") from exc
+    except BacktestCooldownError as exc:
+        retry = max(1, int((exc.ready_at - collector.clock.now()).total_seconds()))
+        raise HTTPException(
+            429,
+            f"The last backtest is less than {_minutes(BACKTEST_MANUAL_COOLDOWN)} minutes old.",
+            headers={"Retry-After": str(retry)},
+        ) from exc
+    return await asyncio.to_thread(_report, request)
+
+
+def _minutes(delta: timedelta) -> int:
+    return int(delta.total_seconds() // 60)
+
+
+def _report(request: Request) -> BacktestOut:
     collector: Collector = request.app.state.collector
     reports: list[BucketBacktestOut] = []
     for bucket in BACKTEST_BUCKETS:
@@ -76,10 +119,17 @@ def get_backtest(request: Request) -> BacktestOut:
             )
         )
     last = max((r.computed_at for r in reports), default=collector.last_backtest_at)
+    planner: PlanService = request.app.state.planner
+    with planner.sm() as session:
+        preferred = preferences.forecast_model(session)
+    live = V2 if preferred is ForecastModel.V2 and planner.verdict(FIVE_HOUR).eligible else V1
     return BacktestOut(
         reports=reports,
-        live_model=V1,
+        live_model=live,
         min_points=MIN_POINTS,
         refresh_hours=BACKTEST_EVERY.total_seconds() / 3600,
         next_run_at=None if last is None else last + BACKTEST_EVERY,
+        running=collector.backtest_running,
+        run_now_at=collector.backtest_ready_at(),
+        cooldown_minutes=BACKTEST_MANUAL_COOLDOWN.total_seconds() / 60,
     )

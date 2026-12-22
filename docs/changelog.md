@@ -1,8 +1,76 @@
 # Changelog
 
+## Unreleased — v2 forecast connected to the promotion path · 2026-12-21
+
+**Added**
+- r14's contextual v2 model is now behind the promotion path (ADR 0031).
+  - Once the daily backtest shows v2 winning over the last 4 weeks, you can promote it by hand.
+  - While it keeps winning, it forecasts the next 5 hours of the plan.
+- Backtests now record which slots they actually scored (migration 0009), so "covers the last 4 weeks" is
+  checked against real data. Older backtest rows cannot qualify; the next daily run replaces them.
+
+**Fixed**
+- The backtest card's "(live)" marker now follows the model the plan actually uses. Before, it always
+  showed v1.
+
+## Unreleased — cache the v2 backtest between plans (T-039) · 2026-12-21
+
+**Changed**
+- The plan no longer fetches v2's backtest score twice on every computation (after every ingest tick and on
+  every dashboard, Telegram and chat request). `PlanService.backtests` (`BacktestCache`) keeps the score per
+  bucket and fetches it again when the collector stores a new backtest run (`Collector.backtest_version`),
+  after 15 minutes (`BACKTEST_CACHE_TTL`), when the clock goes backwards, or when you change the forecast
+  model by hand (`PUT /api/forecast/model` clears it). The gate still runs on every plan against the
+  current time, so the 24-hour age limit is exact. A failed fetch is not cached. See ADR 0029, amendment.
+
+## Unreleased — retention for stored forecasts (T-032) · 2026-12-22
+
+**Changed**
+- Stored forecasts older than 8 weeks are deleted once a day and at daemon start (ADR 0028, point 6). The
+  backtest reads only the last 4 weeks, so its scores do not change. Backtest scores are kept.
+
+## Unreleased — Cost-model fit history · 2026-12-22
+
+**Added**
+- A "Cost model history" card on the dashboard (T-029). For each bucket it charts every daily fit of the last
+  90 days: R² against the 0.70 threshold, and the cost per million weighted tokens of each model family that was
+  measured at least once. Low-confidence fits and price-ratio priors are drawn hollow. A line per bucket says how
+  many fits were trusted and how far each cost moved between the first and the latest trusted fit. There is a
+  table view with the reasons each fit gave, and the card updates when a new fit is stored.
+- `GET /api/cost-model/history?days=90` (1-365) returns every stored fit per bucket, oldest first. It reads the
+  existing `cost_model` table; there is no migration and no change to how the cost model is fitted or used.
+
+## Unreleased — Phase 6: ntfy pushes · 2026-12-22
+
+**Added**
+- Optional ntfy pushes (ADR 0032). They are off until `NTFY_URL` is in `secrets.env` (`surplus ntfy url`).
+  - They carry run reports, each open question with its options, and alerts: a project paused by the circuit
+    breaker, a failed run, limit readings stale for 24 h (and when they are back), and idle agents waiting for
+    you (at most every 6 hours).
+  - They use the same texts as Telegram. They are one-way, with no buttons.
+  - HTTPS only. The URL is never logged or printed, and send errors keep only the error type or HTTP status.
+  - Setting, changing or removing the URL needs no restart.
+- `surplus ntfy url|test|status|off`.
+
+## Unreleased — the weekly cost filter, measured (T-028) · 2026-12-22
+
+**Added**
+- A cost-fit simulator (`simulator/cost_fit.py`, `surplus simulate-cost-fit`, ADR 0033). It feeds synthetic
+  logs, whole-percent weekly readings and chat usage the logs cannot see into the production cost fit, with
+  and without the invisible-usage filter (ADR 0027), and scores both against the known coefficients.
+- Results: with 30% chat the plain weekly fit over-estimates spend by 24-33%. With the probe's surface
+  breakdown the filter removes 35-54% of that (busy profiles), and 10-15% without it. It never dropped a
+  clean window or went below the truth on average. With 15-min windows, whole-percent rounding keeps every
+  weekly fit low-confidence (R² ≤ 0.13), filter or not. With 3-hour windows the fit is trustworthy, and the
+  filter removes 74-85% of the error.
+
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**
+- Forecast backtest card: a **Run now** button recomputes the v1/v2 backtest at once instead of waiting for
+  the daily job (`POST /api/forecast/backtest/run`). It uses CPU only, no Claude quota. One backtest runs at a
+  time (409 while the daily job or another click is computing) and a new one by hand waits 5 minutes after
+  the last (429 with `Retry-After`). The Forecast model card and the plan refresh afterwards.
 - A Telegram bot (ADR 0026). It uses long polling, so it needs no public URL or open port.
   - It sends run reports with Merge and Discard buttons. Both ask again; the confirmation works for 5 minutes.
   - It sends agent questions with their options as buttons. A text reply answers in your own words, into
@@ -20,8 +88,15 @@
 - It reports failed runs. Replying "revise: …" to a run report adds a P1 task for the change.
 - `surplus runs list [--waiting]|show N [--diff]|merge N|discard N`: review runs from the terminal, with the
   same checks as the dashboard (clean tree, right branch, a confirmation before discarding).
+- `surplus telegram test` and "Send a test message" on the Phone card: one test message to the paired chat, or
+  the reason why not (no token, not paired, Telegram unreachable, or Telegram's own refusal).
 - `surplus telegram token|pair|unpair|status|digest`. The token is typed hidden and stored only in
   `secrets.env`.
+- A Cost model card on the dashboard (T-027). For each bucket it shows the R² against the 0.70 threshold, how
+  many windows the fit used and how many it left out for invisible usage (ADR 0027), each reason the fit gave,
+  what a low-confidence flag changes, and the coefficients (% per million input-token equivalents, fit or
+  prior). `GET /api/cost-model` gains `dropped_windows`. It is read back from the stored reasons, so it needs
+  no schema change and works for fits stored before this change.
 
 **Changed**
 - "nothing to run" now counts why: tasks waiting for your review, for an answer, proposed tasks to accept,

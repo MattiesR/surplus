@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { BucketBacktest } from "../api/client";
-import { loss, verdict } from "./ForecastBacktest";
+import type { Backtest, BucketBacktest } from "../api/client";
+import { loss, runNow, verdict } from "./ForecastBacktest";
 
 function report(v1: number, v2: number, points: number, v2Better: boolean): BucketBacktest {
   const score = (model: string, sum: number) => ({
@@ -44,5 +44,36 @@ describe("verdict", () => {
   });
   it("keeps v1 when v2 is worse", () => {
     expect(verdict(report(1, 1.25, 600, false), 500)).toContain("v2 +25% loss");
+  });
+});
+
+describe("runNow", () => {
+  const now = new Date("2026-12-21T12:00:00Z");
+  const data = (over: Partial<Backtest> = {}): Backtest => ({
+    reports: [],
+    live_model: "v1",
+    min_points: 500,
+    refresh_hours: 24,
+    next_run_at: null,
+    running: false,
+    run_now_at: null,
+    cooldown_minutes: 5,
+    ...over,
+  });
+  it("allows a run when nothing runs and the cooldown is over", () => {
+    expect(runNow(data(), false, now)).toMatchObject({ enabled: true });
+    expect(runNow(data({ run_now_at: "2026-12-21T11:59:00Z" }), false, now).enabled).toBe(true);
+  });
+  it("waits while a backtest runs, here or in the background", () => {
+    expect(runNow(data(), true, now)).toMatchObject({ enabled: false, hint: expect.stringContaining("Running") });
+    expect(runNow(data({ running: true }), false, now).hint).toContain("background");
+    expect(runNow(undefined, false, now).enabled).toBe(false);
+  });
+  it("names the wait during the cooldown", () => {
+    expect(runNow(data({ run_now_at: "2026-12-21T12:04:00Z" }), false, now)).toEqual({
+      enabled: false,
+      hint: "Just ran: again in 4m (at most every 5 min).",
+    });
+    expect(runNow(data({ run_now_at: "2026-12-21T12:00:30Z" }), false, now).hint).toContain("under a minute");
   });
 });

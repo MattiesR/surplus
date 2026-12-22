@@ -11,7 +11,7 @@ Callback data (at most 64 bytes, Telegram's limit):
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from surplus.notify.telegram_api import Button
@@ -300,6 +300,7 @@ STALE_TEXT = (
     "Check `surplus doctor` on the computer."
 )
 FRESH_TEXT = "✅ Limit readings are back."
+TEST_TEXT = "✅ Test message from Surplus. Run reports, questions and alerts arrive in this chat."
 
 
 def failed_text(run_id: int, project_name: str, task: str, error: str | None) -> str:
@@ -320,3 +321,64 @@ def revise_title(run_id: int, task_id: str | None, wanted: str) -> str:
     """A backlog title (at most 300 characters) for a revision asked from the phone."""
     head = f"Revise r{run_id}" + (f" ({task_id})" if task_id else "") + ": "
     return head + _label(wanted, 300 - len(head))
+
+
+def paused_text(project_name: str, reason: str) -> str:
+    return (
+        f"⚠️ {project_name} is paused: {reason}. Look at its runs, then set it active again in the dashboard."
+    )
+
+
+# ------------------------------------------------------------------ one-way pushes (ntfy, ADR 0032)
+
+
+@dataclass(frozen=True)
+class Push:
+    """A one-way notification: no buttons, so every text says where to act instead."""
+
+    title: str
+    message: str
+    priority: int = 3  # ntfy's scale: 1 min, 3 default, 5 max
+    tags: tuple[str, ...] = ()  # ntfy turns known tags (emoji short codes) into icons
+
+
+def run_push(v: RunView) -> Push:
+    waiting = v.state == "awaiting_feedback"
+    body = run_text(replace(v, questions=0))
+    if v.questions:
+        body += f"\n\nQuestions for you: {v.questions}, each in its own push."
+    if waiting:
+        body += "\n\nMerge or discard it in the dashboard, in Telegram or with `surplus runs`."
+    what = "waits for review" if waiting else v.state.replace("_", " ")
+    return Push(
+        title=f"Surplus · r{v.run_id} {what} · {v.project_name}",
+        message=body,
+        tags=("robot",),
+    )
+
+
+def question_push(
+    project_name: str,
+    run_id: int,
+    question_id: str,
+    text: str,
+    options: tuple[str, ...],
+    recommended: str | None,
+) -> Push:
+    lines = [text]
+    if options:
+        lines.append("\n".join(f"• {_label(o, 200)}" for o in options[:6]))
+    if recommended:
+        lines.append(f"Recommended: {recommended}")
+    lines.append("Answer it in the dashboard's Inbox or in Telegram; until then its task waits.")
+    return Push(
+        title=f"Surplus · {project_name} · r{run_id} {question_id}",
+        message="\n\n".join(lines),
+        priority=4,
+        tags=("question",),
+    )
+
+
+def alert_push(text: str, *, priority: int = 4, tags: tuple[str, ...] = ("warning",)) -> Push:
+    """An alert (paused project, failed run, stale readings, idle agents): its text says it all."""
+    return Push(title="Surplus", message=text, priority=priority, tags=tags)

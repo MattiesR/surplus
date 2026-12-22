@@ -4,6 +4,8 @@ pure `optimizer.planner.plan`. A thin shell: every number it passes on is logged
 
 from __future__ import annotations
 
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -35,6 +37,9 @@ from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
 
 log = structlog.get_logger(__name__)
 WEEK = timedelta(weeks=1)
+# How long a fetched v2 backtest score is reused between plan computations (T-039). A new stored backtest
+# refreshes it at once; this only bounds how long a change the collector does not announce can go unseen.
+BACKTEST_CACHE_TTL = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,70 @@ def _fitted(fit: CostModelFit | None) -> dict[str, float] | None:
     }
 
 
+@dataclass(frozen=True)
+class _CachedScore:
+    score: BacktestScore | None
+    fetched_at: datetime
+    version: int
+
+
+class BacktestCache:
+    """v2's backtest score per bucket, kept between plan computations (T-039).
+
+    The score is computed on demand (owner decision T-015 r12 Q1), and every plan asks for it twice: once per
+    bucket, after every ingest tick and on every dashboard, Telegram and chat request. It only changes when a
+    backtest runs, so it is fetched again when the collector stored a new backtest run (`version` moved), when
+    it is older than `ttl`, when the clock went backwards, or after `clear()` (the user changes the model by
+    hand). Only the score is kept:
+    the gate (`promotion.evaluate`) still runs on every plan against the current time, so the 24-hour age
+    limit and the 4-week coverage rule are exact. A failed fetch is not cached.
+    """
+
+    def __init__(
+        self,
+        model: ContextualForecaster,
+        clock: Clock,
+        version: Callable[[], int],
+        ttl: timedelta = BACKTEST_CACHE_TTL,
+    ) -> None:
+        self.model, self.clock, self.version, self.ttl = model, clock, version, ttl
+        self._entries: dict[str, _CachedScore] = {}
+        self._lock = threading.Lock()  # plans run in worker threads; one fetch per bucket at a time
+
+    def get(self, bucket: str) -> BacktestScore | None:
+        with self._lock:
+            now, version = self.clock.now(), self.version()
+            entry = self._entries.get(bucket)
+            why = self._stale(entry, now, version)
+            if entry is not None and why is None:
+                return entry.score
+            score = self.model.backtest(bucket)
+            self._entries[bucket] = _CachedScore(score, now, version)
+            log.info(
+                "plan.backtest_fetched",
+                bucket=bucket,
+                reason=why,
+                computed_at=None if score is None else score.computed_at.isoformat(),
+                points=None if score is None else score.points,
+            )
+            return score
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def _stale(self, entry: _CachedScore | None, now: datetime, version: int) -> str | None:
+        if entry is None:
+            return "not cached"
+        if entry.version != version:
+            return "new backtest stored"
+        if now < entry.fetched_at:
+            return "clock went backwards"
+        if now - entry.fetched_at >= self.ttl:
+            return "expired"
+        return None
+
+
 class PlanService:
     def __init__(
         self,
@@ -70,11 +139,13 @@ class PlanService:
     ) -> None:
         self.sm, self.clock, self.collector = sm, clock, collector
         self.contextual: ContextualForecaster = contextual or NoContextualModel()
+        self.backtests = BacktestCache(self.contextual, clock, lambda: collector.backtest_version)
         self._previous: Plan | None = None
 
     def backtest(self, bucket: str) -> tuple[BacktestScore | None, Verdict]:
-        """v2's latest backtest for `bucket`, and whether v2 may forecast its near term now (plan §6.2)."""
-        score = self.contextual.backtest(bucket)
+        """v2's latest backtest for `bucket`, and whether v2 may forecast its near term now (plan §6.2).
+        The score may come from the cache; the verdict is always evaluated now."""
+        score = self.backtests.get(bucket)
         return score, evaluate(score, self.clock.now())
 
     def verdict(self, bucket: str) -> Verdict:

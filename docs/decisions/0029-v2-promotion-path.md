@@ -41,3 +41,18 @@ promotion path, behind a small interface that r14's model can implement.
   rows). Merged as ADR 0029: 0024 was taken (runs while active), and r14's backtest is ADR 0028.
 - The activity detector and the kill switch work the same way with v2. A burst that v2 under-predicts still
   stops agents within a tick.
+
+## Amendment (2026-12-21, T-039): the backtest score is cached between plans
+Decision 3 ("checked again on every plan") stays: `evaluate` runs on every plan against the current time.
+Only fetching the score, which r12 Q1 makes an on-demand computation, is cached per bucket in `PlanService`
+(`planning.BacktestCache`). A cached score is fetched again when:
+- the collector stored a new backtest run (`Collector.backtest_version` moved), so a v2 that stops winning is
+  held back on the next plan after the run, as before;
+- it is 15 minutes old (`BACKTEST_CACHE_TTL`), which bounds changes the collector does not announce;
+- the clock went backwards;
+- the user changes the forecast model by hand: `PUT /api/forecast/model` clears the cache first, so a
+  promotion is checked against a freshly fetched score for every bucket.
+
+A fetch that raises is not cached. The safer choice was kept where it mattered: the cache can delay seeing a
+*better* score by at most 15 minutes, but because the gate runs on the cached score's own `computed_at` and
+window every time, it never keeps a stale backtest eligible past the 24-hour age limit.
