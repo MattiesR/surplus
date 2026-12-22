@@ -1,5 +1,6 @@
-"""The fitted cost model (plan §5.3, ADR 0009) for the dashboard: coefficients, R², the low-confidence flag
-and when it was last fitted. Read-only; the collector refits it on its own schedule."""
+"""The fitted cost model (plan §5.3, ADR 0009) for the dashboard: coefficients, R², the low-confidence flag,
+the windows left out for invisible usage, the fit's reasons and when it was last fitted. Read-only; the
+collector refits it on its own schedule."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from surplus.collector.service import COST_MODEL_REFIT_EVERY, Collector
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
-from surplus.predictor.cost_model import FAMILIES, MIN_WINDOWS, R2_THRESHOLD, CostModelFit
+from surplus.predictor.cost_model import FAMILIES, MIN_WINDOWS, R2_THRESHOLD, CostModelFit, dropped_windows
 
 router = APIRouter(prefix="/api", tags=["cost-model"])
 
@@ -26,7 +27,8 @@ class CostModelFitOut(BaseModel):
     bucket: str
     fitted_at: datetime
     r2: float | None
-    n_windows: int
+    n_windows: int = Field(description="windows the fit used (after any were left out)")
+    dropped_windows: int = Field(description="windows left out for invisible usage (weekly fits, ADR 0027)")
     low_confidence: bool = Field(description="True → callers widen their margins or fall back to the prior")
     reasons: list[str]
     weights: dict[str, float] = Field(description="fixed token-kind weights (input = 1)")
@@ -56,6 +58,7 @@ def fit_out(fit: CostModelFit) -> CostModelFitOut:
         fitted_at=fit.fitted_at,
         r2=fit.r2,
         n_windows=fit.n_windows,
+        dropped_windows=dropped_windows(fit.reasons),
         low_confidence=fit.low_confidence,
         reasons=list(fit.reasons),
         weights=fit.weights.as_dict(),

@@ -22,6 +22,7 @@ from __future__ import annotations
 import bisect
 import itertools
 import math
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -314,6 +315,21 @@ def _families(windows: Iterable[FitWindow]) -> list[str]:
     return [f for f in FAMILIES if any(w.tokens.get(f, TokenCounts()).total > 0 for w in ws)]
 
 
+# Reason texts for left-out windows. Stored fits keep only their reasons, so `dropped_windows` reads the
+# counts back from these exact formats (and from fits stored before T-027, which used the same words).
+DROPPED_MEASURED = "dropped {n} windows with measured invisible usage"
+DROPPED_UNEXPLAINED = "dropped {n} windows that rose more than their tokens explain"
+_DROPPED_RES = tuple(
+    re.compile(re.escape(f).replace(re.escape("{n}"), r"(\d+)") + "$")
+    for f in (DROPPED_MEASURED, DROPPED_UNEXPLAINED)
+)
+
+
+def dropped_windows(reasons: Iterable[str]) -> int:
+    """How many windows a fit left out for invisible usage, read from its reasons (0 when none)."""
+    return sum(int(m.group(1)) for r in reasons for p in _DROPPED_RES if (m := p.match(r)))
+
+
 def drop_invisible_windows(
     windows: Sequence[FitWindow],
     weights: TokenWeights = PRICE_RATIO_WEIGHTS,
@@ -337,7 +353,7 @@ def drop_invisible_windows(
     rest = [w for w in windows if w.invisible_pct is None or w.invisible_pct <= SURFACE_EPS]
     measured = len(windows) - len(rest)
     if measured:
-        reasons.append(f"dropped {measured} windows with measured invisible usage")
+        reasons.append(DROPPED_MEASURED.format(n=measured))
     families = _families(rest)
     if len(rest) < min_windows or not families:
         return rest, reasons
@@ -355,7 +371,7 @@ def drop_invisible_windows(
             break
         keep = ~unexplained
     if (~keep).any():
-        reasons.append(f"dropped {int((~keep).sum())} windows that rose more than their tokens explain")
+        reasons.append(DROPPED_UNEXPLAINED.format(n=int((~keep).sum())))
     return [w for w, k in zip(rest, keep, strict=True) if k], reasons
 
 

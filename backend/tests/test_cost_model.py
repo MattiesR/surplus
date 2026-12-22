@@ -21,6 +21,7 @@ from surplus.predictor.cost_model import (
     TokenEvent,
     build_windows,
     drop_invisible_windows,
+    dropped_windows,
     estimate_pct,
     fit_cost_model,
     model_family,
@@ -405,6 +406,28 @@ def test_measured_invisible_usage_is_always_dropped(clock: FakeClock) -> None:
     fit = fit_cost_model(SEVEN_DAY, marked, clock, drop_invisible=True)
     assert fit.n_windows == 17
     assert "dropped 3 windows with measured invisible usage" in fit.reasons
+    assert dropped_windows(fit.reasons) == 3
+
+
+def test_dropped_windows_reads_both_kinds_back_from_the_reasons() -> None:
+    reasons = [
+        "dropped 3 windows with measured invisible usage",
+        "dropped 8 windows that rose more than their tokens explain",
+        "only 3 windows (need 6)",
+        "R² 0.512 < 0.7",
+        "8 of 40 windows unexplained by tokens: kept all (conservative)",  # kept, not dropped
+    ]
+    assert dropped_windows(reasons) == 11
+    assert dropped_windows([]) == 0
+    # Only the exact formats count: a reason that merely mentions dropping is not a count.
+    assert dropped_windows(["dropped 3 windows with measured invisible usage (old)"]) == 0
+
+
+def test_dropped_windows_matches_the_trimmed_fit(clock: FakeClock) -> None:
+    clean = _synthetic_windows(60, WEEKLY_TRUE, noise_sd=0.05, seed=5, bucket=SEVEN_DAY)
+    dirty = _with_invisible(clean, every=6, extra=4.0)
+    fit = fit_cost_model(SEVEN_DAY, dirty, clock, drop_invisible=True)
+    assert fit.n_windows + dropped_windows(fit.reasons) == len(dirty)
 
 
 def test_filter_is_off_by_default(clock: FakeClock) -> None:

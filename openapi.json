@@ -2959,7 +2959,13 @@
           },
           "n_windows": {
             "type": "integer",
-            "title": "N Windows"
+            "title": "N Windows",
+            "description": "windows the fit used (after any were left out)"
+          },
+          "dropped_windows": {
+            "type": "integer",
+            "title": "Dropped Windows",
+            "description": "windows left out for invisible usage (weekly fits, ADR 0027)"
           },
           "low_confidence": {
             "type": "boolean",
@@ -2995,6 +3001,7 @@
           "fitted_at",
           "r2",
           "n_windows",
+          "dropped_windows",
           "low_confidence",
           "reasons",
           "weights",
