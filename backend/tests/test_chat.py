@@ -188,9 +188,10 @@ def test_page_project() -> None:
     assert page_project("/") is None
 
 
-def test_system_prompt_names_both_proposal_blocks() -> None:
+def test_system_prompt_names_the_proposal_blocks() -> None:
     assert "```surplus-description:<project-id>" in SYSTEM_PROMPT
     assert "```surplus-goals:<project-id>" in SYSTEM_PROMPT
+    assert "```surplus-tasks:<project-id>" in SYSTEM_PROMPT
 
 
 # ---------------------------------------------------------------- API with a fake CLI

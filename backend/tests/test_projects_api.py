@@ -159,6 +159,36 @@ def test_deciding_proposals_is_all_or_nothing(client: TestClient, action: str, o
     assert _backlog_doc(client) == before
 
 
+def test_add_several_tasks_on_top_of_the_newest_backlog(client: TestClient) -> None:
+    _with_proposals(client)
+    before = _backlog_doc(client)["content"]
+    url = "/api/projects/my-cool-idea/backlog/tasks"
+    tasks = [
+        {"title": " Add  export ", "priority": 1, "size": "S", "acceptance": "exports\nevery row"},
+        {"title": "Dark mode"},
+    ]
+    r = client.post(url, json={"tasks": tasks})
+    assert r.status_code == 201, r.text
+    assert r.json() == {"ids": ["T-006", "T-007"]}
+    assert _backlog_doc(client)["content"] == (
+        before
+        + "- [ ] T-006 (P1, ~S) Add export — acceptance: exports every row\n- [ ] T-007 (P2) Dark mode\n"
+    )
+
+
+def test_adding_several_tasks_is_all_or_nothing(client: TestClient) -> None:
+    _with_proposals(client)
+    before = _backlog_doc(client)
+    url = "/api/projects/my-cool-idea/backlog/tasks"
+    for bad in ({"title": "x — acceptance: y"}, {"title": "  "}, {"title": "x", "priority": 4}):
+        assert client.post(url, json={"tasks": [{"title": "Good"}, bad]}).status_code == 422
+    assert client.post(url, json={"tasks": []}).status_code == 422
+    assert (
+        client.post("/api/projects/nope/backlog/tasks", json={"tasks": [{"title": "x"}]}).status_code == 404
+    )
+    assert _backlog_doc(client) == before
+
+
 def test_invalid_backlog_write_reports_line(client: TestClient) -> None:
     _create(client)
     doc = client.get("/api/projects/my-cool-idea").json()["docs"]["backlog"]

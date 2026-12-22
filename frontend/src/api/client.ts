@@ -148,6 +148,8 @@ export const api = {
   updateSettings: (id: string, body: SettingsPatch) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/settings`, json("PATCH", body)),
   addTask: (id: string, body: TaskIn) => request<{ hash: string }>(`/api/projects/${enc(id)}/backlog`, json("POST", body)),
+  addTasks: (id: string, tasks: S["NewTaskIn"][]) =>
+    request<S["TasksAddedOut"]>(`/api/projects/${enc(id)}/backlog/tasks`, json("POST", { tasks })),
   updateTask: (id: string, taskId: string, body: TaskPatch) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/backlog/${enc(taskId)}`, json("PATCH", body)),
   deleteTask: (id: string, taskId: string, base_hash: string) =>

@@ -26,6 +26,14 @@ class ProposedTask:
     size: str | None
 
 
+@dataclass(frozen=True)
+class NewTask:
+    title: str
+    priority: int = 2
+    size: bl.Size | None = None
+    acceptance: str | None = None
+
+
 class InvalidDocumentError(ValueError):
     def __init__(self, message: str, line: int | None = None) -> None:
         self.line = line
@@ -197,19 +205,25 @@ class ProjectService:
         acceptance: str | None,
         proposed: bool = False,
     ) -> str:
+        task = NewTask(title, priority, size, acceptance)
+
         def fn(doc: bl.Backlog) -> None:
-            doc.add(
-                bl.BacklogItem(
-                    id=doc.next_id(),
-                    title=" ".join(title.split()),
-                    priority=priority,
-                    size=size,
-                    acceptance=" ".join(acceptance.split()) if acceptance and acceptance.strip() else None,
-                    flags=["proposed"] if proposed else [],
-                )
-            )
+            _append(doc, task, proposed)
 
         return self._edit_backlog(project_id, base_hash, fn)
+
+    def add_tasks(self, project_id: str, tasks: list[NewTask]) -> list[str]:
+        """Add several tasks in one edit, all or none, and return their ids (help-chat drafts, ADR 0039).
+
+        Adding overwrites nothing, so it goes on top of the newest backlog.md instead of needing a base hash.
+        """
+        ids: list[str] = []
+
+        def fn(doc: bl.Backlog) -> None:
+            ids[:] = [_append(doc, t).id for t in tasks]
+
+        self.edit_backlog_latest(project_id, fn)
+        return ids
 
     def update_task(self, project_id: str, task_id: str, base_hash: str, **fields: object) -> str:
         def fn(doc: bl.Backlog) -> None:
@@ -261,6 +275,19 @@ class ProjectService:
                     doc.remove(task_id)
 
         return self._edit_backlog(project_id, base_hash, fn)
+
+
+def _append(doc: bl.Backlog, task: NewTask, proposed: bool = False) -> bl.BacklogItem:
+    return doc.add(
+        bl.BacklogItem(
+            id=doc.next_id(),
+            title=" ".join(task.title.split()),
+            priority=task.priority,
+            size=task.size,
+            acceptance=" ".join((task.acceptance or "").split()) or None,
+            flags=["proposed"] if proposed else [],
+        )
+    )
 
 
 def validate_doc(doc: repo.DocName, text: str, project_id: str) -> None:

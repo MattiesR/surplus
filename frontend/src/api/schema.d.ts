@@ -110,6 +110,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/backlog/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Tasks
+         * @description Add the tasks the user picked from a help-chat draft (ADR 0039): all of them or none.
+         */
+        post: operations["add_tasks_api_projects__project_id__backlog_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/backlog/{task_id}": {
         parameters: {
             query?: never;
@@ -1713,6 +1733,20 @@ export interface components {
             /** Reasons */
             reasons: string[];
         };
+        /** NewTaskIn */
+        NewTaskIn: {
+            /** Title */
+            title: string;
+            /**
+             * Priority
+             * @default 2
+             */
+            priority: number;
+            /** Size */
+            size?: ("S" | "M" | "L") | null;
+            /** Acceptance */
+            acceptance?: string | null;
+        };
         /** PairCodeOut */
         PairCodeOut: {
             /**
@@ -2495,8 +2529,6 @@ export interface components {
         };
         /** TaskIn */
         TaskIn: {
-            /** Base Hash */
-            base_hash: string;
             /** Title */
             title: string;
             /**
@@ -2508,6 +2540,8 @@ export interface components {
             size?: ("S" | "M" | "L") | null;
             /** Acceptance */
             acceptance?: string | null;
+            /** Base Hash */
+            base_hash: string;
         };
         /** TaskOut */
         TaskOut: {
@@ -2546,6 +2580,19 @@ export interface components {
             proposed?: boolean | null;
             /** Blocked */
             blocked?: boolean | null;
+        };
+        /** TasksAddedOut */
+        TasksAddedOut: {
+            /**
+             * Ids
+             * @description The new tasks' ids, in the order they were sent
+             */
+            ids: string[];
+        };
+        /** TasksIn */
+        TasksIn: {
+            /** Tasks */
+            tasks: components["schemas"]["NewTaskIn"][];
         };
         /** TelegramOut */
         TelegramOut: {
@@ -3040,6 +3087,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HashOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+        };
+    };
+    add_tasks_api_projects__project_id__backlog_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TasksIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksAddedOut"];
                 };
             };
             /** @description Bad Request */

@@ -77,13 +77,54 @@ export function splitNdjson(buffer: string): { events: ChatEvent[]; rest: string
   return { events, rest };
 }
 
-export type ProposalKind = "goals" | "description";
+export type ProposalKind = "goals" | "description" | "tasks";
 export type Proposal = { kind: ProposalKind; projectId: string };
 
-/** ```surplus-goals:<id>``` and ```surplus-description:<id>``` blocks (react-markdown puts the info in className). */
+/** ```surplus-goals|description|tasks:<id>``` blocks (react-markdown puts the info in className). */
 export function parseProposal(className: string | undefined | null): Proposal | null {
-  const m = /(?:^|\s)language-surplus-(goals|description):([a-z0-9][a-z0-9_-]{0,99})(?:\s|$)/.exec(className ?? "");
+  const m = /(?:^|\s)language-surplus-(goals|description|tasks):([a-z0-9][a-z0-9_-]{0,99})(?:\s|$)/.exec(className ?? "");
   return m ? { kind: m[1] as ProposalKind, projectId: m[2]! } : null;
+}
+
+export type Size = "S" | "M" | "L";
+export type DraftTask = { title: string; priority: number; size: Size | null; acceptance: string | null };
+
+const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+
+/**
+ * The tasks in a surplus-tasks block (ADR 0039): backlog.md's own line, without an id. Checkbox, id and meta are
+ * optional and indented lines continue the task above. Lines that are not a task are returned, never guessed at.
+ */
+export function parseTasks(text: string): { tasks: DraftTask[]; unread: string[] } {
+  const entries: string[] = [];
+  const unread: string[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    if (line.startsWith("- ")) entries.push(line.slice(2));
+    else if (/^\s/.test(line) && entries.length) entries[entries.length - 1] += ` ${line}`;
+    else unread.push(line);
+  }
+  const tasks: DraftTask[] = [];
+  for (const entry of entries) {
+    const m = /^(?:\[ \] )?(?:T-\d+ )?(?:\(P([0-3])(?:, ~([SML]))?\) )?(.*)$/.exec(oneLine(entry));
+    const [title = "", ...rest] = (m?.[3] ?? "").split(/ — acceptance:/);
+    // "(P" or "[" left at the start is a marker that was written wrong; more than one separator is ambiguous.
+    if (!title.trim() || /^(\(P\d|\[[ x]?\] )/.test(title) || rest.length > 1) unread.push(`- ${oneLine(entry)}`);
+    else
+      tasks.push({
+        title: title.trim(),
+        priority: m?.[1] ? Number(m[1]) : 2,
+        size: (m?.[2] as Size | undefined) ?? null,
+        acceptance: rest[0]?.trim() || null,
+      });
+  }
+  return { tasks, unread };
+}
+
+/** The backlog task with the same title, so that a draft that was already added is not added twice. */
+export function sameTask<T extends { title: string }>(draft: DraftTask, backlog: T[]): T | undefined {
+  const key = (t: string) => oneLine(t).toLowerCase();
+  return backlog.find((t) => key(t.title) === key(draft.title));
 }
 
 export type DiffLine = { op: " " | "+" | "-"; text: string };
@@ -126,5 +167,6 @@ export function projectSuggestions(projectId: string): string[] {
   return [
     `Improve the description of project ${projectId}`,
     `Write goals with acceptance criteria for project ${projectId}`,
+    `Suggest the next tasks for project ${projectId}`,
   ];
 }

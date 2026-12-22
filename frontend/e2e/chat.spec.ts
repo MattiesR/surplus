@@ -37,3 +37,30 @@ test("help chat: ask on a project page, apply the drafted goals, undo", async ({
   await page.reload();
   await expect(page.getByRole("region", { name: "Ask about Surplus" }).getByText("Here is a draft.")).toBeVisible();
 });
+
+test("help chat: add drafted tasks to the backlog, once", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const csrf = (await page.context().cookies()).find((c) => c.name === "surplus_csrf")!.value;
+  const created = await page.request.post("/api/projects", {
+    headers: { "x-csrf-token": csrf },
+    data: { name: "Task Target", description: "Plots things." },
+  });
+  expect(created.status()).toBe(201);
+  const backlog = () => readFileSync(`${E2E}/projects/task-target/.surplus/backlog.md`, "utf8");
+
+  await page.goto("/projects/task-target");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const chat = page.getByRole("region", { name: "Ask about Surplus" });
+  await chat.getByLabel("Question").fill("Suggest the next tasks");
+  await chat.getByLabel("Question").press("Enter");
+
+  await chat.getByRole("checkbox", { name: /Export the chart as PNG/ }).uncheck();
+  expect(backlog()).not.toContain("T-001 (P1");
+  await chat.getByRole("button", { name: "Add 1 task to the backlog" }).click();
+  await expect(chat.getByText("In the backlog as T-001")).toBeVisible();
+  expect(backlog()).toContain("- [ ] T-001 (P1, ~S) Read a CSV file — acceptance: a header row gives the names\n");
+  expect(backlog()).not.toContain("PNG");
+
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: /Read a CSV file/ })).toBeDisabled();
+});

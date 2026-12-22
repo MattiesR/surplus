@@ -494,6 +494,86 @@
         }
       }
     },
+    "/api/projects/{project_id}/backlog/tasks": {
+      "post": {
+        "summary": "Add Tasks",
+        "description": "Add the tasks the user picked from a help-chat draft (ADR 0039): all of them or none.",
+        "operationId": "add_tasks_api_projects__project_id__backlog_tasks_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TasksIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasksAddedOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/backlog/{task_id}": {
       "patch": {
         "summary": "Update Task",
@@ -4520,6 +4600,56 @@
         ],
         "title": "NearTermOut"
       },
+      "NewTaskIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "priority": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Priority",
+            "default": 2
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "S",
+                  "M",
+                  "L"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "acceptance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "NewTaskIn"
+      },
       "PairCodeOut": {
         "properties": {
           "code": {
@@ -6975,10 +7105,6 @@
       },
       "TaskIn": {
         "properties": {
-          "base_hash": {
-            "type": "string",
-            "title": "Base Hash"
-          },
           "title": {
             "type": "string",
             "maxLength": 300,
@@ -7019,12 +7145,16 @@
               }
             ],
             "title": "Acceptance"
+          },
+          "base_hash": {
+            "type": "string",
+            "title": "Base Hash"
           }
         },
         "type": "object",
         "required": [
-          "base_hash",
-          "title"
+          "title",
+          "base_hash"
         ],
         "title": "TaskIn"
       },
@@ -7196,6 +7326,41 @@
           "base_hash"
         ],
         "title": "TaskPatch"
+      },
+      "TasksAddedOut": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ids",
+            "description": "The new tasks' ids, in the order they were sent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "TasksAddedOut"
+      },
+      "TasksIn": {
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/NewTaskIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tasks"
+        ],
+        "title": "TasksIn"
       },
       "TelegramOut": {
         "properties": {
