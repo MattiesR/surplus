@@ -34,6 +34,8 @@ telegram_app = typer.Typer(help="Telegram bot for your phone (Phase 6, ADR 0026)
 app.add_typer(telegram_app, name="telegram")
 ntfy_app = typer.Typer(help="ntfy pushes to your phone (Phase 6, ADR 0032).", no_args_is_help=True)
 app.add_typer(ntfy_app, name="ntfy")
+phone_app = typer.Typer(help="The dashboard on your phone, over Tailscale (ADR 0034).", no_args_is_help=True)
+app.add_typer(phone_app, name="phone")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -280,6 +282,96 @@ def open_app(
         return
     profile = desktop.profile_dir(browser)
     desktop.launch(desktop.browser_command(browser, url, profile, desktop.window_bounds(profile)))
+
+
+def _phone_fail(message: str) -> typer.Exit:
+    typer.secho(message, fg="red", err=True)
+    return typer.Exit(1)
+
+
+def _print_phone_link(host: str, port: int) -> None:
+    import segno
+
+    from surplus import desktop
+    from surplus.api.auth import load_or_create_token
+
+    token = load_or_create_token(Paths.from_env().api_token_file)
+    try:
+        code = desktop.login_code(f"http://127.0.0.1:{port}", token, phone=True)
+    except desktop.SignInError as exc:
+        raise _phone_fail(f"No sign-in code: {exc}") from None
+    url = f"https://{host}/auth?code={code}"
+    segno.make(url).terminal(compact=True)
+    typer.echo(
+        f"Scan this with your phone within 5 minutes (it works once), or open:\n{url}\n"
+        "The phone needs the Tailscale app, logged in to the same account."
+    )
+
+
+@phone_app.command("on")
+def phone_on(port: int = 8765) -> None:
+    """Open the dashboard to your own Tailscale devices and print a sign-in QR code."""
+    from surplus import desktop, phone
+    from surplus.preferences import set_phone_host
+
+    if not desktop.server_up(f"http://127.0.0.1:{port}"):
+        raise _phone_fail("Surplus is not running. Start it first: `systemctl --user start surplus`.")
+    try:
+        host = phone.serve_on(phone.run_tailscale, port)
+    except phone.PhoneError as exc:
+        raise _phone_fail(str(exc)) from None
+    _with_session(lambda s: set_phone_host(s, host))
+    typer.echo(f"Phone access is on: https://{host}/ (only your own Tailscale devices can reach it)")
+    _print_phone_link(host, port)
+
+
+@phone_app.command("link")
+def phone_link(port: int = 8765) -> None:
+    """Print a new sign-in QR code (another phone, or an expired sign-in)."""
+    from surplus.preferences import get_phone_host
+
+    host = _with_session(get_phone_host)
+    if host is None:
+        raise _phone_fail("Phone access is off. Turn it on with `surplus phone on`.")
+    _print_phone_link(host, port)
+
+
+@phone_app.command("status")
+def phone_status() -> None:
+    """Show whether phone access is on, and the address."""
+    from surplus import phone
+    from surplus.preferences import get_phone_host
+
+    host = _with_session(get_phone_host)
+    if host is None:
+        typer.echo("Phone access is off (surplus phone on).")
+        return
+    typer.echo(f"Phone access is on: https://{host}/")
+    try:
+        current = phone.tailnet_host(phone.run_tailscale)
+    except phone.PhoneError as exc:
+        raise _phone_fail(f"But it does not work now: {exc}") from None
+    if current != host:
+        raise _phone_fail(f"But this PC is now called {current}. Run `surplus phone on` again.")
+
+
+@phone_app.command("off")
+def phone_off(port: int = 8765) -> None:
+    """Refuse phone traffic at once and remove Surplus from `tailscale serve`."""
+    from surplus import phone
+    from surplus.preferences import clear_phone_host, get_phone_host
+
+    host = _with_session(get_phone_host)
+    _with_session(clear_phone_host)
+    if host is None:
+        typer.echo("Phone access was already off.")
+        return
+    typer.echo("Phone access is off: Surplus refuses your phone from now on.")
+    try:
+        if not phone.serve_off(phone.run_tailscale, host, port):
+            typer.echo("`tailscale serve` had no entry of Surplus; nothing changed there.")
+    except phone.PhoneError as exc:
+        raise _phone_fail(f"The `tailscale serve` entry could not be removed: {exc}") from None
 
 
 @app.command()

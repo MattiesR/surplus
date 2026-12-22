@@ -45,6 +45,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   a 5-minute confirmation. Timer (`notify/schedule.py`): opt-in daily digest, question reminders, stale-reading
   alert. ntfy (ADR 0032, `notify/ntfy.py`): opt-in one-way pushes when `NTFY_URL` is in secrets.env
   (`surplus ntfy url`), HTTPS only, the URL is never logged. Email is not built yet.
+- Phone access (ADR 0034, `phone.py`): `surplus phone on` puts `tailscale serve` in front of 127.0.0.1 and stores one
+  `*.ts.net` host, checked live by `HostCheck` in `api/auth.py`. Never use `tailscale funnel`.
 - Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
@@ -56,7 +58,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|runs …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|phone|runs …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 

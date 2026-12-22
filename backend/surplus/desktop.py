@@ -276,10 +276,15 @@ class SignInError(RuntimeError):
     pass
 
 
-def login_code(base: str, token: str) -> str:
+def login_code(base: str, token: str, phone: bool = False) -> str:
     """Ask the running server for a one-time sign-in code (the token travels in a header, not a URL)."""
     try:
-        r = httpx.post(f"{base}/api/auth/code", headers={"Authorization": f"Bearer {token}"}, timeout=5)
+        r = httpx.post(
+            f"{base}/api/auth/code",
+            params={"phone": phone},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=5,
+        )
     except httpx.HTTPError as exc:
         raise SignInError(f"cannot reach Surplus at {base}: {exc}") from None
     if r.status_code == 404:

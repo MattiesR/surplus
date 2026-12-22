@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import structlog
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -26,7 +26,15 @@ from surplus.api import plan as plan_api
 from surplus.api import projects as projects_api
 from surplus.api import runs as runs_api
 from surplus.api import telegram as telegram_api
-from surplus.api.auth import LoginCodes, _eq, load_or_create_token, make_middleware, set_auth_cookies
+from surplus.api.auth import (
+    PHONE_CODE_TTL,
+    HostCheck,
+    LoginCodes,
+    _eq,
+    load_or_create_token,
+    make_middleware,
+    set_auth_cookies,
+)
 from surplus.chat.service import ChatService, default_repo
 from surplus.clock import Clock, SystemClock
 from surplus.collector.contextual import CollectorContextual
@@ -41,6 +49,7 @@ from surplus.notify.ntfy import NtfyNotifier
 from surplus.notify.telegram import TelegramBot
 from surplus.planning import PlanService
 from surplus.predictor.promotion import ContextualForecaster
+from surplus.preferences import get_phone_host
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
@@ -234,12 +243,19 @@ def create_app(
     app.include_router(chat_api.router)
     app.include_router(telegram_api.router)
     allowed_hosts = frozenset(f"{h}:{settings.port}" for h in ("127.0.0.1", "localhost"))
-    app.middleware("http")(make_middleware(token, allowed_hosts))
+
+    def phone_host() -> str | None:
+        with sm() as session:
+            return get_phone_host(session)
+
+    hosts = HostCheck(allowed_hosts, phone_host)
+    app.middleware("http")(make_middleware(token, hosts))
 
     codes = LoginCodes(clock)
 
     @app.get("/auth", include_in_schema=False)
     def auth(
+        request: Request,
         token_param: str | None = Query(default=None, alias="token"),
         code: str | None = Query(default=None, max_length=128),
     ) -> Response:
@@ -248,13 +264,14 @@ def create_app(
         if not ok:
             raise HTTPException(401, "bad or expired sign-in link")
         resp = RedirectResponse("/", status_code=303)
-        set_auth_cookies(resp, token)
+        set_auth_cookies(resp, token, secure=not hosts.is_local(request))
         return resp
 
     @app.post("/api/auth/code")
-    def login_code() -> LoginCodeOut:
-        """A one-time sign-in code for `/auth?code=` (60 s, single use); `surplus app` signs in with it."""
-        return LoginCodeOut(code=codes.issue(), expires_in_s=int(codes.ttl.total_seconds()))
+    def login_code(phone: bool = False) -> LoginCodeOut:
+        """A one-time sign-in code for `/auth?code=` (60 s, or 5 min for `surplus phone`'s QR code)."""
+        ttl = PHONE_CODE_TTL if phone else codes.ttl
+        return LoginCodeOut(code=codes.issue(ttl), expires_in_s=int(ttl.total_seconds()))
 
     @app.get("/favicon.svg", include_in_schema=False)
     def favicon() -> Response:
@@ -318,7 +335,7 @@ def create_app(
         return {"readings": len(snap.readings), "subscription_type": snap.subscription_type}
 
     @app.get("/api/events")
-    async def events() -> StreamingResponse:
+    async def events(request: Request) -> StreamingResponse:
         async def stream() -> AsyncIterator[bytes]:
             async with bus.subscribe() as q:
                 yield b": connected\n\n"
@@ -326,6 +343,10 @@ def create_app(
                     try:
                         ev = await asyncio.wait_for(q.get(), timeout=15)
                     except TimeoutError:
+                        ev = None
+                    if not await hosts.allowed(request):  # `surplus phone off` also ends open streams
+                        return
+                    if ev is None:
                         yield b": keepalive\n\n"
                         continue
                     yield f"event: {ev.type}\ndata: {json.dumps(ev.data)}\n\n".encode()

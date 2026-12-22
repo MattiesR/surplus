@@ -33,6 +33,9 @@ working, and every change waits for your review.
   can merge or discard a run (with a confirmation), answer questions, accept proposed tasks, and
   `/pause 3h`. It can send a daily digest (`/digest 08:00`). Create a bot with @BotFather, then run `surplus telegram token` and `surplus telegram pair`.
   `surplus telegram test` sends one test message, or says why it cannot.
+- **The full dashboard on your phone, privately.** With [Tailscale](https://tailscale.com) on this PC and your phone,
+  `surplus phone on` prints a QR code that signs your phone in. Only your own devices can reach it;
+  `surplus phone off` ends it at once.
 - **Pushes alerts, if you want.** Optional [ntfy](https://ntfy.sh) pushes carry run reports, questions and
   alerts (a paused project, a failed run, stale limit readings, idle agents waiting for you). They are one-way:
   you act in the dashboard, Telegram or `surplus runs`. Run `surplus ntfy url` and paste a topic URL such as

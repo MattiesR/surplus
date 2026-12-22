@@ -1,7 +1,7 @@
 """Local API protection (plan §9.3).
 
 The API binds to 127.0.0.1, but a malicious web page or DNS rebinding can still reach localhost, so:
-- the Host header must be an allowed host (blocks DNS rebinding),
+- the Host header must be a local host or the one stored phone host (ADR 0034; blocks DNS rebinding),
 - every /api request needs the session cookie (HttpOnly) or a bearer token (CLI),
 - every state-changing request needs a CSRF header equal to the CSRF cookie (double submit).
 """
@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from surplus.clock import Clock
@@ -24,6 +25,7 @@ CSRF_COOKIE = "surplus_csrf"
 CSRF_HEADER = "x-csrf-token"
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 PUBLIC_PATHS = frozenset({"/api/health", "/auth"})
+PHONE_CODE_TTL = timedelta(minutes=5)  # time to pick up the phone and scan the QR code
 
 
 def load_or_create_token(path: Path) -> str:
@@ -50,13 +52,13 @@ class LoginCodes:
         self.clock, self.ttl, self.limit = clock, ttl, limit
         self._codes: dict[str, datetime] = {}
 
-    def issue(self) -> str:
+    def issue(self, ttl: timedelta | None = None) -> str:
         now = self.clock.now()
         self._codes = {c: t for c, t in self._codes.items() if t > now}
         while len(self._codes) >= self.limit:
             self._codes.pop(next(iter(self._codes)))
         code = secrets.token_urlsafe(24)
-        self._codes[code] = now + self.ttl
+        self._codes[code] = now + (ttl or self.ttl)
         return code
 
     def redeem(self, code: str) -> bool:
@@ -76,14 +78,29 @@ def _eq(a: str | None, b: str) -> bool:
     return a is not None and hmac.compare_digest(a.encode(), b.encode())
 
 
+class HostCheck:
+    """Which Host headers are served. The phone host is read on every request, so on/off needs no restart."""
+
+    def __init__(self, local: frozenset[str], phone_host: Callable[[], str | None]) -> None:
+        self.local, self.phone_host = local, phone_host
+
+    def is_local(self, request: Request) -> bool:
+        return (request.headers.get("host") or "").lower() in self.local
+
+    async def allowed(self, request: Request) -> bool:
+        if self.is_local(request):
+            return True
+        host = (request.headers.get("host") or "").lower()
+        return host.endswith(".ts.net") and host == await run_in_threadpool(self.phone_host)
+
+
 def make_middleware(
-    token: str, allowed_hosts: frozenset[str]
+    token: str, hosts: HostCheck
 ) -> Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]:
     csrf = csrf_for(token)
 
     async def middleware(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
-        host = (request.headers.get("host") or "").lower()
-        if host not in allowed_hosts:
+        if not await hosts.allowed(request):
             return JSONResponse({"detail": "host not allowed"}, status_code=421)
         path = request.url.path
         if not path.startswith("/api/") or path in PUBLIC_PATHS:
@@ -106,8 +123,10 @@ def make_middleware(
     return middleware
 
 
-def set_auth_cookies(response: Response, token: str) -> None:
-    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="strict", max_age=60 * 60 * 24 * 30)
+def set_auth_cookies(response: Response, token: str, secure: bool) -> None:
+    """`secure` is for the phone's HTTPS address; the local dashboard is plain HTTP."""
+    age = 60 * 60 * 24 * 30
+    response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="strict", max_age=age, secure=secure)
     response.set_cookie(
-        CSRF_COOKIE, csrf_for(token), httponly=False, samesite="strict", max_age=60 * 60 * 24 * 30
+        CSRF_COOKIE, csrf_for(token), httponly=False, samesite="strict", max_age=age, secure=secure
     )

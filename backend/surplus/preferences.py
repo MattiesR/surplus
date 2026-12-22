@@ -12,6 +12,7 @@ from surplus.clock import ensure_utc
 from surplus.db.models import SettingRow
 from surplus.optimizer.budget import DEFAULT_WEEKLY_TARGET, MIN_WEEKLY_TARGET
 from surplus.optimizer.quiet import Holiday
+from surplus.phone import valid_host
 from surplus.predictor.promotion import ForecastModel
 from surplus.predictor.template import WorkingHours, parse_working_hours
 
@@ -266,4 +267,28 @@ def clear_holiday(session: Session) -> bool:
         return False
     session.delete(row)
     session.flush()
+    return True
+
+
+PHONE_HOST_KEY = "phone_host"
+
+
+def get_phone_host(session: Session) -> str | None:
+    """The one `*.ts.net` name the dashboard also answers to (ADR 0034); None = this PC only."""
+    row = session.get(SettingRow, PHONE_HOST_KEY)
+    host = json.loads(row.value_json) if row is not None else None
+    return host if isinstance(host, str) and valid_host(host) else None
+
+
+def set_phone_host(session: Session, host: str) -> None:
+    if not valid_host(host):
+        raise ValueError(f"not a Tailscale name: {host}")
+    session.merge(SettingRow(key=PHONE_HOST_KEY, value_json=json.dumps(host)))
+
+
+def clear_phone_host(session: Session) -> bool:
+    row = session.get(SettingRow, PHONE_HOST_KEY)
+    if row is None:
+        return False
+    session.delete(row)
     return True

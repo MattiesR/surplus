@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — the dashboard on your phone, over Tailscale · 2026-12-22
+
+**Added**
+- `surplus phone on|link|status|off` opens the dashboard to your own Tailscale devices and prints a sign-in QR code
+  (ADR 0034). Surplus still listens on 127.0.0.1 only and is never public.
+
+**Fixed**
+- The Projects page no longer scrolls sideways on a narrow screen.
+
 ## Unreleased — v2 forecast connected to the promotion path · 2026-12-21
 
 **Added**
