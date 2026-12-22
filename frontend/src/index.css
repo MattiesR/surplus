@@ -251,12 +251,24 @@ a {
   border-radius: 12px;
   background: var(--surface-2);
 }
-.segments button {
+.segments-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.segments a {
+  display: grid;
+  grid-auto-flow: column;
+  place-content: center;
+  align-items: center;
+  gap: 0.35rem;
+}
+.segments button,
+.segments a {
   min-height: 2.5rem;
   border-radius: 9px;
   font-size: 0.95rem;
 }
-.segments button[aria-pressed="true"] {
+.segments button[aria-pressed="true"],
+.segments a[aria-current="page"] {
   background: var(--surface-1);
   font-weight: 600;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);

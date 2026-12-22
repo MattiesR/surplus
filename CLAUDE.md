@@ -50,6 +50,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Installed app (ADR 0035): PWA files in `frontend/public/` (`sw.js` caches nothing), Web Push in `notify/webpush.py`
   (extends `NtfyNotifier`). Chat turns run in the background (`ChatService.start`); pages follow them by turn id.
 - Review page (ADR 0036): `/review`, `api/review.py`; requests become tasks through `surplus/review.py` (shared with Telegram).
+- Backlog tab (ADR 0037): To do / Proposals / Done are views of one `backlog.md` (`frontend/src/lib/backlog.ts`); never move
+  finished tasks out of the file, `next_id` counts on them.
 - Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs

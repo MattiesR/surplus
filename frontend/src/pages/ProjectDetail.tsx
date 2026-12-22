@@ -5,6 +5,7 @@ import { Backlog } from "../components/Backlog";
 import { DocEditor } from "../components/DocEditor";
 import { Markdown } from "../components/Markdown";
 import { RunsList } from "../components/Runs";
+import { split, toView } from "../lib/backlog";
 import { Link } from "../lib/router";
 
 const TABS = [
@@ -16,7 +17,7 @@ const TABS = [
   ["settings", "Settings"],
 ] as const;
 
-export function ProjectDetailPage({ id, tab }: { id: string; tab: string }) {
+export function ProjectDetailPage({ id, tab, view }: { id: string; tab: string; view?: string }) {
   const project = useQuery({ queryKey: ["project", id], queryFn: () => api.project(id) });
   if (project.error) {
     const notFound = project.error instanceof ApiError && project.error.status === 404;
@@ -69,17 +70,17 @@ export function ProjectDetailPage({ id, tab }: { id: string; tab: string }) {
             }}
           >
             {label}
-            {key === "backlog" && p.backlog && ` (${p.backlog.filter((t) => !t.done).length})`}
+            {key === "backlog" && p.backlog && ` (${split(p.backlog).todo.length})`}
           </Link>
         ))}
       </nav>
 
-      <TabBody p={p} tab={tab} />
+      <TabBody p={p} tab={tab} view={view} />
     </div>
   );
 }
 
-function TabBody({ p, tab }: { p: ProjectDetail; tab: string }) {
+function TabBody({ p, tab, view }: { p: ProjectDetail; tab: string; view?: string }) {
   const [raw, setRaw] = useState(false);
   useEffect(() => setRaw(false), [tab]);
   const docs = p.docs;
@@ -115,7 +116,7 @@ function TabBody({ p, tab }: { p: ProjectDetail; tab: string }) {
               hint="- [ ] T-001 (P1, ~S) Title — acceptance: …"
             />
           ) : (
-            <Backlog project={p} />
+            <Backlog project={p} view={toView(view)} />
           )}
         </section>
       );
@@ -172,15 +173,24 @@ function TabBody({ p, tab }: { p: ProjectDetail; tab: string }) {
             <GoalsSummary p={p} />
             <div className="card p-4 text-sm">
               <h2 className="mb-1 text-sm font-medium muted">Backlog</h2>
-              <p>
-                {p.backlog?.filter((t) => !t.done).length ?? 0} open · {p.backlog?.filter((t) => t.done).length ?? 0} done
-              </p>
+              <BacklogCounts p={p} />
               <p className="mt-1 text-xs muted">Test command: {p.test_command ?? "none"}</p>
             </div>
           </div>
         </section>
       );
   }
+}
+
+function BacklogCounts({ p }: { p: ProjectDetail }) {
+  const { todo, proposals, done } = split(p.backlog ?? []);
+  const base = `/projects/${encodeURIComponent(p.id)}/backlog`;
+  return (
+    <p>
+      <Link href={base}>{todo.length} to do</Link> · <Link href={`${base}/proposals`}>{proposals.length} proposed</Link> ·{" "}
+      <Link href={`${base}/done`}>{done.length} done</Link>
+    </p>
+  );
 }
 
 function GoalsSummary({ p }: { p: ProjectDetail }) {

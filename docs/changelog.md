@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — a shorter backlog: to do, proposals, done (T-072) · 2026-12-22
+
+**Changed**
+- The Backlog tab shows three separate lists (ADR 0037): *To do* (tasks waiting to run), *Proposals* (agents' suggestions
+  to accept or delete) and *Done*. Each has a count and its own link. `backlog.md` keeps its format, and nothing is moved
+  or deleted.
+- The number on the Backlog tab counts only tasks waiting to run; proposals are no longer included.
+
 ## Unreleased — review work on your phone · 2026-12-22
 
 **Added**
