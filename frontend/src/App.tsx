@@ -9,6 +9,7 @@ import { NewProject } from "./pages/NewProject";
 import { ProjectDetailPage } from "./pages/ProjectDetail";
 import { InboxPage } from "./pages/Inbox";
 import { Projects } from "./pages/Projects";
+import { ReviewPage, ReviewRunPage, useReview } from "./pages/Review";
 import { appendRunLog, RunDetailPage } from "./pages/RunDetail";
 
 const EVENTS = [
@@ -51,6 +52,7 @@ function useLiveUpdates(): boolean {
         if (type === "project.changed") {
           const id = data.id as string | undefined;
           void qc.invalidateQueries({ queryKey: ["projects"] });
+          void qc.invalidateQueries({ queryKey: ["review"] });
           if (id) void qc.invalidateQueries({ queryKey: ["project", id] });
         } else if (type === "inbox.changed") {
           void qc.invalidateQueries({ queryKey: ["inbox"] });
@@ -65,6 +67,7 @@ function useLiveUpdates(): boolean {
           appendRunLog(qc, Number(data.id), data.entry as RunLogEntry);
         } else if (type === "run.changed" || type === "run.reported") {
           void qc.invalidateQueries({ queryKey: ["runs"] });
+          void qc.invalidateQueries({ queryKey: ["review"] });
           if (type === "run.reported") void qc.invalidateQueries({ queryKey: ["inbox"] });
           void qc.invalidateQueries({ queryKey: ["run", Number(data.id)] });
           if (type === "run.reported" && typeof data.project_id === "string") {
@@ -86,6 +89,15 @@ function useLiveUpdates(): boolean {
     };
   }, [qc]);
   return connected;
+}
+
+function TabLink({ href, label, active, badge }: { href: string; label: string; active: boolean; badge?: number }) {
+  return (
+    <Link href={href} aria-current={active ? "page" : undefined}>
+      <span>{label}</span>
+      {badge ? <span className="tab-badge">{badge}</span> : null}
+    </Link>
+  );
 }
 
 function NavLink({ href, label, active, badge }: { href: string; label: string; active: boolean; badge?: number }) {
@@ -113,6 +125,7 @@ export function App() {
   // A cheap authenticated call decides between the app and the sign-in hint.
   const auth = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 60_000 });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox, refetchInterval: 60_000, enabled: auth.isSuccess });
+  const review = useReview();
   const [chatOpen, setChatOpen] = useState(
     () => localStorage.getItem("surplus.chat.open") === "1" || new URLSearchParams(location.search).has("chat"),
   );
@@ -168,6 +181,7 @@ export function App() {
     );
   }
 
+  const reviewing = match("/review/:id", path);
   let page: React.ReactNode;
   let params: Record<string, string> | null;
   if (path === "/") page = <Dashboard />;
@@ -177,6 +191,8 @@ export function App() {
     page = <ProjectDetailPage id={params.id!} tab={params.tab ?? "overview"} />;
   else if ((params = match("/runs/:id", path))) page = <RunDetailPage id={Number(params.id)} />;
   else if (match("/inbox", path)) page = <InboxPage />;
+  else if (match("/review", path)) page = <ReviewPage />;
+  else if (reviewing) page = <ReviewRunPage key={reviewing.id} id={Number(reviewing.id)} />;
   else
     page = (
       <p className="card p-4 text-sm">
@@ -186,19 +202,20 @@ export function App() {
 
   return (
     <div className="flex items-start">
-      <div className="mx-auto min-w-0 max-w-6xl flex-1 space-y-4 p-4 md:p-6">
+      <div className="page mx-auto min-w-0 max-w-6xl flex-1 space-y-4 p-4 md:p-6">
         <header className="flex flex-wrap items-center gap-3">
           <Link href="/" className="text-xl font-semibold tracking-tight">
             Surplus
           </Link>
-          <nav aria-label="Main" className="flex gap-1">
+          <nav aria-label="Main" className="hidden gap-1 sm:flex">
+            <NavLink href="/review" label="Review" active={path.startsWith("/review")} badge={review.data?.runs.length} />
             <NavLink href="/" label="Dashboard" active={path === "/"} />
             <NavLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
             <NavLink href="/inbox" label="Inbox" active={path === "/inbox"} badge={inbox.data?.length} />
           </nav>
           <button
             type="button"
-            className="btn ml-auto"
+            className="btn ml-auto max-sm:hidden"
             aria-expanded={chatOpen}
             aria-controls="chat"
             onClick={() => setChatOpen((o) => !o)}
@@ -206,7 +223,7 @@ export function App() {
           >
             Ask
           </button>
-          <span className="text-xs muted" role="status" title="Shortcuts: g d · g p · g i · n p · g a">
+          <span className="text-xs muted max-sm:ml-auto" role="status" title="Shortcuts: g d · g p · g i · n p · g a">
             <span aria-hidden style={{ color: live ? "var(--status-good)" : "var(--status-warning)" }}>
               ●
             </span>{" "}
@@ -214,11 +231,22 @@ export function App() {
           </span>
         </header>
         <main>{page}</main>
-        <footer className="pb-4 text-xs muted">
+        <footer className="pb-4 text-xs muted max-sm:hidden">
           Surplus {auth.data?.version} · shortcuts: <kbd>g d</kbd> dashboard · <kbd>g p</kbd> projects · <kbd>g i</kbd> inbox ·{" "}
           <kbd>n p</kbd> new project · <kbd>g a</kbd> ask
         </footer>
       </div>
+      {/* A review has its own buttons there. */}
+      {!reviewing && (
+        <nav aria-label="Main" className="tabs">
+          <TabLink href="/review" label="Review" active={path === "/review"} badge={review.data?.runs.length} />
+          <TabLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
+          <button type="button" onClick={() => setChatOpen(true)}>
+            Ask
+          </button>
+          <TabLink href="/" label="Dashboard" active={path === "/"} />
+        </nav>
+      )}
       {chatOpen ? (
         <aside id="chat" className="chat-aside">
           <ChatPanel path={path} onClose={() => setChatOpen(false)} />

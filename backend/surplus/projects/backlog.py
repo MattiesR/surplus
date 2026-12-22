@@ -82,6 +82,8 @@ class BacklogItem:
             raise ValueError("title is empty")
         if ACCEPT_SEP in self.title or ACCEPT_SEP.strip() in self.title:
             raise ValueError("title must not contain the acceptance separator")
+        if ACCEPT_SEP.strip() in (self.acceptance or ""):
+            raise ValueError("acceptance must not contain the acceptance separator")
         if self.acceptance is not None and not self.acceptance:
             raise ValueError("acceptance is empty; use None")
         unknown = set(self.flags) - FLAGS

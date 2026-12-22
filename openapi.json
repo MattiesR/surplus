@@ -2583,6 +2583,80 @@
         }
       }
     },
+    "/api/review": {
+      "get": {
+        "tags": [
+          "review"
+        ],
+        "summary": "Get Review",
+        "operationId": "get_review_api_review_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/improve": {
+      "post": {
+        "tags": [
+          "review"
+        ],
+        "summary": "Improve",
+        "description": "Accept suggestions and add your own request, in one edit of backlog.md: all of it or nothing.",
+        "operationId": "improve_api_projects__project_id__improve_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImproveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImproveOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/telegram": {
       "get": {
         "tags": [
@@ -4118,6 +4192,122 @@
         ],
         "title": "HolidayIn"
       },
+      "IdeaOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "description": "The agent's reason, from its report; empty when unknown"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id",
+            "description": "The run that suggested it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "task_id",
+          "title",
+          "size",
+          "why",
+          "run_id"
+        ],
+        "title": "IdeaOut"
+      },
+      "ImproveIn": {
+        "properties": {
+          "accept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Accept",
+            "description": "Proposed task ids to accept"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Text",
+            "description": "What you want, in your own words",
+            "default": ""
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id",
+            "description": "The run that `text` is about"
+          }
+        },
+        "type": "object",
+        "title": "ImproveIn"
+      },
+      "ImproveOut": {
+        "properties": {
+          "accepted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Accepted"
+          },
+          "added": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accepted",
+          "added"
+        ],
+        "title": "ImproveOut"
+      },
       "LogEntryOut": {
         "properties": {
           "seq": {
@@ -5186,6 +5376,185 @@
           "ids"
         ],
         "title": "ReorderIn"
+      },
+      "ReviewOut": {
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewProjectOut"
+            },
+            "type": "array",
+            "title": "Projects"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewRunOut"
+            },
+            "type": "array",
+            "title": "Runs",
+            "description": "Waiting for you to merge or discard; newest first"
+          },
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaOut"
+            },
+            "type": "array",
+            "title": "Ideas",
+            "description": "Tasks agents proposed that you have not accepted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "projects",
+          "runs",
+          "ideas"
+        ],
+        "title": "ReviewOut"
+      },
+      "ReviewProjectOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReviewProjectOut"
+      },
+      "ReviewRunOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Title"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Reason"
+          },
+          "tests": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tests"
+          },
+          "commits": {
+            "type": "integer",
+            "title": "Commits"
+          },
+          "base_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Branch"
+          },
+          "can_continue": {
+            "type": "boolean",
+            "title": "Can Continue"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "done": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Done"
+          },
+          "not_done": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "project_name",
+          "task_id",
+          "task_title",
+          "ended_at",
+          "exit_reason",
+          "tests",
+          "commits",
+          "base_branch",
+          "can_continue",
+          "summary",
+          "done",
+          "not_done"
+        ],
+        "title": "ReviewRunOut"
       },
       "RunDetailOut": {
         "properties": {

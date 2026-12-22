@@ -142,6 +142,17 @@ async def run_to_end(e: Env, task: str = "T-001") -> RunRow:
     return e.svc.get(row.id)
 
 
+async def test_a_branch_merged_by_hand_closes_despite_uncommitted_work(env: Env) -> None:
+    env.runtime.agents.append(hello_agent())
+    run = await run_to_end(env)
+    git(env.folder, "merge", "-q", "--no-edit", run.branch or "")
+    (env.folder / "hello.txt").write_text("my own edit\n")
+    head = git(env.folder, "rev-parse", "HEAD")
+    assert (await env.svc.merge(run.id)).resolution == "merged"
+    assert git(env.folder, "rev-parse", "HEAD") == head
+    assert (env.folder / "hello.txt").read_text() == "my own edit\n"
+
+
 async def test_happy_path(env: Env) -> None:
     env.runtime.agents.append(hello_agent())
     run = await run_to_end(env)

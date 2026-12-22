@@ -3,9 +3,13 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
-import { registerApp } from "./lib/app";
+import { isStandalone, registerApp } from "./lib/app";
 
 registerApp();
+// The app on a phone starts with what needs you. The dashboard is one tap away.
+if (isStandalone() && window.innerWidth < 640 && location.pathname === "/" && !location.search) {
+  history.replaceState(null, "", "/review");
+}
 
 // The API is on localhost: it is reachable without internet, so never pause queries for "offline".
 const queryClient = new QueryClient({

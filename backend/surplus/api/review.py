@@ -1,0 +1,154 @@
+"""The Review page (ADR 0036): finished work, agents' suggestions, and what the user wants next."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+import structlog
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from surplus import review
+from surplus.db.models import RunRow
+from surplus.projects import backlog as bl
+from surplus.projects import repo
+from surplus.projects.service import NotFoundError, ProjectService
+from surplus.runner.report import RunReport
+from surplus.runner.service import RunService, can_continue
+from surplus.runner.state import RunState
+
+router = APIRouter(prefix="/api", tags=["review"])
+log = structlog.get_logger(__name__)
+MAX_RUNS = 500  # enough history for the reasons behind old suggestions
+
+
+class IdeaOut(BaseModel):
+    project_id: str
+    task_id: str
+    title: str
+    size: str | None
+    why: str = Field(description="The agent's reason, from its report; empty when unknown")
+    run_id: int | None = Field(description="The run that suggested it")
+
+
+class ReviewRunOut(BaseModel):
+    id: int
+    project_id: str
+    project_name: str
+    task_id: str | None
+    task_title: str | None
+    ended_at: datetime | None
+    exit_reason: str | None
+    tests: str | None
+    commits: int
+    base_branch: str | None
+    can_continue: bool
+    summary: str
+    done: list[str]
+    not_done: list[str]
+
+
+class ReviewProjectOut(BaseModel):
+    id: str
+    name: str
+
+
+class ReviewOut(BaseModel):
+    projects: list[ReviewProjectOut]
+    runs: list[ReviewRunOut] = Field(description="Waiting for you to merge or discard; newest first")
+    ideas: list[IdeaOut] = Field(description="Tasks agents proposed that you have not accepted")
+
+
+class ImproveIn(BaseModel):
+    accept: list[str] = Field(default_factory=list, max_length=100, description="Proposed task ids to accept")
+    text: str = Field(default="", max_length=4000, description="What you want, in your own words")
+    run_id: int | None = Field(default=None, description="The run that `text` is about")
+
+
+class ImproveOut(BaseModel):
+    accepted: list[str]
+    added: str | None
+
+
+def _report(row: RunRow) -> RunReport | None:
+    return RunReport.model_validate(json.loads(row.report_json)) if row.report_json else None
+
+
+def _key(title: str) -> str:
+    return " ".join(title.lower().split())
+
+
+@router.get("/review")
+def get_review(request: Request) -> ReviewOut:
+    runs: RunService = request.app.state.runs
+    projects: ProjectService = request.app.state.projects
+    names = {r.id: r.name or r.id for r in request.app.state.registry.rows(include_missing=False)}
+    reasons: dict[tuple[str, str], tuple[int, str]] = {}
+    waiting: list[ReviewRunOut] = []
+    for row in runs.list_runs(limit=MAX_RUNS):
+        rep = _report(row)
+        for s in rep.next_suggestions if rep else []:
+            reasons.setdefault((row.project_id, _key(s.title)), (row.id, s.why))
+        if row.state != RunState.AWAITING_FEEDBACK.value:
+            continue
+        waiting.append(
+            ReviewRunOut(
+                id=row.id,
+                project_id=row.project_id,
+                project_name=names.get(row.project_id, row.project_id),
+                task_id=row.task_id,
+                task_title=row.task_title,
+                ended_at=row.ended_at,
+                exit_reason=row.exit_reason,
+                tests=row.verified_tests,
+                commits=row.commits,
+                base_branch=row.base_branch,
+                can_continue=can_continue(row),
+                summary=rep.summary if rep else (row.error or "This run has no report."),
+                done=rep.done if rep else [],
+                not_done=rep.not_done if rep else [],
+            )
+        )
+    ideas = []
+    for t in projects.proposed():
+        run_id, why = reasons.get((t.project_id, _key(t.title)), (None, ""))
+        ideas.append(
+            IdeaOut(
+                project_id=t.project_id, task_id=t.task_id, title=t.title, size=t.size, why=why, run_id=run_id
+            )
+        )
+    return ReviewOut(
+        projects=[ReviewProjectOut(id=i, name=n) for i, n in names.items()], runs=waiting, ideas=ideas
+    )
+
+
+@router.post("/projects/{project_id}/improve")
+def improve(project_id: str, body: ImproveIn, request: Request) -> ImproveOut:
+    """Accept suggestions and add your own request, in one edit of backlog.md: all of it or nothing."""
+    text = body.text.strip()
+    if not body.accept and not text:
+        raise HTTPException(422, "choose a suggestion or say what you want")
+    run = None
+    if body.run_id is not None:
+        history = request.app.state.runs.list_runs(project_id, MAX_RUNS)
+        run = next((r for r in history if r.id == body.run_id), None)
+        if run is None:
+            raise HTTPException(404, f"no run {body.run_id} in this project")
+    out = ImproveOut(accepted=[], added=None)
+
+    def edit(doc: bl.Backlog) -> None:
+        out.accepted = [t for t in dict.fromkeys(body.accept) if review.accept(doc, t)]
+        out.added = review.add_request(doc, text, run).id if text else None
+
+    projects: ProjectService = request.app.state.projects
+    try:
+        projects.edit_backlog_latest(project_id, edit)
+    except NotFoundError:
+        raise HTTPException(404, f"no project {project_id}") from None
+    except repo.ConflictError:
+        raise HTTPException(409, "backlog.md is being changed right now; try again") from None
+    except ValueError as exc:  # a suggestion that is gone, or a backlog.md that does not parse
+        raise HTTPException(409, f"nothing was changed: {exc}") from None
+    log.info("review.improve", project=project_id, run=body.run_id, accepted=out.accepted, added=out.added)
+    return out

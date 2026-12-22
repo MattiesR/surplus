@@ -131,7 +131,7 @@ async def test_notifier_sends_reports_and_unseen_answers_only_when_subscribed(en
     env.runtime.agents.append(hello_agent())
     row = await run_to_end(env)
     await n.on_event(Event("run.reported", {"id": row.id}))
-    assert api.pushes[1].url == f"/runs/{row.id}"
+    assert api.pushes[1].url == f"/review/{row.id}"
 
 
 @pytest.fixture

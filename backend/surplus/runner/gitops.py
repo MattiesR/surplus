@@ -197,6 +197,14 @@ def merge(repo: Path, branch: str, expected_branch: str | None, message: str) ->
         raise GitError("the project is on a detached HEAD; check out a branch first")
     if expected_branch and state.branch != expected_branch:
         raise GitError(f"the project is on {state.branch}, but the run started from {expected_branch}")
+    contained = subprocess.run(
+        [*_BASE, "-C", str(repo), "merge-base", "--is-ancestor", f"refs/heads/{branch}", "HEAD"],
+        capture_output=True,
+        timeout=GIT_TIMEOUT,
+        env=_env(),
+    )
+    if contained.returncode == 0:  # merged by hand before: no file changes, so uncommitted work is safe
+        return git(repo, "rev-parse", "HEAD").strip()
     if state.dirty_files:
         raise GitError(
             f"uncommitted changes in {', '.join(state.dirty_files[:5])}; commit or stash them first"

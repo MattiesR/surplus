@@ -317,12 +317,6 @@ def parse_revise(text: str) -> str | None:
     return " ".join(m[1].split()) if m and m[1].strip() else None
 
 
-def revise_title(run_id: int, task_id: str | None, wanted: str) -> str:
-    """A backlog title (at most 300 characters) for a revision asked from the phone."""
-    head = f"Revise r{run_id}" + (f" ({task_id})" if task_id else "") + ": "
-    return head + _label(wanted, 300 - len(head))
-
-
 def paused_text(project_name: str, reason: str) -> str:
     return (
         f"⚠️ {project_name} is paused: {reason}. Look at its runs, then set it active again in the dashboard."
@@ -355,7 +349,7 @@ def run_push(v: RunView) -> Push:
         title=f"Surplus · r{v.run_id} {what} · {v.project_name}",
         message=body,
         tags=("robot",),
-        url=f"/runs/{v.run_id}",
+        url=f"/review/{v.run_id}" if waiting else f"/runs/{v.run_id}",
     )
 
 

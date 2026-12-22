@@ -17,6 +17,7 @@ import {
 } from "../lib/chat";
 import { Link } from "../lib/router";
 import { Markdown } from "./Markdown";
+import { SpeakField } from "./SpeakField";
 
 const STORE = "surplus.chat.v1";
 const MODELS: ChatModel[] = ["haiku", "sonnet", "opus"];
@@ -235,22 +236,18 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
             {unavailable}
           </p>
         ) : null}
-        <label htmlFor="chat-input" className="sr-only">
-          Question
-        </label>
-        <textarea
+        <SpeakField
           id="chat-input"
+          label="Question"
           ref={input}
-          className="field w-full resize-none text-sm"
-          rows={3}
           placeholder={focusProject ? `Ask about Surplus or project ${focusProject}…` : "Ask how Surplus works…"}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={setDraft}
           onKeyDown={onKey}
           maxLength={8000}
         />
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-xs muted">
+          <span className="text-xs muted max-sm:hidden">
             <kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line
           </span>
           {busy ? (

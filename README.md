@@ -37,6 +37,8 @@ working, and every change waits for your review.
   `surplus phone on` prints a QR code that signs your phone in. Only your own devices can reach it;
   `surplus phone off` ends it at once.
   Install it as an app from the browser menu, and turn on notifications under *App and notifications* on the dashboard.
+- **Review in minutes.** The Review page shows finished work per project. Merge or discard it, tick the suggestions
+  you like, and type or speak what should change.
 - **Pushes alerts, if you want.** Optional [ntfy](https://ntfy.sh) pushes carry run reports, questions and
   alerts (a paused project, a failed run, stale limit readings, idle agents waiting for you). They are one-way:
   you act in the dashboard, Telegram or `surplus runs`. Run `surplus ntfy url` and paste a topic URL such as

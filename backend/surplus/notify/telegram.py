@@ -22,6 +22,7 @@ from typing import Any
 import structlog
 from sqlalchemy.orm import Session, sessionmaker
 
+from surplus import review
 from surplus.clock import Clock
 from surplus.collector.reset_watcher import project_reset
 from surplus.collector.service import Collector
@@ -49,7 +50,6 @@ IDLE_EVERY = timedelta(hours=6)
 MAX_LISTED = 10
 MESSAGE_MEMORY = 200  # question and report messages remembered for text replies
 PAUSE_DEFAULT = "3h"
-REVISE_PRIORITY = 1
 
 
 def _obj(value: object) -> dict[str, Any]:
@@ -585,35 +585,23 @@ class TelegramBot:
         except RunNotFoundError:
             await self._send(api, chat_id, f"r{run_id} no longer exists.")
             return
-        about = " ".join(x for x in (row.task_id, row.task_title) if x) or "its work"
-        title = msg.revise_title(run_id, row.task_id, wanted)
-        acceptance = " ".join(f"{wanted} (asked from the phone after r{run_id}: {about})".split())[:1000]
-        added: list[str] = []
+        added: list[bl.BacklogItem] = []
 
         def add(doc: bl.Backlog) -> None:
-            item = bl.BacklogItem(
-                id=doc.next_id(),
-                title=title,
-                priority=REVISE_PRIORITY,
-                size=None,
-                acceptance=acceptance,
-                flags=[],
-            )
-            doc.add(item)
-            added.append(item.id)
+            added.append(review.add_request(doc, wanted, row))
 
         try:
             await asyncio.to_thread(self.projects.edit_backlog_latest, row.project_id, add)
         except (repo.ConflictError, ValueError, KeyError) as exc:
             await self._send(api, chat_id, f"Not added: {exc}")
             return
-        log.info("telegram.revise_added", run=run_id, project=row.project_id, task=added[-1])
+        log.info("telegram.revise_added", run=run_id, project=row.project_id, task=added[-1].id)
         note = (
             ""
             if row.resolution == "merged"
             else f" It starts from the base branch, so merge r{run_id} first if the change builds on it."
         )
-        await self._send(api, chat_id, f"Added {added[-1]}: {title}.{note}")
+        await self._send(api, chat_id, f"Added {added[-1].id}: {added[-1].title}.{note}")
 
     # ------------------------------------------------------------------ buttons
 
@@ -696,10 +684,8 @@ class TelegramBot:
         self, api: TelegramApi, chat_id: int, project_id: str, task_id: str
     ) -> tuple[str, bool]:
         def edit(doc: bl.Backlog) -> None:
-            item = doc.get(task_id)
-            if "proposed" not in item.flags:
+            if not review.accept(doc, task_id):
                 raise ValueError(f"{task_id} is not a proposal any more")
-            item.flags = [f for f in item.flags if f != "proposed"]
 
         try:
             await asyncio.to_thread(self.projects.edit_backlog_latest, project_id, edit)

@@ -25,6 +25,7 @@ from surplus.api import inbox as inbox_api
 from surplus.api import plan as plan_api
 from surplus.api import projects as projects_api
 from surplus.api import push as push_api
+from surplus.api import review as review_api
 from surplus.api import runs as runs_api
 from surplus.api import telegram as telegram_api
 from surplus.api.auth import (
@@ -255,6 +256,7 @@ def create_app(
     app.include_router(inbox_api.router)
     app.include_router(chat_api.router)
     app.include_router(push_api.router)
+    app.include_router(review_api.router)
     app.include_router(telegram_api.router)
     allowed_hosts = frozenset(f"{h}:{settings.port}" for h in ("127.0.0.1", "localhost"))
 

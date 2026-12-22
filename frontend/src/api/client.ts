@@ -37,6 +37,9 @@ export type Backtest = S["BacktestOut"];
 export type BucketBacktest = S["BucketBacktestOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
 export type ChatInfo = S["ChatInfoOut"];
+export type Review = S["ReviewOut"];
+export type ReviewRun = S["ReviewRunOut"];
+export type Idea = S["IdeaOut"];
 export type Telegram = S["TelegramOut"];
 export type PairCode = S["PairCodeOut"];
 export type TelegramTest = S["TelegramTestOut"];
@@ -179,6 +182,9 @@ export const api = {
     request<Preferences>("/api/preferences/weekly-target", json("PUT", { target })),
   setForecastRisk: (risk: ForecastRisk) =>
     request<Preferences>("/api/preferences/forecast-risk", json("PUT", { risk })),
+  review: () => request<Review>("/api/review"),
+  improve: (projectId: string, body: { accept: string[]; text: string; run_id?: number }) =>
+    request<S["ImproveOut"]>(`/api/projects/${enc(projectId)}/improve`, json("POST", body)),
   inbox: () => request<InboxQuestion[]>("/api/inbox"),
   answer: (body: S["AnswerIn"]) => request<InboxQuestion[]>("/api/inbox/answer", json("POST", body)),
   runPrompt: (id: number) => request<{ text: string }>(`/api/runs/${id}/prompt`),

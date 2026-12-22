@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — review work on your phone · 2026-12-22
+
+**Added**
+- A Review page made for the phone (ADR 0036): finished work per project with short reports, agents' questions,
+  suggestions to tick, and a box to type or speak what should change. "Merge and send" does both in one go.
+- Phones get a tab bar, larger buttons, and Review as the app's first screen. The chat has a microphone too.
+
+**Fixed**
+- A run whose branch you already merged can be closed while the project has uncommitted changes.
+- A task text containing "— acceptance:" could make backlog.md unreadable; it is now refused or cleaned.
+
 ## Unreleased — an app on your phone, with notifications · 2026-12-22
 
 **Added**

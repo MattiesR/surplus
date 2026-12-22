@@ -869,6 +869,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Review */
+        get: operations["get_review_api_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/improve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Improve
+         * @description Accept suggestions and add your own request, in one edit of backlog.md: all of it or nothing.
+         */
+        post: operations["improve_api_projects__project_id__improve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/telegram": {
         parameters: {
             query?: never;
@@ -1556,6 +1593,53 @@ export interface components {
              */
             allow_runs: boolean;
         };
+        /** IdeaOut */
+        IdeaOut: {
+            /** Project Id */
+            project_id: string;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Size */
+            size: string | null;
+            /**
+             * Why
+             * @description The agent's reason, from its report; empty when unknown
+             */
+            why: string;
+            /**
+             * Run Id
+             * @description The run that suggested it
+             */
+            run_id: number | null;
+        };
+        /** ImproveIn */
+        ImproveIn: {
+            /**
+             * Accept
+             * @description Proposed task ids to accept
+             */
+            accept?: string[];
+            /**
+             * Text
+             * @description What you want, in your own words
+             * @default
+             */
+            text: string;
+            /**
+             * Run Id
+             * @description The run that `text` is about
+             */
+            run_id?: number | null;
+        };
+        /** ImproveOut */
+        ImproveOut: {
+            /** Accepted */
+            accepted: string[];
+            /** Added */
+            added: string | null;
+        };
         /** LogEntryOut */
         LogEntryOut: {
             /** Seq */
@@ -1951,6 +2035,59 @@ export interface components {
             base_hash: string;
             /** Ids */
             ids: string[];
+        };
+        /** ReviewOut */
+        ReviewOut: {
+            /** Projects */
+            projects: components["schemas"]["ReviewProjectOut"][];
+            /**
+             * Runs
+             * @description Waiting for you to merge or discard; newest first
+             */
+            runs: components["schemas"]["ReviewRunOut"][];
+            /**
+             * Ideas
+             * @description Tasks agents proposed that you have not accepted
+             */
+            ideas: components["schemas"]["IdeaOut"][];
+        };
+        /** ReviewProjectOut */
+        ReviewProjectOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** ReviewRunOut */
+        ReviewRunOut: {
+            /** Id */
+            id: number;
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Task Title */
+            task_title: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Exit Reason */
+            exit_reason: string | null;
+            /** Tests */
+            tests: string | null;
+            /** Commits */
+            commits: number;
+            /** Base Branch */
+            base_branch: string | null;
+            /** Can Continue */
+            can_continue: boolean;
+            /** Summary */
+            summary: string;
+            /** Done */
+            done: string[];
+            /** Not Done */
+            not_done: string[];
         };
         /** RunDetailOut */
         RunDetailOut: {
@@ -4549,6 +4686,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PushOut"];
+                };
+            };
+        };
+    };
+    get_review_api_review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"];
+                };
+            };
+        };
+    };
+    improve_api_projects__project_id__improve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImproveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImproveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

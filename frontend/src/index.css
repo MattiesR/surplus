@@ -23,6 +23,7 @@
   --status-warning: #fbb315;
   --status-critical: #dc3c3d;
   --focus: #6aabf1;
+  --accent: #1f6fc9; /* filled buttons: white text has 5:1 contrast */
 }
 
 @media (prefers-color-scheme: light) {
@@ -201,11 +202,16 @@ a {
 }
 .chat-panel {
   height: 100%;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
 }
-/* Phones zoom in on a focused field with a font below 16px. */
+/* Phones zoom in on a focused field with a font below 16px; fingers need larger buttons. */
 @media (pointer: coarse) {
   .field.field {
     font-size: 16px;
+  }
+  .btn {
+    min-height: 2.5rem;
   }
 }
 @media (min-width: 1024px) {
@@ -218,5 +224,158 @@ a {
     height: 100vh;
     flex-shrink: 0;
     border-left: 1px solid var(--border);
+  }
+}
+
+/* The Review page and the phone's own navigation (ADR 0036). Targets are at least 44px high. */
+.btn-big {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.segments {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.segments button {
+  min-height: 2.5rem;
+  border-radius: 9px;
+  font-size: 0.95rem;
+}
+.segments button[aria-pressed="true"] {
+  background: var(--surface-1);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+.chips {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: -1rem;
+  padding-inline: 1rem;
+}
+.chip {
+  flex-shrink: 0;
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.9rem;
+}
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 600;
+}
+.pick {
+  display: flex;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-1);
+  cursor: pointer;
+}
+.pick:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.pick input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.mic {
+  position: absolute;
+  right: 0.25rem;
+  top: 0.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--text-secondary);
+}
+.mic[aria-pressed="true"] {
+  background: var(--status-critical);
+  color: #fff;
+}
+.actions {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--surface-1);
+  border-top: 1px solid var(--border);
+}
+.with-actions {
+  padding-bottom: 6rem;
+}
+.sticky-send {
+  position: sticky;
+  bottom: 1rem;
+}
+.tabs {
+  display: none;
+}
+@media (max-width: 639.98px) {
+  .tabs {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface-1);
+    border-top: 1px solid var(--border);
+  }
+  .tabs > * {
+    position: relative;
+    min-height: 3.25rem;
+    display: grid;
+    place-items: center;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+  }
+  .tabs > [aria-current="page"] {
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .tab-badge {
+    position: absolute;
+    top: 0.35rem;
+    left: calc(50% + 1.4rem);
+    min-width: 1.1rem;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.7rem;
+    text-align: center;
+  }
+  .page {
+    padding-top: max(1rem, env(safe-area-inset-top));
+    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  }
+  .sticky-send {
+    bottom: calc(4rem + env(safe-area-inset-bottom));
   }
 }

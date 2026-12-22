@@ -6,7 +6,7 @@ import { Link } from "../lib/router";
 
 const key = (q: InboxQuestion) => `${q.project_id}/${q.run_id}/${q.question_id}`;
 
-function QuestionCard({ q }: { q: InboxQuestion }) {
+export function QuestionCard({ q, compact = false }: { q: InboxQuestion; compact?: boolean }) {
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const answer = useMutation({
@@ -20,10 +20,10 @@ function QuestionCard({ q }: { q: InboxQuestion }) {
   const id = `q-${key(q).replace(/[^a-zA-Z0-9]/g, "-")}`;
   return (
     <li className="card space-y-2 p-4" aria-labelledby={id}>
-      <div className="text-xs muted">
+      {!compact && <div className="text-xs muted">
         {q.project_name} · {q.task_id ? `${q.task_id} ${q.task_title ?? ""}` : "no task"} ·{" "}
         <Link href={`/runs/${q.run_id}`}>run r{q.run_id}</Link> · {since(q.asked_at)}
-      </div>
+      </div>}
       <p id={id} className="font-medium">
         {q.question_id}. {q.text}
       </p>
