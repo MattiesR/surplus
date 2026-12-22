@@ -85,7 +85,7 @@ triggers it: the chat and the text are fixed. The command calls Telegram itself,
 is down; sending does not disturb the server's long poll.
 
 ## Not built yet (rest of Phase 6)
-- Email (SMTP and IMAP replies) and ntfy.
+- Email (SMTP and IMAP replies). (ntfy came later: ADR 0032.)
 - 👍/👎 ratings.
 
 ## Consequences

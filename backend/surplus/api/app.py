@@ -37,6 +37,7 @@ from surplus.db.session import make_engine, make_sessionmaker, migrate
 from surplus.dispatcher import Dispatcher
 from surplus.domain.events import EventBus
 from surplus.inbox import Inbox
+from surplus.notify.ntfy import NtfyNotifier
 from surplus.notify.telegram import TelegramBot
 from surplus.planning import PlanService
 from surplus.predictor.promotion import ContextualForecaster
@@ -45,7 +46,7 @@ from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
 from surplus.runner.container import ContainerRuntime, PodmanRuntime
 from surplus.runner.service import RunService
-from surplus.secrets import CLAUDE_TOKEN, TELEGRAM_TOKEN, read_secret
+from surplus.secrets import CLAUDE_TOKEN, NTFY_URL, TELEGRAM_TOKEN, read_secret
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ICON = Path(__file__).resolve().parent.parent / "icon.svg"
@@ -167,6 +168,15 @@ def create_app(
         planner=planner,
         tz=settings.tz(),
     )
+    ntfy = NtfyNotifier(
+        clock,
+        bus,
+        lambda: read_secret(paths.secrets_file, NTFY_URL),
+        runs,
+        inbox,
+        project_service,
+        collector,
+    )
     chat = ChatService(
         settings.claude_bin,
         Path(settings.chat_repo).expanduser() if settings.chat_repo else default_repo(),
@@ -186,6 +196,7 @@ def create_app(
                 asyncio.create_task(collector.run_forever()),
                 asyncio.create_task(watcher.run_forever()),
                 asyncio.create_task(telegram.run_forever()),
+                asyncio.create_task(ntfy.run_forever()),
             ]
             if background
             else []
@@ -212,6 +223,7 @@ def create_app(
     app.state.inbox = inbox
     app.state.chat = chat
     app.state.telegram = telegram
+    app.state.ntfy = ntfy
     app.include_router(projects_api.router)
     app.include_router(runs_api.router)
     app.include_router(control_api.router)

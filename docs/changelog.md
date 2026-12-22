@@ -40,6 +40,18 @@
 - `GET /api/cost-model/history?days=90` (1-365) returns every stored fit per bucket, oldest first. It reads the
   existing `cost_model` table; there is no migration and no change to how the cost model is fitted or used.
 
+## Unreleased — Phase 6: ntfy pushes · 2026-12-22
+
+**Added**
+- Optional ntfy pushes (ADR 0032). They are off until `NTFY_URL` is in `secrets.env` (`surplus ntfy url`).
+  - They carry run reports, each open question with its options, and alerts: a project paused by the circuit
+    breaker, a failed run, limit readings stale for 24 h (and when they are back), and idle agents waiting for
+    you (at most every 6 hours).
+  - They use the same texts as Telegram. They are one-way, with no buttons.
+  - HTTPS only. The URL is never logged or printed, and send errors keep only the error type or HTTP status.
+  - Setting, changing or removing the URL needs no restart.
+- `surplus ntfy url|test|status|off`.
+
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**
