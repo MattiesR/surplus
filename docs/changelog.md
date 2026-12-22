@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — retention for stored forecasts (T-032) · 2026-12-22
+
+**Changed**
+- Stored forecasts older than 8 weeks are deleted once a day and at daemon start (ADR 0028, point 6). The
+  backtest reads only the last 4 weeks, so its scores do not change. Backtest scores are kept.
+
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**
