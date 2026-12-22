@@ -42,6 +42,7 @@ from surplus.collector.store import (
     IngestStats,
     buckets_with_readings,
     cost_model_buckets,
+    cost_model_history,
     cost_model_inputs,
     ingest_logs,
     insert_readings,
@@ -296,6 +297,11 @@ class Collector:
         with self.sm() as session:
             fits = [latest_cost_model(session, b) for b in cost_model_buckets(session)]
         return [f for f in fits if f is not None]
+
+    def cost_model_history(self, days: int) -> list[CostModelFit]:
+        """Every fit stored in the last `days` days, per bucket and oldest first."""
+        with self.sm() as session:
+            return cost_model_history(session, self.clock.now() - timedelta(days=days))
 
     def last_cost_fit_attempt(self) -> datetime | None:
         """When a refit last ran (stored or in this process; a fit without coefficients stores nothing)."""

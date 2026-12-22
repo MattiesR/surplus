@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ControlCard } from "../components/Control";
 import { CostModelCard } from "../components/CostModel";
+import { CostModelHistoryCard } from "../components/CostModelHistory";
 import { ForecastBacktestCard } from "../components/ForecastBacktest";
 import { ForecastModelCard } from "../components/ForecastModel";
 import { QuietModesCard } from "../components/QuietModes";
@@ -99,6 +100,8 @@ export function Dashboard() {
       <ForecastBacktestCard />
 
       <CostModelCard />
+
+      <CostModelHistoryCard />
     </div>
   );
 }

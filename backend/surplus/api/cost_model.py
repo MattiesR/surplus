@@ -4,14 +4,19 @@ collector refits it on its own schedule."""
 
 from __future__ import annotations
 
+import itertools
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from surplus.collector.service import COST_MODEL_REFIT_EVERY, Collector
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.predictor.cost_model import FAMILIES, MIN_WINDOWS, R2_THRESHOLD, CostModelFit, dropped_windows
+
+DEFAULT_HISTORY_DAYS = 90
+MAX_HISTORY_DAYS = 365
 
 router = APIRouter(prefix="/api", tags=["cost-model"])
 
@@ -42,6 +47,17 @@ class CostModelOut(BaseModel):
     last_fit_at: datetime | None = Field(description="newest refit attempt, even one that stored nothing")
     next_fit_at: datetime | None
     fits: list[CostModelFitOut]
+
+
+class BucketHistoryOut(BaseModel):
+    bucket: str
+    fits: list[CostModelFitOut] = Field(description="oldest first; at most one per nightly refit")
+
+
+class CostModelHistoryOut(BaseModel):
+    days: int
+    r2_threshold: float
+    buckets: list[BucketHistoryOut]
 
 
 def _bucket_order(bucket: str) -> tuple[int, str]:
@@ -85,4 +101,19 @@ def get_cost_model(request: Request) -> CostModelOut:
         last_fit_at=last,
         next_fit_at=None if last is None else last + COST_MODEL_REFIT_EVERY,
         fits=[fit_out(f) for f in sorted(collector.cost_models(), key=lambda f: _bucket_order(f.bucket))],
+    )
+
+
+@router.get("/cost-model/history")
+def get_cost_model_history(
+    request: Request, days: Annotated[int, Query(ge=1, le=MAX_HISTORY_DAYS)] = DEFAULT_HISTORY_DAYS
+) -> CostModelHistoryOut:
+    """How R², the low-confidence flag and the coefficients moved from refit to refit, per bucket."""
+    collector: Collector = request.app.state.collector
+    grouped = itertools.groupby(collector.cost_model_history(days), key=lambda f: f.bucket)
+    buckets = [BucketHistoryOut(bucket=b, fits=[fit_out(f) for f in fits]) for b, fits in grouped]
+    return CostModelHistoryOut(
+        days=days,
+        r2_threshold=R2_THRESHOLD,
+        buckets=sorted(buckets, key=lambda b: _bucket_order(b.bucket)),
     )

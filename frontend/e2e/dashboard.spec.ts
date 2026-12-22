@@ -148,3 +148,10 @@ test("phone card explains how to set up Telegram", async ({ page }) => {
   await expect(card).toContainText("surplus telegram token");
   await expect(card.getByRole("button", { name: "Get a pairing code" })).toHaveCount(0);
 });
+
+test("the cost model history says when there is no fit yet", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const card = page.getByRole("region", { name: /Cost model history/ });
+  await expect(card).toContainText("No fit yet");
+  await expect(card.getByRole("button", { name: "Table" })).toHaveCount(0);
+});

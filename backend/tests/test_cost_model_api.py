@@ -16,7 +16,7 @@ from surplus.collector.service import COST_MODEL_REFIT_EVERY, Collector
 from surplus.collector.store import save_cost_model
 from surplus.config import Paths, Settings
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, TokenCounts
-from surplus.predictor.cost_model import MIN_WINDOWS, R2_THRESHOLD, FitWindow, fit_cost_model
+from surplus.predictor.cost_model import FAMILIES, MIN_WINDOWS, R2_THRESHOLD, FitWindow, fit_cost_model
 
 from conftest import T0
 
@@ -115,3 +115,61 @@ def test_last_fit_counts_attempts_that_stored_nothing(client: TestClient, clock:
     body = client.get("/api/cost-model").json()
     assert body["fits"] == []
     assert body["last_fit_at"].startswith(T0.isoformat()[:19])
+
+
+# ------------------------------------------------------------------ GET /api/cost-model/history (T-029)
+
+
+def test_history_requires_auth(paths: Paths, clock: FakeClock) -> None:
+    app = create_app(paths, Settings(), clock, background=False)
+    with TestClient(app, base_url=BASE) as c:
+        assert c.get("/api/cost-model/history").status_code == 401
+
+
+def test_history_is_empty_before_any_fit(client: TestClient) -> None:
+    body = client.get("/api/cost-model/history").json()
+    assert body == {"days": 90, "r2_threshold": R2_THRESHOLD, "buckets": []}
+
+
+def test_history_lists_every_fit_per_bucket_oldest_first(client: TestClient, clock: FakeClock) -> None:
+    collector = _collector(client)
+    for n in (3, 9, 10):  # the first fit has too few windows, the later ones are trusted
+        with collector.sm.begin() as session:
+            save_cost_model(session, fit_cost_model(SEVEN_DAY, _windows(SEVEN_DAY, n), clock))
+            save_cost_model(session, fit_cost_model(FIVE_HOUR, _windows(FIVE_HOUR, n), clock))
+        clock.advance(timedelta(days=1))
+
+    body = client.get("/api/cost-model/history").json()
+    assert [b["bucket"] for b in body["buckets"]] == [FIVE_HOUR, SEVEN_DAY]
+    for bucket in body["buckets"]:
+        fits = bucket["fits"]
+        assert [f["n_windows"] for f in fits] == [3, 9, 10]
+        assert [f["low_confidence"] for f in fits] == [True, False, False]
+        assert [f["fitted_at"][:10] for f in fits] == [
+            (T0 + timedelta(days=d)).date().isoformat() for d in range(3)
+        ]
+        assert any("only 3 windows" in r for r in fits[0]["reasons"])
+        # Each fit keeps its own four coefficients.
+        assert all([c["family"] for c in f["coefficients"]] == list(FAMILIES) for f in fits)
+
+    # The newest point is the fit that is live now.
+    assert body["buckets"][0]["fits"][-1] == client.get("/api/cost-model").json()["fits"][0]
+
+
+def test_history_range(client: TestClient, clock: FakeClock) -> None:
+    collector = _collector(client)
+    for n in (9, 10):
+        with collector.sm.begin() as session:
+            save_cost_model(session, fit_cost_model(FIVE_HOUR, _windows(FIVE_HOUR, n), clock))
+        clock.advance(timedelta(days=10))
+
+    def windows(days: int) -> list[int]:
+        body = client.get(f"/api/cost-model/history?days={days}").json()
+        assert body["days"] == days
+        return [f["n_windows"] for b in body["buckets"] for f in b["fits"]]
+
+    assert windows(20) == [9, 10]
+    assert windows(19) == [10]
+    assert windows(5) == []
+    assert client.get("/api/cost-model/history?days=0").status_code == 422
+    assert client.get("/api/cost-model/history?days=366").status_code == 422
