@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — the weekly cost filter, measured (T-028) · 2026-12-22
+
+**Added**
+- A cost-fit simulator (`simulator/cost_fit.py`, `surplus simulate-cost-fit`, ADR 0031). It feeds synthetic
+  logs, whole-percent weekly readings and chat usage the logs cannot see into the production cost fit, with
+  and without the invisible-usage filter (ADR 0027), and scores both against the known coefficients.
+- Results: with 30% chat the plain weekly fit over-estimates spend by 24-33%. With the probe's surface
+  breakdown the filter removes 35-54% of that (busy profiles), and 10-15% without it. It never dropped a
+  clean window or went below the truth on average. With 15-min windows, whole-percent rounding keeps every
+  weekly fit low-confidence (R² ≤ 0.13), filter or not. With 3-hour windows the fit is trustworthy, and the
+  filter removes 74-85% of the error.
+
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**
