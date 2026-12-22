@@ -30,8 +30,7 @@ from surplus.dispatcher import Dispatcher
 from surplus.domain.events import Event, EventBus
 from surplus.inbox import Inbox, InboxError
 from surplus.notify import messages as msg
-from surplus.notify import pairing, ping, schedule
-from surplus.notify import pairing, schedule, views
+from surplus.notify import pairing, ping, schedule, views
 from surplus.notify.telegram_api import POLL_SECONDS, Button, HttpTelegramApi, TelegramApi, TelegramError
 from surplus.optimizer import control
 from surplus.planning import PlanService

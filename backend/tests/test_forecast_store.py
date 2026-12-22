@@ -16,10 +16,10 @@ from surplus.clock import FakeClock
 from surplus.collector.forecast_store import latest_backtest, stored_forecasts
 from surplus.collector.service import (
     BACKTEST_MANUAL_COOLDOWN,
-    BacktestBusyError,
-    BacktestCooldownError,
     FORECAST_RETENTION,
     FORECAST_STORE_HORIZON,
+    BacktestBusyError,
+    BacktestCooldownError,
     Collector,
 )
 from surplus.config import Paths, Settings
@@ -179,6 +179,8 @@ def test_run_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pyte
         finally:
             collector._backtest_lock.release()
         assert c.post("/api/forecast/backtest/run", headers=h).status_code == 200
+
+
 def _counts(sm: sessionmaker[Session]) -> tuple[int, int]:
     with sm() as s:
         fits = s.scalar(select(func.count(ForecastFitRow.id))) or 0

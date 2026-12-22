@@ -8,6 +8,7 @@ function fit(day: number, r2: number | null, opus: number, opts: { low?: boolean
     fitted_at: `2026-12-0${day}T02:00:00Z`,
     r2,
     n_windows: 10 + day,
+    dropped_windows: 0,
     low_confidence: opts.low ?? false,
     reasons: opts.low ? ["R² below 0.7"] : [],
     weights: { input: 1 },

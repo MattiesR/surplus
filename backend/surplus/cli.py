@@ -614,6 +614,8 @@ def telegram_test() -> None:
         typer.secho(f"Not sent: {exc}", fg="red", err=True)
         raise typer.Exit(1) from exc
     typer.echo(f"Sent a test message to {sent_to.name or 'the paired chat'}.")
+
+
 @ntfy_app.command("url")
 def ntfy_url() -> None:
     """Store your ntfy topic URL in secrets.env (typed hidden; never printed or logged). Turns pushes on."""
