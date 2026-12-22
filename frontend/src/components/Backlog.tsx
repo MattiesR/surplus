@@ -1,18 +1,42 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type DragEvent, type FormEvent, useState } from "react";
+import { type DragEvent, type FormEvent, useEffect, useState } from "react";
 import { api, ApiError, type ProjectDetail, type Task } from "../api/client";
+import { mergeOrder, split, type View, VIEWS, viewOf } from "../lib/backlog";
+import { Link } from "../lib/router";
 import { RunNow } from "./Runs";
 
 const SIZES = ["", "S", "M", "L"] as const;
 
-/** Backlog tab: every action edits .surplus/backlog.md through the API, guarded by the file's hash. */
-export function Backlog({ project }: { project: ProjectDetail }) {
+const LABELS: Record<View, string> = { todo: "To do", proposals: "Proposals", done: "Done" };
+const LIST_NAMES: Record<View, string> = {
+  todo: "Tasks waiting to run, in priority order",
+  proposals: "Proposals waiting for your decision",
+  done: "Finished tasks, newest first",
+};
+const EMPTY: Record<View, string> = {
+  todo: "Nothing is waiting to run. Add a task below, or accept a proposal.",
+  proposals: "No proposals. When an agent suggests a follow-up task, it waits here until you accept or delete it.",
+  done: "No finished tasks yet.",
+};
+
+/**
+ * Backlog tab: tasks waiting to run, proposals and finished tasks, each in a list of its own (ADR 0038).
+ * Every action edits .surplus/backlog.md through the API, guarded by the file's hash.
+ */
+export function Backlog({ project, view }: { project: ProjectDetail; view: View }) {
   const qc = useQueryClient();
   const hash = project.docs.backlog!.hash;
   const tasks = project.backlog ?? [];
   const [dragId, setDragId] = useState<string | null>(null);
   const [runFor, setRunFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [moved, setMoved] = useState("");
+  const lists = split(tasks);
+  const shown = lists[view];
+  useEffect(() => {
+    setMoved("");
+    setError(null);
+  }, [view]);
 
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["project", project.id] });
@@ -20,6 +44,7 @@ export function Backlog({ project }: { project: ProjectDetail }) {
   };
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
+    onMutate: () => setMoved(""),
     onSuccess: () => setError(null),
     onError: (e) =>
       setError(
@@ -30,22 +55,39 @@ export function Backlog({ project }: { project: ProjectDetail }) {
     onSettled: done,
   });
 
+  /** Save a change, and say where the task went when it leaves the list on the screen. */
+  const change = (task: Task, patch: { done?: boolean; proposed?: boolean }) => {
+    const flags = patch.proposed === false ? task.flags.filter((f) => f !== "proposed") : task.flags;
+    const to = viewOf({ done: patch.done ?? task.done, flags });
+    run.mutate(() => api.updateTask(project.id, task.id, { base_hash: hash, ...patch }), {
+      onSuccess: () => setMoved(`${task.id} is now under ${LABELS[to]}.`),
+    });
+  };
+
+  const reorder = (ids: string[]) => {
+    const all = mergeOrder(
+      tasks.map((t) => t.id),
+      ids,
+    );
+    run.mutate(() => api.reorderTasks(project.id, all, hash));
+  };
+
   const move = (id: string, delta: number) => {
-    const ids = tasks.map((t) => t.id);
+    const ids = shown.map((t) => t.id);
     const i = ids.indexOf(id);
     const j = i + delta;
     if (i < 0 || j < 0 || j >= ids.length) return;
     [ids[i], ids[j]] = [ids[j]!, ids[i]!];
-    run.mutate(() => api.reorderTasks(project.id, ids, hash));
+    reorder(ids);
   };
 
   const dropOn = (targetId: string) => (e: DragEvent) => {
     e.preventDefault();
     if (!dragId || dragId === targetId) return;
-    const ids = tasks.map((t) => t.id).filter((x) => x !== dragId);
+    const ids = shown.map((t) => t.id).filter((x) => x !== dragId);
     ids.splice(ids.indexOf(targetId), 0, dragId);
     setDragId(null);
-    run.mutate(() => api.reorderTasks(project.id, ids, hash));
+    reorder(ids);
   };
 
   if (project.backlog === null) {
@@ -59,6 +101,20 @@ export function Backlog({ project }: { project: ProjectDetail }) {
 
   return (
     <div className="space-y-3">
+      <nav className="segments segments-3" aria-label="Backlog lists">
+        {VIEWS.map((v) => (
+          <Link
+            key={v}
+            href={`/projects/${encodeURIComponent(project.id)}/backlog${v === "todo" ? "" : `/${v}`}`}
+            aria-current={v === view ? "page" : undefined}
+          >
+            {LABELS[v]} <span className="muted">{lists[v].length}</span>
+          </Link>
+        ))}
+      </nav>
+      <p role="status" className={moved ? "text-sm muted" : "sr-only"}>
+        {moved}
+      </p>
       {error && (
         <p className="text-sm" role="alert">
           <span aria-hidden style={{ color: "var(--status-critical)" }}>
@@ -67,14 +123,15 @@ export function Backlog({ project }: { project: ProjectDetail }) {
           {error}
         </p>
       )}
-      <ol className="card divide-y" style={{ borderColor: "var(--border)" }} aria-label="Backlog, in priority order">
-        {tasks.length === 0 && <li className="p-4 text-sm muted">The backlog is empty. Add the first task below.</li>}
-        {tasks.map((t, i) => (
+      <ol className="card divide-y" style={{ borderColor: "var(--border)" }} aria-label={LIST_NAMES[view]}>
+        {shown.length === 0 && <li className="p-4 text-sm muted">{EMPTY[view]}</li>}
+        {shown.map((t, i) => (
           <TaskRow
             key={t.id}
             task={t}
             first={i === 0}
-            last={i === tasks.length - 1}
+            last={i === shown.length - 1}
+            sortable={view === "todo"}
             busy={run.isPending}
             dragging={dragId === t.id}
             onDragStart={() => setDragId(t.id)}
@@ -82,8 +139,8 @@ export function Backlog({ project }: { project: ProjectDetail }) {
             onMove={(d) => move(t.id, d)}
             runPanel={runFor === t.id ? <RunNow projectId={project.id} task={t} onClose={() => setRunFor(null)} /> : null}
             onRun={() => setRunFor(runFor === t.id ? null : t.id)}
-            onToggle={() => run.mutate(() => api.updateTask(project.id, t.id, { base_hash: hash, done: !t.done }))}
-            onAccept={() => run.mutate(() => api.updateTask(project.id, t.id, { base_hash: hash, proposed: false }))}
+            onToggle={() => change(t, { done: !t.done })}
+            onAccept={() => change(t, { proposed: false })}
             onDelete={() => {
               if (confirm(`Delete ${t.id} “${t.title}” from backlog.md?`)) {
                 run.mutate(() => api.deleteTask(project.id, t.id, hash));
@@ -92,7 +149,9 @@ export function Backlog({ project }: { project: ProjectDetail }) {
           />
         ))}
       </ol>
-      <AddTask disabled={run.isPending} onAdd={(body) => run.mutate(() => api.addTask(project.id, { ...body, base_hash: hash }))} />
+      {view === "todo" && (
+        <AddTask disabled={run.isPending} onAdd={(body) => run.mutate(() => api.addTask(project.id, { ...body, base_hash: hash }))} />
+      )}
     </div>
   );
 }
@@ -101,6 +160,8 @@ function TaskRow(props: {
   task: Task;
   first: boolean;
   last: boolean;
+  /** Only the order of tasks waiting to run means something. */
+  sortable: boolean;
   busy: boolean;
   dragging: boolean;
   onDragStart: () => void;
@@ -113,20 +174,22 @@ function TaskRow(props: {
   onDelete: () => void;
 }) {
   const { task: t } = props;
-  const proposed = t.flags.includes("proposed");
+  const proposed = !t.done && t.flags.includes("proposed");
   const runnable = !t.done && !proposed && !t.flags.includes("blocked");
   return (
     <li
       className="flex items-start gap-3 p-3"
       style={{ borderColor: "var(--border)", opacity: props.dragging ? 0.4 : 1 }}
-      draggable
+      draggable={props.sortable}
       onDragStart={props.onDragStart}
       onDragOver={(e) => e.preventDefault()}
       onDrop={props.onDrop}
     >
-      <span className="cursor-grab select-none pt-0.5 muted" aria-hidden title="Drag to reorder">
-        ⋮⋮
-      </span>
+      {props.sortable && (
+        <span className="cursor-grab select-none pt-0.5 muted" aria-hidden title="Drag to reorder">
+          ⋮⋮
+        </span>
+      )}
       <input
         type="checkbox"
         className="mt-1"
@@ -173,12 +236,16 @@ function TaskRow(props: {
             Accept
           </button>
         )}
-        <button className="btn" onClick={() => props.onMove(-1)} disabled={props.busy || props.first} aria-label={`Move ${t.id} up`}>
-          ↑
-        </button>
-        <button className="btn" onClick={() => props.onMove(1)} disabled={props.busy || props.last} aria-label={`Move ${t.id} down`}>
-          ↓
-        </button>
+        {props.sortable && (
+          <>
+            <button className="btn" onClick={() => props.onMove(-1)} disabled={props.busy || props.first} aria-label={`Move ${t.id} up`}>
+              ↑
+            </button>
+            <button className="btn" onClick={() => props.onMove(1)} disabled={props.busy || props.last} aria-label={`Move ${t.id} down`}>
+              ↓
+            </button>
+          </>
+        )}
         <button className="btn" onClick={props.onDelete} disabled={props.busy} aria-label={`Delete ${t.id}`}>
           ✕
         </button>

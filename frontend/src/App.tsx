@@ -187,8 +187,8 @@ export function App() {
   if (path === "/") page = <Dashboard />;
   else if (match("/projects", path)) page = <Projects />;
   else if (match("/projects/new", path)) page = <NewProject />;
-  else if ((params = match("/projects/:id/:tab?", path)))
-    page = <ProjectDetailPage id={params.id!} tab={params.tab ?? "overview"} />;
+  else if ((params = match("/projects/:id/:tab?/:view?", path)))
+    page = <ProjectDetailPage id={params.id!} tab={params.tab ?? "overview"} view={params.view} />;
   else if ((params = match("/runs/:id", path))) page = <RunDetailPage id={Number(params.id)} />;
   else if (match("/inbox", path)) page = <InboxPage />;
   else if (match("/review", path)) page = <ReviewPage />;
