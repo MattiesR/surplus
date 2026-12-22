@@ -28,6 +28,7 @@ export type Control = S["ControlOut"];
 export type PlanOut = S["PlanOut"];
 export type CostModel = S["CostModelOut"];
 export type CostModelFit = S["CostModelFitOut"];
+export type CostModelHistory = S["CostModelHistoryOut"];
 export type Preferences = S["PreferencesOut"];
 export type ForecastModel = S["ForecastModelOut"];
 export type NearTerm = S["NearTermOut"];
@@ -148,6 +149,7 @@ export const api = {
     request<Run>(`/api/runs/${id}/continue`, json("POST", { max_five_hour_pct: maxFiveHourPct })),
   plan: () => request<PlanOut>("/api/plan"),
   costModel: () => request<CostModel>("/api/cost-model"),
+  costModelHistory: () => request<CostModelHistory>("/api/cost-model/history"),
   backtest: () => request<Backtest>("/api/forecast/backtest"),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),

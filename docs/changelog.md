@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Cost-model fit history · 2026-12-22
+
+**Added**
+- A "Cost model history" card on the dashboard (T-029). For each bucket it charts every daily fit of the last
+  90 days: R² against the 0.70 threshold, and the cost per million weighted tokens of each model family that was
+  measured at least once. Low-confidence fits and price-ratio priors are drawn hollow. A line per bucket says how
+  many fits were trusted and how far each cost moved between the first and the latest trusted fit. There is a
+  table view with the reasons each fit gave, and the card updates when a new fit is stored.
+- `GET /api/cost-model/history?days=90` (1-365) returns every stored fit per bucket, oldest first. It reads the
+  existing `cost_model` table; there is no migration and no change to how the cost model is fitted or used.
+
 ## Unreleased — Phase 6: Telegram on the phone · 2026-12-16
 
 **Added**
