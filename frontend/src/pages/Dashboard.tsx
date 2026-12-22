@@ -10,6 +10,7 @@ import { QuietModesCard } from "../components/QuietModes";
 import { Gauge } from "../components/Gauge";
 import { PlanTimeline } from "../components/PlanTimeline";
 import { CalibrateCard, SourcesCard, SplitCard } from "../components/Panels";
+import { WaitingBanner } from "../components/WaitingBanner";
 import { UsageChart } from "../components/UsageChart";
 import { AppCard } from "../components/AppCard";
 import { PhoneCard } from "../components/Phone";
@@ -30,6 +31,7 @@ export function Dashboard() {
   const now = useNow();
   const status = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 60_000 });
   const week = useQuery({ queryKey: ["week"], queryFn: api.week, refetchInterval: 5 * 60_000 });
+  const control = useQuery({ queryKey: ["control"], queryFn: api.control, refetchInterval: 30_000 });
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["status"] });
     void qc.invalidateQueries({ queryKey: ["week"] });
@@ -55,6 +57,8 @@ export function Dashboard() {
           {probe.isPending ? "Reading limits…" : "Read limits now"}
         </button>
       </div>
+
+      <WaitingBanner waiting={control.data?.waiting ?? null} />
 
       {probe.error && (
         <p className="card p-3 text-sm" role="alert">

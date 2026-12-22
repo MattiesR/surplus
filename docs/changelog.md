@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — a banner when agents wait on you (T-043) · 2026-12-22
+
+**Added**
+- When automatic runs could start but have nothing to do because of you, the dashboard says so at the top: runs to
+  review, tasks with open questions and proposed tasks, each with a link to where you act on it. `GET /api/control`
+  carries the counts in `waiting`; it is empty while runs are off, paused, held back or working.
+- The banner follows what you do: an answer, a review or an accepted proposal leaves it at once.
+
+**Fixed**
+- The generated API client was missing the types for deciding several proposals at once, so `make check` failed.
+
 ## Unreleased — accept or delete several proposals at once (T-075) · 2026-12-22
 
 **Added**

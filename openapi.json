@@ -81,7 +81,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -157,7 +157,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -251,7 +251,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -331,7 +331,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -410,7 +410,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -489,7 +489,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -577,7 +577,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       },
@@ -662,7 +662,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -741,7 +741,87 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/backlog/proposals": {
+      "post": {
+        "summary": "Decide Proposals",
+        "description": "Accept or delete several proposals in one edit of backlog.md: all of them or none.",
+        "operationId": "decide_proposals_api_projects__project_id__backlog_proposals_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HashOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -919,7 +999,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -981,7 +1061,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1058,7 +1138,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1120,7 +1200,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1182,7 +1262,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1236,7 +1316,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -1305,7 +1385,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1367,7 +1447,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1442,7 +1522,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1504,7 +1584,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1577,7 +1657,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -3600,6 +3680,17 @@
           "timezone": {
             "type": "string",
             "title": "Timezone"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "set only when automatic runs could start but are idle because they wait on you"
           }
         },
         "type": "object",
@@ -5161,6 +5252,38 @@
           "text"
         ],
         "title": "PromptOut"
+      },
+      "ProposalsIn": {
+        "properties": {
+          "base_hash": {
+            "type": "string",
+            "title": "Base Hash"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Ids"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "delete"
+            ],
+            "title": "Action"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_hash",
+          "ids",
+          "action"
+        ],
+        "title": "ProposalsIn"
       },
       "PushEndpointIn": {
         "properties": {
@@ -7158,6 +7281,51 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "WaitingOut": {
+        "properties": {
+          "review": {
+            "type": "integer",
+            "title": "Review",
+            "description": "open tasks held back because a run of them waits for your review"
+          },
+          "answer": {
+            "type": "integer",
+            "title": "Answer",
+            "description": "open tasks held back by a question in the Inbox"
+          },
+          "proposed": {
+            "type": "integer",
+            "title": "Proposed",
+            "description": "tasks an agent proposed that you have not accepted yet"
+          },
+          "review_runs": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Review Runs",
+            "description": "runs awaiting review that hold a task back, oldest first"
+          },
+          "proposed_projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Proposed Projects",
+            "description": "projects with proposed tasks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "review",
+          "answer",
+          "proposed",
+          "review_runs",
+          "proposed_projects"
+        ],
+        "title": "WaitingOut",
+        "description": "Automatic runs are idle because they wait on the user (T-043): counts of open tasks held back."
       },
       "WeeklyOut": {
         "properties": {
