@@ -247,7 +247,7 @@ class ProjectService:
     def decide_proposals(
         self, project_id: str, ids: list[str], action: Literal["accept", "delete"], base_hash: str
     ) -> str:
-        """Accept or delete several proposals in one edit. One that is not an open proposal stops all of it."""
+        """Accept or delete several proposals in one edit. Any other id stops all of it."""
 
         def fn(doc: bl.Backlog) -> None:
             open_proposals = {i.id for i in doc.items if i.proposed and not i.done}
