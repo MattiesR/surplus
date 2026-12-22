@@ -2238,6 +2238,28 @@
         }
       }
     },
+    "/api/telegram/test": {
+      "post": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Send Test",
+        "description": "Send one test message to the paired chat. 409: no token or not paired; 502: Telegram failed.",
+        "operationId": "send_test_api_telegram_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramTestOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/code": {
       "post": {
         "summary": "Login Code",
@@ -5934,6 +5956,20 @@
           "paired"
         ],
         "title": "TelegramOut"
+      },
+      "TelegramTestOut": {
+        "properties": {
+          "sent_to": {
+            "type": "string",
+            "title": "Sent To",
+            "description": "the name of the paired chat; may be empty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sent_to"
+        ],
+        "title": "TelegramTestOut"
       },
       "ValidationError": {
         "properties": {

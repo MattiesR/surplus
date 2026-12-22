@@ -31,7 +31,7 @@ from surplus.dispatcher import Dispatcher
 from surplus.domain.events import Event, EventBus
 from surplus.inbox import Inbox, InboxError
 from surplus.notify import messages as msg
-from surplus.notify import pairing, schedule
+from surplus.notify import pairing, ping, schedule
 from surplus.notify.telegram_api import POLL_SECONDS, Button, HttpTelegramApi, TelegramApi, TelegramError
 from surplus.optimizer import control
 from surplus.planning import PlanService
@@ -155,6 +155,12 @@ class TelegramBot:
     def _owner(self) -> pairing.Paired | None:
         with self.sm() as session:
             return pairing.paired(session)
+
+    async def send_test(self) -> pairing.Paired:
+        """One test message to the paired chat; `ping.NotSentError` says why not."""
+        token = await asyncio.to_thread(self.token)
+        owner = await asyncio.to_thread(self._owner)
+        return await ping.send_test(token, owner, self.api_factory)
 
     async def _send(
         self, api: TelegramApi, chat_id: int, text: str, buttons: list[list[Button]] | None = None

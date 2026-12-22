@@ -598,6 +598,22 @@ def telegram_status() -> None:
     )
 
 
+@telegram_app.command("test")
+def telegram_test() -> None:
+    """Send one test message to the paired chat, or say why not. Works while the server is down."""
+    from surplus.notify import pairing, ping, telegram_api
+    from surplus.secrets import TELEGRAM_TOKEN, read_secret
+
+    owner = _with_session(pairing.paired)
+    token = read_secret(Paths.from_env().secrets_file, TELEGRAM_TOKEN)
+    try:
+        sent_to = asyncio.run(ping.send_test(token, owner, telegram_api.HttpTelegramApi))
+    except ping.NotSentError as exc:
+        typer.secho(f"Not sent: {exc}", fg="red", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Sent a test message to {sent_to.name or 'the paired chat'}.")
+
+
 @app.command()
 def forecast(
     risk: Annotated[

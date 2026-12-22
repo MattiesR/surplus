@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from surplus.config import Paths
-from surplus.notify import pairing
+from surplus.notify import pairing, ping
 from surplus.notify.telegram import TelegramBot
 from surplus.secrets import TELEGRAM_TOKEN, has_secret
 
@@ -29,6 +29,10 @@ class TelegramOut(BaseModel):
 class PairCodeOut(BaseModel):
     code: str = Field(description="send `/pair CODE` to the bot; single use")
     expires_at: datetime
+
+
+class TelegramTestOut(BaseModel):
+    sent_to: str = Field(description="the name of the paired chat; may be empty")
 
 
 def _bot(request: Request) -> TelegramBot:
@@ -68,3 +72,13 @@ def unpair(request: Request) -> TelegramOut:
     with bot.sm.begin() as session:
         pairing.unpair(session)
     return _out(request)
+
+
+@router.post("/telegram/test")
+async def send_test(request: Request) -> TelegramTestOut:
+    """Send one test message to the paired chat. 409: no token or not paired; 502: Telegram failed."""
+    try:
+        owner = await _bot(request).send_test()
+    except ping.NotSentError as exc:
+        raise HTTPException(409 if exc.setup else 502, f"Not sent: {exc}") from None
+    return TelegramTestOut(sent_to=owner.name)

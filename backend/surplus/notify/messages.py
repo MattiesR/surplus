@@ -300,6 +300,7 @@ STALE_TEXT = (
     "Check `surplus doctor` on the computer."
 )
 FRESH_TEXT = "✅ Limit readings are back."
+TEST_TEXT = "✅ Test message from Surplus. Run reports, questions and alerts arrive in this chat."
 
 
 def failed_text(run_id: int, project_name: str, task: str, error: str | None) -> str:

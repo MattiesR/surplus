@@ -704,6 +704,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/telegram/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Test
+         * @description Send one test message to the paired chat. 409: no token or not paired; 502: Telegram failed.
+         */
+        post: operations["send_test_api_telegram_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/code": {
         parameters: {
             query?: never;
@@ -2012,6 +2032,14 @@ export interface components {
              */
             connected: boolean;
             paired: components["schemas"]["PairedOut"] | null;
+        };
+        /** TelegramTestOut */
+        TelegramTestOut: {
+            /**
+             * Sent To
+             * @description the name of the paired chat; may be empty
+             */
+            sent_to: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3899,6 +3927,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TelegramOut"];
+                };
+            };
+        };
+    };
+    send_test_api_telegram_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramTestOut"];
                 };
             };
         };

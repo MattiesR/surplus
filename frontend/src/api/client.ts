@@ -38,6 +38,7 @@ export type DocName = "project" | "goals" | "backlog" | "decisions";
 export type ChatInfo = S["ChatInfoOut"];
 export type Telegram = S["TelegramOut"];
 export type PairCode = S["PairCodeOut"];
+export type TelegramTest = S["TelegramTestOut"];
 
 export class ApiError extends Error {
   constructor(
@@ -171,6 +172,7 @@ export const api = {
   telegram: () => request<Telegram>("/api/telegram"),
   telegramPair: () => request<PairCode>("/api/telegram/pair", { method: "POST" }),
   telegramUnpair: () => request<Telegram>("/api/telegram/pair", { method: "DELETE" }),
+  telegramTest: () => request<TelegramTest>("/api/telegram/test", { method: "POST" }),
   runAction: (id: number, action: "stop" | "cancel" | "merge" | "discard") =>
     request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
 };

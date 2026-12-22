@@ -147,4 +147,6 @@ test("phone card explains how to set up Telegram", async ({ page }) => {
   const card = page.getByRole("region", { name: "Phone (Telegram)" });
   await expect(card).toContainText("surplus telegram token");
   await expect(card.getByRole("button", { name: "Get a pairing code" })).toHaveCount(0);
+  await card.getByRole("button", { name: "Send a test message" }).click();
+  await expect(card.getByRole("alert")).toContainText("Not sent: no bot token is stored");
 });
