@@ -21,7 +21,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   Telegram for Phase 6, no apt in agent containers.
 - Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
   the last 48 h, and the simulator must stay at 0 incidents for target 100.
-- Forecast backtest (ADR 0028): v1 fits store their next 5 h (`forecast` table); a daily backtest scores v1
+- Forecast backtest (ADR 0028): v1 fits store their next 5 h (`forecast` table, kept 8 weeks); a daily backtest scores v1
   against the numpy v2 booster (`predictor/contextual.py`) by pinball loss over 4 weeks.
 - v2 promotion path (ADR 0029): `ContextualForecaster` seam; a promoted v2 forecasts only the next 5 h, and only
   while it wins a fresh 4-week backtest (≥ 500 slots). Promotion is by hand (dashboard/API); `surplus forecast-model v1` demotes.

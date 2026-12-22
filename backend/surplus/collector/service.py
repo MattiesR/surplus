@@ -22,6 +22,7 @@ from surplus.collector import reset_watcher
 from surplus.collector.forecast_store import (
     latest_backtest,
     latest_backtest_at,
+    prune_forecasts,
     save_backtest,
     save_forecast,
     stored_forecasts,
@@ -102,6 +103,10 @@ CONVERSION_HISTORY = timedelta(weeks=4)  # recent enough for today's plan and mo
 CONVERSION_REFRESH = timedelta(hours=1)
 # Every fit stores what it forecast for the next 5 hours, the backtest horizon (ADR 0028).
 FORECAST_STORE_HORIZON = timedelta(hours=5)
+# Stored forecasts are deleted after 8 weeks: twice what the backtest reads, and as long as the history the
+# models are fitted on (ADR 0028). Must stay longer than BACKTEST_WEEKS plus FORECAST_STORE_HORIZON.
+FORECAST_RETENTION = timedelta(weeks=8)
+FORECAST_PRUNE_EVERY = timedelta(hours=24)
 # Backtest v1 against v2 (plan §6.2) once a day, for the buckets the plan uses.
 BACKTEST_EVERY = timedelta(hours=24)
 BACKTEST_BUCKETS = (FIVE_HOUR, SEVEN_DAY)
@@ -144,6 +149,7 @@ class Collector:
         self.last_backtest_at: datetime | None = None
         # Goes up after every stored backtest run, so cached v2 backtest scores know to refresh (T-039).
         self.backtest_version = 0
+        self.last_prune_at: datetime | None = None
         self.backtest_boost: BoostConfig = DEFAULT_BOOST
         self._backtest_lock = threading.Lock()  # the daily job and the dashboard button never overlap
         self._baselines: dict[str, SeasonalBaseline] = {}
@@ -235,6 +241,8 @@ class Collector:
                 if self.backtest_due() and not self.backtest_running:
                     with contextlib.suppress(BacktestBusyError):  # started by hand in the meantime
                         await asyncio.to_thread(self.run_backtests)
+                if self.prune_due():
+                    await asyncio.to_thread(self.prune_stored_forecasts)
             except Exception:  # the loop must survive anything; errors are logged with context
                 log.exception("collector.tick_failed")
             await asyncio.sleep(self.settings.tick_seconds)
@@ -489,6 +497,22 @@ class Collector:
     def backtest_report(self, bucket: str) -> BacktestReport | None:
         with self.sm() as session:
             return latest_backtest(session, bucket)
+
+    # ------------------------------------------------------------------ retention (ADR 0028)
+
+    def prune_due(self) -> bool:
+        """At daemon start, then once a day. Not stored: a prune with nothing to delete is cheap."""
+        return self.last_prune_at is None or self.clock.now() - self.last_prune_at >= FORECAST_PRUNE_EVERY
+
+    def prune_stored_forecasts(self) -> int:
+        """Delete stored forecasts older than FORECAST_RETENTION. Returns the number of slot rows deleted."""
+        now = self.clock.now()
+        self.last_prune_at = now  # before the work, so that a failure is retried tomorrow, not every tick
+        before = now - FORECAST_RETENTION
+        with self.sm.begin() as session:
+            fits, slots = prune_forecasts(session, before)
+        log.info("forecast.pruned", before=before.isoformat(), fits=fits, slots=slots)
+        return slots
 
     def activity(self, recent_jump: timedelta = RECENT_JUMP) -> Activity:
         """Is the user working right now? (plan §6.3)"""

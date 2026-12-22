@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.orm import Session
 
 from surplus.db.models import ForecastBacktestRow, ForecastFitRow, ForecastRow
@@ -64,6 +65,19 @@ def stored_forecasts(
     for slot, p50, p90 in session.execute(stmt):
         out[slot] = (p50, p90)  # later fits overwrite earlier ones
     return out
+
+
+def prune_forecasts(session: Session, before: datetime) -> tuple[int, int]:
+    """Delete every fit made before `before`, with all its slots. Backtest scores are kept.
+    Returns the number of (fits, slot rows) deleted."""
+    old = select(ForecastFitRow.id).where(ForecastFitRow.ts_fitted < before)
+    no_sync = {"synchronize_session": False}
+    # The slots first, by hand, so that the count is known; the foreign key would cascade anyway.
+    slots = session.execute(delete(ForecastRow).where(ForecastRow.fit_id.in_(old)), execution_options=no_sync)
+    fits = session.execute(
+        delete(ForecastFitRow).where(ForecastFitRow.ts_fitted < before), execution_options=no_sync
+    )
+    return cast(CursorResult[Any], fits).rowcount, cast(CursorResult[Any], slots).rowcount
 
 
 def forecast_fit_count(session: Session, bucket: str, since: datetime) -> int:
