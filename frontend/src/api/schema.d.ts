@@ -649,6 +649,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forecast/backtest/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Backtest
+         * @description Run the daily backtest now (plan §6.2). CPU only, no quota; one at a time, a few minutes apart.
+         */
+        post: operations["run_backtest_api_forecast_backtest_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox": {
         parameters: {
             query?: never;
@@ -916,6 +936,18 @@ export interface components {
             refresh_hours: number;
             /** Next Run At */
             next_run_at: string | null;
+            /**
+             * Running
+             * @description a backtest is computing right now
+             */
+            running: boolean;
+            /**
+             * Run Now At
+             * @description when 'Run now' is allowed again (a few minutes after the last backtest); null = now
+             */
+            run_now_at: string | null;
+            /** Cooldown Minutes */
+            cooldown_minutes: number;
         };
         /** BucketBacktestOut */
         BucketBacktestOut: {
@@ -2279,7 +2311,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2337,7 +2369,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2400,7 +2432,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2462,7 +2494,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2524,7 +2556,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2586,7 +2618,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2647,7 +2679,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2710,7 +2742,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2772,7 +2804,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2916,7 +2948,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2965,7 +2997,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3016,7 +3048,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3065,7 +3097,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3114,7 +3146,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3165,7 +3197,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3214,7 +3246,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3263,7 +3295,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3312,7 +3344,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3361,7 +3393,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3414,7 +3446,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3912,6 +3944,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BacktestOut"];
                 };
+            };
+        };
+    };
+    run_backtest_api_forecast_backtest_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestOut"];
+                };
+            };
+            /** @description running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too soon */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

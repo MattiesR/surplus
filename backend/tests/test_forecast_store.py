@@ -13,7 +13,12 @@ from surplus.api.app import create_app
 from surplus.api.auth import load_or_create_token
 from surplus.clock import FakeClock
 from surplus.collector.forecast_store import latest_backtest, stored_forecasts
-from surplus.collector.service import Collector
+from surplus.collector.service import (
+    BACKTEST_MANUAL_COOLDOWN,
+    BacktestBusyError,
+    BacktestCooldownError,
+    Collector,
+)
 from surplus.config import Paths, Settings
 from surplus.db.models import ForecastFitRow, ForecastRow
 from surplus.domain.events import EventBus
@@ -114,3 +119,60 @@ def test_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.M
     v1 = five["scores"][0]
     assert v1["score"] == pytest.approx(v1["p50_loss"] + v1["p90_loss"]) and v1["description"]
     assert body["next_run_at"] is not None and body["refresh_hours"] == 24
+
+
+def test_backtest_by_hand_waits_for_the_cooldown_and_never_overlaps(
+    collector: Collector, clock: FakeClock
+) -> None:
+    assert collector.backtest_ready_at() is None and not collector.backtest_running
+    assert [r.bucket for r in collector.run_backtests_now()] == [FIVE_HOUR, SEVEN_DAY]
+    assert collector.backtest_ready_at() == clock.now() + BACKTEST_MANUAL_COOLDOWN
+    with pytest.raises(BacktestCooldownError) as cooldown:
+        collector.run_backtests_now()
+    assert cooldown.value.ready_at == clock.now() + BACKTEST_MANUAL_COOLDOWN
+    clock.advance(BACKTEST_MANUAL_COOLDOWN)
+    assert collector.backtest_ready_at() is None
+
+    collector._backtest_lock.acquire()  # the daily job is computing
+    try:
+        assert collector.backtest_running
+        with pytest.raises(BacktestBusyError):
+            collector.run_backtests_now()
+        with pytest.raises(BacktestBusyError):
+            collector.run_backtests()
+    finally:
+        collector._backtest_lock.release()
+    assert not collector.backtest_running
+    assert len(collector.run_backtests_now()) == 2
+
+
+def test_run_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = create_app(paths, Settings(), clock, background=False)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        h = {"Authorization": f"Bearer {load_or_create_token(paths.api_token_file)}"}
+        collector: Collector = app.state.collector
+        history = _obs(T0 - timedelta(weeks=5), T0)
+        monkeypatch.setattr(collector, "user_observations", lambda bucket: history)
+        collector.backtest_boost = FAST
+        before = c.get("/api/forecast/backtest", headers=h).json()
+        assert before["running"] is False and before["run_now_at"] is None and before["cooldown_minutes"] == 5
+
+        ran = c.post("/api/forecast/backtest/run", headers=h)
+        assert ran.status_code == 200, ran.text
+        body = ran.json()
+        assert [r["bucket"] for r in body["reports"]] == [FIVE_HOUR, SEVEN_DAY]
+        assert body["running"] is False and body["run_now_at"] is not None
+
+        again = c.post("/api/forecast/backtest/run", headers=h)
+        assert again.status_code == 429 and again.headers["retry-after"] == "300"
+        assert "minutes old" in again.json()["detail"]
+
+        clock.advance(BACKTEST_MANUAL_COOLDOWN)
+        collector._backtest_lock.acquire()
+        try:
+            busy = c.post("/api/forecast/backtest/run", headers=h)
+            assert busy.status_code == 409
+            assert c.get("/api/forecast/backtest", headers=h).json()["running"] is True
+        finally:
+            collector._backtest_lock.release()
+        assert c.post("/api/forecast/backtest/run", headers=h).status_code == 200

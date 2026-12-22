@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
-import { api, type BucketBacktest } from "../api/client";
-import { bucketLabel, since } from "../lib/format";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { api, type Backtest, type BucketBacktest } from "../api/client";
+import { bucketLabel, countdown, since } from "../lib/format";
 
 const NAMES: Record<string, string> = { v1: "v1 seasonal", v2: "v2 contextual", v1_stored: "v1 as stored" };
 
@@ -24,26 +25,82 @@ export function verdict(report: BucketBacktest, minPoints: number): string {
   return `v1 is as good or better (v2 ${change <= 0 ? "+" : "−"}${Math.abs(change).toFixed(0)}% loss). The plan keeps v1.`;
 }
 
+/** Whether "Run now" may be pressed, and why not: one backtest at a time, a few minutes apart. */
+export function runNow(data: Backtest | undefined, pending: boolean, now: Date): { enabled: boolean; hint: string } {
+  if (pending) return { enabled: false, hint: "Running the backtest… this can take a minute." };
+  if (!data) return { enabled: false, hint: "" };
+  if (data.running) return { enabled: false, hint: "A backtest is running in the background." };
+  if (data.run_now_at && new Date(data.run_now_at) > now) {
+    const readyAt = new Date(data.run_now_at);
+    const wait = readyAt.getTime() - now.getTime() < 60_000 ? "under a minute" : countdown(readyAt, now);
+    return { enabled: false, hint: `Just ran: again in ${wait} (at most every ${data.cooldown_minutes} min).` };
+  }
+  return { enabled: true, hint: "Uses no Claude quota: it refits both models on your history." };
+}
+
 /** The automated backtest report: pinball loss of v1, v2 and the stored forecasts over the last 4 weeks. */
 export function ForecastBacktestCard() {
-  const q = useQuery({ queryKey: ["backtest"], queryFn: api.backtest, refetchInterval: 15 * 60_000 });
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["backtest"],
+    queryFn: api.backtest,
+    refetchInterval: (query) => (query.state.data?.running ? 5_000 : 15 * 60_000),
+  });
+  const run = useMutation({
+    mutationFn: api.runBacktest,
+    onSuccess: (fresh) => {
+      qc.setQueryData(["backtest"], fresh);
+      // v2's promotion verdict and the plan read the latest backtest.
+      void qc.invalidateQueries({ queryKey: ["forecast-model"] });
+      void qc.invalidateQueries({ queryKey: ["plan"] });
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: ["backtest"] }),
+  });
   const data = q.data;
+  const [now, setNow] = useState(() => new Date());
+  // Re-enable the button when the cooldown ends.
+  useEffect(() => {
+    if (!data?.run_now_at) return;
+    const ms = new Date(data.run_now_at).getTime() - now.getTime();
+    if (ms <= 0) return;
+    const id = setTimeout(() => setNow(new Date()), Math.min(ms, 60_000) + 250);
+    return () => clearTimeout(id);
+  }, [data?.run_now_at, now]);
+  const state = runNow(data, run.isPending, now);
   return (
     <section className="card p-4" aria-labelledby="backtest-title">
-      <h2 id="backtest-title" className="mb-1 text-sm font-medium muted">
-        Forecast backtest
-      </h2>
+      <div className="mb-1 flex items-start justify-between gap-2">
+        <h2 id="backtest-title" className="text-sm font-medium muted">
+          Forecast backtest
+        </h2>
+        <button
+          type="button"
+          className="btn"
+          disabled={!state.enabled}
+          title={state.hint}
+          onClick={() => run.mutate()}
+        >
+          {run.isPending || data?.running ? "Running…" : "Run now"}
+        </button>
+      </div>
       <p className="mb-3 text-xs muted">
         Pinball loss (pp, lower is better) of 5-hour-ahead forecasts of your own usage, over the last 4 weeks.
         Recomputed every {data?.refresh_hours ?? 24} h.
       </p>
-      {q.error && (
+      {state.hint && (
+        <p className="mb-3 text-xs muted" aria-live="polite">
+          {state.hint}
+        </p>
+      )}
+      {(q.error ?? run.error) && (
         <p className="text-sm" role="alert">
-          <span aria-hidden>▲</span> {q.error.message}
+          <span aria-hidden>▲</span> {(run.error ?? q.error)?.message}
         </p>
       )}
       {data && data.reports.length === 0 && (
-        <p className="text-sm muted">No backtest yet: it runs in the background shortly after Surplus starts.</p>
+        <p className="text-sm muted">
+          No backtest yet: it runs in the background shortly after Surplus starts, or press Run now.
+        </p>
       )}
       <div className="grid gap-4 md:grid-cols-2">
         {data?.reports.map((r) => (

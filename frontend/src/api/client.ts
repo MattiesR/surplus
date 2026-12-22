@@ -149,6 +149,7 @@ export const api = {
   plan: () => request<PlanOut>("/api/plan"),
   costModel: () => request<CostModel>("/api/cost-model"),
   backtest: () => request<Backtest>("/api/forecast/backtest"),
+  runBacktest: () => request<Backtest>("/api/forecast/backtest/run", { method: "POST" }),
   preferences: () => request<Preferences>("/api/preferences"),
   setPreferences: (body: S["PreferencesIn"]) => request<Preferences>("/api/preferences", json("PUT", body)),
   forecastModel: () => request<ForecastModel>("/api/forecast/model"),
