@@ -31,7 +31,7 @@ test("wizard creates a project with correct files on disk", async ({ page }) => 
   expect(goals).toContain("## G1. Ship a CLI\n\nAcceptance:\n- prints help\n- exits 0 on success\n");
 });
 
-test("backlog: add and complete a task from the UI", async ({ page }) => {
+test("backlog: add a task, complete it, and find it under Done", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   await page.goto("/projects/chart-maker/backlog");
   await page.getByLabel("New task").fill("Parse CSV headers");
@@ -39,6 +39,10 @@ test("backlog: add and complete a task from the UI", async ({ page }) => {
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("Parse CSV headers")).toBeVisible();
   await page.getByLabel("Mark T-001 done").click();
+  await expect(page.getByRole("status").filter({ hasText: "T-001 is now under Done." })).toBeVisible();
+  await expect(page.getByText("Parse CSV headers")).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Backlog lists" }).getByRole("link", { name: "Done" }).click();
+  await expect(page).toHaveURL(/\/projects\/chart-maker\/backlog\/done$/);
   await expect(page.getByLabel("Mark T-001 not done")).toBeChecked();
   const backlog = readFileSync(`${E2E}/projects/chart-maker/.surplus/backlog.md`, "utf8");
   expect(backlog).toContain("- [x] T-001 (P2) Parse CSV headers — acceptance: headers become series names\n");
@@ -47,9 +51,26 @@ test("backlog: add and complete a task from the UI", async ({ page }) => {
 test("an edit in an external editor shows up within 2 s", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   await page.goto("/projects/chart-maker/backlog");
-  await expect(page.getByText("Parse CSV headers")).toBeVisible();
+  await expect(page.getByText("Nothing is waiting to run")).toBeVisible();
   appendFileSync(`${E2E}/projects/chart-maker/.surplus/backlog.md`, "- [ ] T-002 (P1, ~S) Edited outside the UI\n");
   await expect(page.getByText("Edited outside the UI")).toBeVisible({ timeout: 2000 });
+});
+
+test("a proposal has its own list until it is accepted", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  await page.goto("/projects/chart-maker/backlog");
+  const file = `${E2E}/projects/chart-maker/.surplus/backlog.md`;
+  appendFileSync(file, "- [ ] T-003 (P2, ~S, proposed) Suggested by an agent\n");
+  const lists = page.getByRole("navigation", { name: "Backlog lists" });
+  await expect(lists.getByRole("link", { name: "Proposals" })).toContainText("1");
+  await expect(page.getByText("Suggested by an agent")).toHaveCount(0);
+  await lists.getByRole("link", { name: "Proposals" }).click();
+  await expect(page.getByText("Suggested by an agent")).toBeVisible();
+  await page.getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByText("No proposals.")).toBeVisible();
+  await lists.getByRole("link", { name: "To do" }).click();
+  await expect(page.getByText("Suggested by an agent")).toBeVisible();
+  expect(readFileSync(file, "utf8")).toContain("- [ ] T-003 (P2, ~S) Suggested by an agent\n");
 });
 
 test("run panel runs a preflight and refuses to start when something is missing", async ({ page }) => {

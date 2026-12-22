@@ -54,6 +54,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Review page (ADR 0036): `/review`, `api/review.py`; requests become tasks through `surplus/review.py` (shared with Telegram).
 - Merge (ADR 0037): `gitops.merge` predicts problems with `git merge-tree` before touching files; `RunService.merge_or_fix`
   hands conflicts to a run with `mode="merge"`. It never finishes a merge into Surplus's own source by itself.
+- Backlog tab (ADR 0038): To do / Proposals / Done are views of one `backlog.md` (`frontend/src/lib/backlog.ts`); never move
+  finished tasks out of the file, `next_id` counts on them.
 - Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
