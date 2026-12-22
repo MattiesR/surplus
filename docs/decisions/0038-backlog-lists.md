@@ -21,3 +21,5 @@ kept apart from waiting ones.
 - `backlog.md` itself still grows; "Edit as text" shows all of it.
 - *Done* is ordered by task number, newest first: the file does not record when a task was finished.
 - The Review page's Ideas and the Proposals list show the same tasks (ADR 0036); accepting in one empties the other.
+- In *Proposals* the checkbox selects, for accepting or deleting several at once (T-075); a *Done* button marks one finished.
+  `POST /backlog/proposals` makes it one edit, and refuses all of it when one is no longer an open proposal.

@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
+from surplus import review
 from surplus.projects import backlog as bl
 from surplus.projects import frontmatter, repo
 from surplus.projects.registry import ProjectRegistry
@@ -241,6 +243,24 @@ class ProjectService:
 
     def reorder_tasks(self, project_id: str, ids: list[str], base_hash: str) -> str:
         return self._edit_backlog(project_id, base_hash, lambda doc: doc.reorder(ids))
+
+    def decide_proposals(
+        self, project_id: str, ids: list[str], action: Literal["accept", "delete"], base_hash: str
+    ) -> str:
+        """Accept or delete several proposals in one edit. One that is not an open proposal stops all of it."""
+
+        def fn(doc: bl.Backlog) -> None:
+            open_proposals = {i.id for i in doc.items if i.proposed and not i.done}
+            wanted = list(dict.fromkeys(ids))
+            if other := [i for i in wanted if i not in open_proposals]:
+                raise ValueError(f"nothing was changed: not an open proposal: {', '.join(other)}")
+            for task_id in wanted:
+                if action == "accept":
+                    review.accept(doc, task_id)
+                else:
+                    doc.remove(task_id)
+
+        return self._edit_backlog(project_id, base_hash, fn)
 
 
 def validate_doc(doc: repo.DocName, text: str, project_id: str) -> None:

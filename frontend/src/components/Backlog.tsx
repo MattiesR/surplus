@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type DragEvent, type FormEvent, useEffect, useState } from "react";
+import { type DragEvent, type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api, ApiError, type ProjectDetail, type Task } from "../api/client";
 import { mergeOrder, split, type View, VIEWS, viewOf } from "../lib/backlog";
 import { Link } from "../lib/router";
@@ -31,11 +31,15 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
   const [runFor, setRunFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [moved, setMoved] = useState("");
+  const [ticked, setTicked] = useState<string[]>([]);
   const lists = split(tasks);
   const shown = lists[view];
+  // In the file's order, and without proposals that were accepted, finished or deleted elsewhere meanwhile.
+  const selected = lists.proposals.filter((t) => ticked.includes(t.id));
   useEffect(() => {
     setMoved("");
     setError(null);
+    setTicked([]);
   }, [view]);
 
   const done = () => {
@@ -61,6 +65,23 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
     const to = viewOf({ done: patch.done ?? task.done, flags });
     run.mutate(() => api.updateTask(project.id, task.id, { base_hash: hash, ...patch }), {
       onSuccess: () => setMoved(`${task.id} is now under ${LABELS[to]}.`),
+    });
+  };
+
+  /** Accept or delete every ticked proposal in one edit of the file: all of them or none. */
+  const decide = (action: "accept" | "delete") => {
+    const ids = selected.map((t) => t.id);
+    const what = ids.length === 1 ? ids[0]! : `${ids.length} proposals`;
+    if (action === "delete") {
+      const list = selected.map((t) => `${t.id} ${t.title}`).join("\n");
+      if (!confirm(`Delete ${what} from backlog.md?\n\n${list}`)) return;
+    }
+    const be = ids.length === 1 ? "is" : "are";
+    run.mutate(() => api.decideProposals(project.id, { ids, action, base_hash: hash }), {
+      onSuccess: () => {
+        setTicked([]);
+        setMoved(action === "accept" ? `${what} ${be} now under ${LABELS.todo}.` : `${what} ${be} deleted.`);
+      },
     });
   };
 
@@ -123,6 +144,16 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
           {error}
         </p>
       )}
+      {view === "proposals" && shown.length > 0 && (
+        <SelectionBar
+          total={shown.length}
+          selected={selected.length}
+          busy={run.isPending}
+          onAll={(all) => setTicked(all ? shown.map((t) => t.id) : [])}
+          onAccept={() => decide("accept")}
+          onDelete={() => decide("delete")}
+        />
+      )}
       <ol className="card divide-y" style={{ borderColor: "var(--border)" }} aria-label={LIST_NAMES[view]}>
         {shown.length === 0 && <li className="p-4 text-sm muted">{EMPTY[view]}</li>}
         {shown.map((t, i) => (
@@ -140,6 +171,8 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
             runPanel={runFor === t.id ? <RunNow projectId={project.id} task={t} onClose={() => setRunFor(null)} /> : null}
             onRun={() => setRunFor(runFor === t.id ? null : t.id)}
             onToggle={() => change(t, { done: !t.done })}
+            selected={selected.includes(t)}
+            onSelect={() => setTicked((ids) => (ids.includes(t.id) ? ids.filter((x) => x !== t.id) : [...ids, t.id]))}
             onAccept={() => change(t, { proposed: false })}
             onDelete={() => {
               if (confirm(`Delete ${t.id} “${t.title}” from backlog.md?`)) {
@@ -156,6 +189,42 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
   );
 }
 
+function SelectionBar(props: {
+  total: number;
+  selected: number;
+  busy: boolean;
+  onAll: (all: boolean) => void;
+  onAccept: () => void;
+  onDelete: () => void;
+}) {
+  const { total, selected, busy } = props;
+  const all = selected === total;
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3" role="group" aria-label="Selected proposals">
+      <label className="flex flex-1 items-center gap-3 text-sm">
+        <input
+          type="checkbox"
+          checked={all}
+          ref={(el) => {
+            if (el) el.indeterminate = selected > 0 && !all;
+          }}
+          disabled={busy}
+          onChange={() => props.onAll(!all)}
+        />
+        <span>
+          Select all <span className="muted">{selected > 0 && `${selected} of ${total} selected`}</span>
+        </span>
+      </label>
+      <button className="btn" onClick={props.onAccept} disabled={busy || selected === 0}>
+        Accept selected
+      </button>
+      <button className="btn" onClick={props.onDelete} disabled={busy || selected === 0}>
+        Delete selected
+      </button>
+    </div>
+  );
+}
+
 function TaskRow(props: {
   task: Task;
   first: boolean;
@@ -168,8 +237,11 @@ function TaskRow(props: {
   onDrop: (e: DragEvent) => void;
   onMove: (delta: number) => void;
   onRun: () => void;
-  runPanel: React.ReactNode;
+  runPanel: ReactNode;
   onToggle: () => void;
+  /** Proposals only: ticked for "Accept selected" and "Delete selected". */
+  selected: boolean;
+  onSelect: () => void;
   onAccept: () => void;
   onDelete: () => void;
 }) {
@@ -193,10 +265,10 @@ function TaskRow(props: {
       <input
         type="checkbox"
         className="mt-1"
-        checked={t.done}
+        checked={proposed ? props.selected : t.done}
         disabled={props.busy}
-        onChange={props.onToggle}
-        aria-label={`Mark ${t.id} ${t.done ? "not done" : "done"}`}
+        onChange={proposed ? props.onSelect : props.onToggle}
+        aria-label={proposed ? `Select ${t.id}` : `Mark ${t.id} ${t.done ? "not done" : "done"}`}
       />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -234,6 +306,17 @@ function TaskRow(props: {
         {proposed && (
           <button className="btn" onClick={props.onAccept} disabled={props.busy} title="Accept the agent's suggestion">
             Accept
+          </button>
+        )}
+        {proposed && (
+          <button
+            className="btn"
+            onClick={props.onToggle}
+            disabled={props.busy}
+            aria-label={`Mark ${t.id} done`}
+            title="This is already done: move it to Done"
+          >
+            Done
           </button>
         )}
         {props.sortable && (

@@ -102,6 +102,63 @@ def test_edit_backlog_via_api(client: TestClient) -> None:
     ]
 
 
+def _with_proposals(client: TestClient) -> str:
+    """T-001 open, T-002..T-004 proposed (T-004 also blocked), T-005 a finished proposal; returns the hash."""
+    _create(client)
+    doc = client.get("/api/projects/my-cool-idea").json()["docs"]["backlog"]
+    text = (
+        "# Backlog\n\n- [ ] T-001 (P1) Open\n- [ ] T-002 (P2, ~S, proposed) Two\n  a note\n"
+        "- [ ] T-003 (P2, proposed) Three\n- [ ] T-004 (P2, proposed, blocked) Four\n"
+        "- [x] T-005 (P2, proposed) Five\n"
+    )
+    r = client.put(
+        "/api/projects/my-cool-idea/docs/backlog", json={"content": text, "base_hash": doc["hash"]}
+    )
+    assert r.status_code == 200
+    return str(r.json()["hash"])
+
+
+def _backlog_doc(client: TestClient) -> dict[str, str]:
+    doc: dict[str, str] = client.get("/api/projects/my-cool-idea").json()["docs"]["backlog"]
+    return doc
+
+
+def test_accept_and_delete_several_proposals(client: TestClient) -> None:
+    h = _with_proposals(client)
+    url = "/api/projects/my-cool-idea/backlog/proposals"
+    r = client.post(url, json={"base_hash": h, "ids": ["T-004", "T-002", "T-004"], "action": "accept"})
+    assert r.status_code == 200, r.text
+    doc = _backlog_doc(client)
+    assert doc["hash"] == r.json()["hash"]
+    assert doc["content"] == (
+        "# Backlog\n\n- [ ] T-001 (P1) Open\n- [ ] T-002 (P2, ~S) Two\n  a note\n"
+        "- [ ] T-003 (P2, proposed) Three\n- [ ] T-004 (P2, blocked) Four\n- [x] T-005 (P2, proposed) Five\n"
+    )
+
+    h = client.patch(
+        "/api/projects/my-cool-idea/backlog/T-002", json={"base_hash": doc["hash"], "proposed": True}
+    ).json()["hash"]
+    r = client.post(url, json={"base_hash": h, "ids": ["T-002", "T-003"], "action": "delete"})
+    assert r.status_code == 200, r.text
+    assert _backlog_doc(client)["content"] == (  # the note goes with its task
+        "# Backlog\n\n- [ ] T-001 (P1) Open\n- [ ] T-004 (P2, blocked) Four\n- [x] T-005 (P2, proposed) Five\n"
+    )
+
+
+@pytest.mark.parametrize("action", ["accept", "delete"])
+@pytest.mark.parametrize("other", ["T-001", "T-005", "T-099"])  # accepted, finished, gone
+def test_deciding_proposals_is_all_or_nothing(client: TestClient, action: str, other: str) -> None:
+    h = _with_proposals(client)
+    before = _backlog_doc(client)
+    url = "/api/projects/my-cool-idea/backlog/proposals"
+    r = client.post(url, json={"base_hash": h, "ids": ["T-002", other], "action": action})
+    assert r.status_code == 422
+    assert other in r.json()["detail"]
+    assert client.post(url, json={"base_hash": "old", "ids": ["T-002"], "action": action}).status_code == 409
+    assert client.post(url, json={"base_hash": h, "ids": [], "action": action}).status_code == 422
+    assert _backlog_doc(client) == before
+
+
 def test_invalid_backlog_write_reports_line(client: TestClient) -> None:
     _create(client)
     doc = client.get("/api/projects/my-cool-idea").json()["docs"]["backlog"]
