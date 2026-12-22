@@ -32,6 +32,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Weekly cost filter measured (ADR 0033, `surplus simulate-cost-fit`): the ADR 0027 filter removes 35-54% of
   the chat-induced over-estimate with the surface breakdown and never under-estimates, but 15-min whole-percent
   windows keep every weekly fit low_confidence (R² ≤ 0.13); longer windows would make it trustworthy.
+- Kill switch (ADR 0038): user activity only blocks new automatic runs; running ones keep to their absolute
+  hard stops (with stale readings they still wrap up). Quiet hours and an empty plan stop them as always.
 - Forecast (ADR 0022): log backfill for slots without readings; weekly need = next 5 h per-slot P90 + the
   highest same stretch of past weeks (`predictor/span.py`).
 - Runs while active and parallel runs (ADR 0024), both opt-in: `surplus while-active on`, `surplus parallel N`

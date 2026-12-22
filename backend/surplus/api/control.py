@@ -132,7 +132,7 @@ class WhileActiveIn(BaseModel):
 
 @router.post("/control/while-active")
 async def set_while_active(request: Request, body: WhileActiveIn) -> ControlOut:
-    """Let automatic runs go on while you work (ADR 0024). Off by default: the kill switch stops them."""
+    """Let automatic runs go on while you work (ADR 0024). Off by default: no new ones start then."""
     d = _dispatcher(request)
     await d.set_run_while_active(body.enabled)
     request.app.state.collector.bus.publish(Event("limits.updated", {"source": "preferences"}))

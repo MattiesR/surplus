@@ -436,7 +436,7 @@ export interface paths {
         put?: never;
         /**
          * Set While Active
-         * @description Let automatic runs go on while you work (ADR 0024). Off by default: the kill switch stops them.
+         * @description Let automatic runs go on while you work (ADR 0024). Off by default: no new ones start then.
          */
         post: operations["set_while_active_api_control_while_active_post"];
         delete?: never;

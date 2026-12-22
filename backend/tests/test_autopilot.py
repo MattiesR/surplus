@@ -43,9 +43,11 @@ class FakePlanner:
     def __init__(self, allowed: float | None, weekly: WeeklyBudget = WEEKLY) -> None:
         self.allowed, self.weekly = allowed, weekly
         self.calls = 0
+        self.agents_running = False  # what the last call asked for
 
-    def current(self) -> _Live:
+    def current(self, agents_running: bool = False) -> _Live:
         self.calls += 1
+        self.agents_running = agents_running
         return _Live(_Plan(self.allowed, self.weekly) if self.allowed is not None else None)
 
 
@@ -151,8 +153,8 @@ def test_cli_auto(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def test_a_simulated_stretch_of_the_day(env: Env, paths: Paths) -> None:
-    """Minute ticks with a fake clock: start, the user arrives (kill switch), no starts while they work,
-    a new start once they have been idle for 10 minutes."""
+    """Minute ticks with a fake clock: start, the user arrives (kill switch): the running agent goes on
+    (ADR 0038) but nothing new starts while they work; a new start once they have been idle for 10 minutes."""
     from datetime import timedelta
 
     from test_guard_rails import slow_agent
@@ -173,10 +175,10 @@ async def test_a_simulated_stretch_of_the_day(env: Env, paths: Paths) -> None:
     env.clock.advance(timedelta(minutes=1))
     manual_event(env)  # the user starts working
     env.clock.advance(timedelta(minutes=1))
-    stop = await d.loop_tick()
-    assert [s.run_id for s in stop.stops] == [1]
+    held = await d.loop_tick()
+    assert held.stops == () and not held.auto_start
     await settle(env)
-    assert env.svc.get(1).exit_reason == "user_active"
+    assert env.svc.get(1).exit_reason == "completed"
 
     for minute in range(9):  # still active: activity counts for 10 minutes
         env.clock.advance(timedelta(minutes=1))
@@ -265,6 +267,30 @@ async def test_while_active_an_automatic_run_starts_and_keeps_going(env: Env, pa
     await settle(env)
     assert env.svc.get(1).exit_reason == "completed"
     assert d.status.run_while_active is True
+
+
+async def test_a_run_next_to_an_active_user_still_follows_the_plan(env: Env, paths: Paths) -> None:
+    """ADR 0038 with ADR 0024: without while-active a running agent goes on when the user comes back, but it is
+    re-planned every tick (with the normal reserve) and stops when the plan has no room left."""
+    from test_guard_rails import slow_agent
+
+    d, planner = make(env, paths, allowed=20.0)
+    turn_on(env)
+    set_prefs(env, parallel=2)
+    env.runtime.line_delay = 0.05
+    env.runtime.agents.append(slow_agent)
+    assert "started r1" in (await d.loop_tick()).reason
+    assert planner.agents_running is False
+    await wait_running(env, 1)
+    manual_event(env)
+    held = await d.loop_tick()
+    assert held.stops == () and not held.auto_start  # a free slot and room, but no new run
+    assert planner.calls == 2 and planner.agents_running is True
+    planner.allowed = 0.0
+    out = await d.loop_tick()
+    assert [s.run_id for s in out.stops] == [1]
+    await settle(env)
+    assert env.svc.get(1).exit_reason == "budget_exhausted"
 
 
 async def test_parallel_runs_start_side_by_side_on_different_tasks(env: Env, paths: Paths) -> None:

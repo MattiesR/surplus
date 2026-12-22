@@ -171,7 +171,9 @@ class PlanService:
         )
         return choice
 
-    def current(self) -> LivePlan:
+    def current(self, agents_running: bool = False) -> LivePlan:
+        """`agents_running`: plan for automatic runs that go on next to an active user (ADR 0038): the current
+        window keeps its normal reserve, as with while-active, so activity alone does not empty the plan."""
         now = self.clock.now()
         with self.sm() as session:
             readings = {r.bucket: r for r in latest_readings(session)}
@@ -227,7 +229,7 @@ class PlanService:
                 user_active=activity.active,
                 weekly_per_five=conversion.weekly_per_five,
                 weekly_trend=trend,
-                config=budget.sharing_while_active() if while_active else budget,
+                config=budget.sharing_while_active() if while_active or agents_running else budget,
                 weekly_need=need,
             )
         )
@@ -246,6 +248,7 @@ class PlanService:
             trend=round(trend, 2),
             user_active=activity.active,
             run_while_active=while_active,
+            agents_running=agents_running,
             five_used=five.used_pct,
             weekly_used=week.used_pct,
             weekly_target=target,

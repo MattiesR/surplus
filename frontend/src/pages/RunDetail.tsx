@@ -191,7 +191,7 @@ const WHY: Record<string, string> = {
   budget_exhausted: "it reached its 5-hour hard stop",
   max_turns: "it used all its turns",
   timeout: "it reached its time limit",
-  user_active: "you started working, and you have priority (kill switch)",
+  user_active: "you started working while no fresh readings could guard your room (kill switch)",
   paused: "you paused Surplus",
 };
 

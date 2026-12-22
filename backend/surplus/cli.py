@@ -483,7 +483,8 @@ def while_active(
         "Agents keep running while you work. The plan still sets aside what you are expected to use plus a"
         " reserve, and your own use counts against every run's hard stop."
         if on
-        else "Agents hold back while you work: the kill switch stops automatic runs when you are active."
+        else "Agents hold back while you work: no new automatic runs start when you are active."
+        " Runs already going keep to their hard stops."
     )
 
 
