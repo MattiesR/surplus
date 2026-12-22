@@ -81,7 +81,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -157,7 +157,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -251,7 +251,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -331,7 +331,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -410,7 +410,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -489,7 +489,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -577,7 +577,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       },
@@ -662,7 +662,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -741,7 +741,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -919,7 +919,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -981,7 +981,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1058,7 +1058,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1120,7 +1120,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1182,7 +1182,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1236,7 +1236,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "Unprocessable Content",
             "content": {
               "application/json": {
                 "schema": {
@@ -1305,7 +1305,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1367,7 +1367,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1429,7 +1429,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1491,7 +1491,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -1564,7 +1564,7 @@
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Unprocessable Content"
           }
         }
       }
@@ -2018,6 +2018,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CostModelOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cost-model/history": {
+      "get": {
+        "tags": [
+          "cost-model"
+        ],
+        "summary": "Get Cost Model History",
+        "description": "How R\u00b2, the low-confidence flag and the coefficients moved from refit to refit, per bucket.",
+        "operationId": "get_cost_model_history_api_cost_model_history_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 365,
+              "minimum": 1,
+              "default": 90,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostModelHistoryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2579,6 +2625,28 @@
         ],
         "title": "BucketBacktestOut"
       },
+      "BucketHistoryOut": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "title": "Bucket"
+          },
+          "fits": {
+            "items": {
+              "$ref": "#/components/schemas/CostModelFitOut"
+            },
+            "type": "array",
+            "title": "Fits",
+            "description": "oldest first; at most one per nightly refit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket",
+          "fits"
+        ],
+        "title": "BucketHistoryOut"
+      },
       "BucketOut": {
         "properties": {
           "bucket": {
@@ -3001,6 +3069,32 @@
           "coefficients"
         ],
         "title": "CostModelFitOut"
+      },
+      "CostModelHistoryOut": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "r2_threshold": {
+            "type": "number",
+            "title": "R2 Threshold"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/BucketHistoryOut"
+            },
+            "type": "array",
+            "title": "Buckets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "r2_threshold",
+          "buckets"
+        ],
+        "title": "CostModelHistoryOut"
       },
       "CostModelOut": {
         "properties": {
