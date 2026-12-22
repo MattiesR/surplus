@@ -1151,8 +1151,16 @@ export interface components {
             fitted_at: string;
             /** R2 */
             r2: number | null;
-            /** N Windows */
+            /**
+             * N Windows
+             * @description windows the fit used (after any were left out)
+             */
             n_windows: number;
+            /**
+             * Dropped Windows
+             * @description windows left out for invisible usage (weekly fits, ADR 0027)
+             */
+            dropped_windows: number;
             /**
              * Low Confidence
              * @description True → callers widen their margins or fall back to the prior

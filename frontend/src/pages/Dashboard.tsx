@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ControlCard } from "../components/Control";
+import { CostModelCard } from "../components/CostModel";
 import { ForecastBacktestCard } from "../components/ForecastBacktest";
 import { ForecastModelCard } from "../components/ForecastModel";
 import { QuietModesCard } from "../components/QuietModes";
@@ -96,6 +97,8 @@ export function Dashboard() {
       </div>
 
       <ForecastBacktestCard />
+
+      <CostModelCard />
     </div>
   );
 }

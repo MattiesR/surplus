@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -89,10 +90,24 @@ def test_reports_latest_fit_per_bucket(client: TestClient, clock: FakeClock) -> 
     # Too few windows: flagged, with the reason.
     assert week["low_confidence"] is True
     assert any("only 3 windows" in r for r in week["reasons"])
+    assert five["dropped_windows"] == 0
+    assert week["dropped_windows"] == 0
 
     latest = T0 + timedelta(hours=1)
     assert body["last_fit_at"].startswith(latest.isoformat()[:19])
     assert body["next_fit_at"].startswith((latest + COST_MODEL_REFIT_EVERY).isoformat()[:19])
+
+
+def test_reports_windows_left_out_for_invisible_usage(client: TestClient, clock: FakeClock) -> None:
+    windows = _windows(SEVEN_DAY, 12)
+    marked = [replace(w, invisible_pct=0.5 if k < 2 else 0.0) for k, w in enumerate(windows)]
+    with _collector(client).sm.begin() as session:
+        save_cost_model(session, fit_cost_model(SEVEN_DAY, marked, clock, drop_invisible=True))
+
+    (week,) = client.get("/api/cost-model").json()["fits"]
+    assert week["n_windows"] == 10
+    assert week["dropped_windows"] == 2
+    assert "dropped 2 windows with measured invisible usage" in week["reasons"]
 
 
 def test_last_fit_counts_attempts_that_stored_nothing(client: TestClient, clock: FakeClock) -> None:

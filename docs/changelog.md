@@ -55,6 +55,11 @@
   same checks as the dashboard (clean tree, right branch, a confirmation before discarding).
 - `surplus telegram token|pair|unpair|status|digest`. The token is typed hidden and stored only in
   `secrets.env`.
+- A Cost model card on the dashboard (T-027). For each bucket it shows the R² against the 0.70 threshold, how
+  many windows the fit used and how many it left out for invisible usage (ADR 0027), each reason the fit gave,
+  what a low-confidence flag changes, and the coefficients (% per million input-token equivalents, fit or
+  prior). `GET /api/cost-model` gains `dropped_windows`. It is read back from the stored reasons, so it needs
+  no schema change and works for fits stored before this change.
 
 **Changed**
 - "nothing to run" now counts why: tasks waiting for your review, for an answer, proposed tasks to accept,
