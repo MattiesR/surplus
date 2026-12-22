@@ -28,6 +28,10 @@ class Button:
 class TelegramError(Exception):
     """A failed Bot API call. Its text never contains the token."""
 
+    def __init__(self, text: str, status: int | None = None) -> None:
+        super().__init__(text)
+        self.status = status  # Telegram's HTTP status, or None when it could not be reached
+
 
 class TelegramApi(Protocol):
     async def get_updates(self, offset: int | None, timeout: int) -> list[dict[str, Any]]: ...
@@ -70,10 +74,10 @@ class HttpTelegramApi:
         try:
             body = resp.json()
         except ValueError:
-            raise TelegramError(f"{method}: HTTP {resp.status_code}, not JSON") from None
+            raise TelegramError(f"{method}: HTTP {resp.status_code}, not JSON", resp.status_code) from None
         if not isinstance(body, dict) or not body.get("ok"):
             desc = str(body.get("description", "")) if isinstance(body, dict) else ""
-            raise TelegramError(f"{method}: HTTP {resp.status_code} {desc[:200]}".strip())
+            raise TelegramError(f"{method}: HTTP {resp.status_code} {desc[:200]}".strip(), resp.status_code)
         return body.get("result")
 
     async def get_updates(self, offset: int | None, timeout: int) -> list[dict[str, Any]]:

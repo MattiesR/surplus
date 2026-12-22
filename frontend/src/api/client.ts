@@ -39,6 +39,7 @@ export type DocName = "project" | "goals" | "backlog" | "decisions";
 export type ChatInfo = S["ChatInfoOut"];
 export type Telegram = S["TelegramOut"];
 export type PairCode = S["PairCodeOut"];
+export type TelegramTest = S["TelegramTestOut"];
 
 export class ApiError extends Error {
   constructor(
@@ -177,6 +178,7 @@ export const api = {
   setQuietHours: (spec: string | null) => request<Control>("/api/control/quiet-hours", json("PUT", { spec })),
   setHoliday: (body: S["HolidayIn"]) => request<Control>("/api/control/holiday", json("PUT", body)),
   clearHoliday: () => request<Control>("/api/control/holiday", { method: "DELETE" }),
+  telegramTest: () => request<TelegramTest>("/api/telegram/test", { method: "POST" }),
   runAction: (id: number, action: "stop" | "cancel" | "merge" | "discard") =>
     request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
 };

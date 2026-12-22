@@ -64,6 +64,8 @@
 - It reports failed runs. Replying "revise: …" to a run report adds a P1 task for the change.
 - `surplus runs list [--waiting]|show N [--diff]|merge N|discard N`: review runs from the terminal, with the
   same checks as the dashboard (clean tree, right branch, a confirmation before discarding).
+- `surplus telegram test` and "Send a test message" on the Phone card: one test message to the paired chat, or
+  the reason why not (no token, not paired, Telegram unreachable, or Telegram's own refusal).
 - `surplus telegram token|pair|unpair|status|digest`. The token is typed hidden and stored only in
   `secrets.env`.
 - A Cost model card on the dashboard (T-027). For each bucket it shows the R² against the 0.70 threshold, how

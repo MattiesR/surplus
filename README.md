@@ -32,6 +32,7 @@ working, and every change waits for your review.
 - **Reaches your phone.** An optional Telegram bot sends run reports, questions and alerts. From the phone you
   can merge or discard a run (with a confirmation), answer questions, accept proposed tasks, and
   `/pause 3h`. It can send a daily digest (`/digest 08:00`). Create a bot with @BotFather, then run `surplus telegram token` and `surplus telegram pair`.
+  `surplus telegram test` sends one test message, or says why it cannot.
 
 ## Requirements
 

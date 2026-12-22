@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import stat
 from datetime import UTC, datetime, timedelta
@@ -13,16 +14,18 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from test_runner_service import Env, env, git_identity, hello_agent, run_to_end  # noqa: F401 - fixtures
+from typer.testing import CliRunner
 
 from surplus.api.app import create_app
 from surplus.api.auth import load_or_create_token
+from surplus.cli import app as cli_app
 from surplus.collector.service import Collector
 from surplus.config import Paths, Settings
 from surplus.dispatcher import Dispatcher
 from surplus.domain.events import Event
 from surplus.inbox import Inbox
 from surplus.notify import messages as msg
-from surplus.notify import pairing
+from surplus.notify import pairing, ping
 from surplus.notify.telegram import TelegramBot
 from surplus.notify.telegram_api import Button, HttpTelegramApi, TelegramError
 from surplus.optimizer import control
@@ -553,3 +556,141 @@ async def test_revise_reply_adds_a_task(env: Env, paths: Paths) -> None:
     item = bl.parse(text).get("T-003")
     assert item.title == "Revise r1 (T-001): also greet in Dutch" and item.priority == 1
     assert "proposed" not in item.flags and "after r1: T-001 Say hello" in (item.acceptance or "")
+
+
+# ------------------------------------------------------------------ the test message
+
+
+class PingApi(FakeApi):
+    """Records the token it was made with, fails on demand, and remembers being closed."""
+
+    def __init__(self, error: TelegramError | None = None, hang: bool = False) -> None:
+        super().__init__()
+        self.error, self.hang = error, hang
+        self.tokens: list[str] = []
+        self.closed = 0
+
+    def factory(self, token: str) -> PingApi:
+        self.tokens.append(token)
+        return self
+
+    async def send_message(self, chat_id: int, text: str, buttons: list[list[Button]] | None = None) -> int:
+        if self.hang:
+            await asyncio.Event().wait()
+        mid = await super().send_message(chat_id, text, buttons)
+        if self.error:
+            raise self.error
+        return mid
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+
+UNREACHABLE = TelegramError("sendMessage: ConnectError")
+REFUSED = TelegramError("sendMessage: HTTP 401 Unauthorized", 401)
+OWNER_CHAT = pairing.Paired(OWNER, OWNER, "me", datetime(2026, 12, 16, tzinfo=UTC))
+
+
+async def test_send_test_sends_one_message_and_closes_the_client() -> None:
+    api = PingApi()
+    assert await ping.send_test(TOKEN, OWNER_CHAT, api.factory) == OWNER_CHAT
+    assert api.sent == [(OWNER, msg.TEST_TEXT, None)]
+    assert api.tokens == [TOKEN] and api.closed == 1
+
+
+@pytest.mark.parametrize(
+    ("token", "owner", "why"),
+    [(None, OWNER_CHAT, "no bot token"), (None, None, "no bot token"), (TOKEN, None, "no chat is paired")],
+)
+async def test_send_test_without_setup_never_calls_telegram(
+    token: str | None, owner: pairing.Paired | None, why: str
+) -> None:
+    api = PingApi()
+    with pytest.raises(ping.NotSentError, match=why) as info:
+        await ping.send_test(token, owner, api.factory)
+    assert info.value.setup and api.tokens == [] and api.sent == []
+
+
+@pytest.mark.parametrize(
+    ("error", "why"), [(UNREACHABLE, "cannot be reached"), (REFUSED, "refused the message.*401")]
+)
+async def test_send_test_says_why_telegram_failed_and_does_not_retry(error: TelegramError, why: str) -> None:
+    api = PingApi(error)
+    with pytest.raises(ping.NotSentError, match=why) as info:
+        await ping.send_test(TOKEN, OWNER_CHAT, api.factory)
+    assert not info.value.setup and len(api.sent) == 1 and api.closed == 1
+
+
+async def test_send_test_gives_up_when_telegram_hangs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ping, "TEST_TIMEOUT", 0.01)
+    api = PingApi(hang=True)
+    with pytest.raises(ping.NotSentError, match="cannot be reached"):
+        await ping.send_test(TOKEN, OWNER_CHAT, api.factory)
+    assert api.closed == 1
+
+
+async def test_http_errors_carry_the_status_only_when_telegram_answered() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403, json={"ok": False, "description": "Forbidden: bot was blocked by the user"}
+        )
+
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot reach {request.url}")
+
+    for handler, status in ((refuse, 403), (fail, None)):
+        api = HttpTelegramApi(TOKEN, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        with pytest.raises(TelegramError) as info:
+            await api.send_message(OWNER, "x")
+        assert info.value.status == status and TOKEN not in str(info.value)
+
+
+def test_api_test_message(paths: Paths) -> None:
+    app = create_app(paths, Settings(), background=False)
+    token = load_or_create_token(paths.api_token_file)
+    bot: TelegramBot = app.state.telegram
+    api = PingApi()
+    bot.api_factory = api.factory
+    with TestClient(app, base_url="http://127.0.0.1:8765") as c:
+        assert c.post("/api/telegram/test").status_code == 401
+        c.headers["Authorization"] = f"Bearer {token}"
+        res = c.post("/api/telegram/test")
+        assert res.status_code == 409 and "no bot token" in res.json()["detail"]
+        write_secret(paths.secrets_file, "TELEGRAM_BOT_TOKEN", TOKEN)
+        res = c.post("/api/telegram/test")
+        assert res.status_code == 409 and "no chat is paired" in res.json()["detail"]
+        with bot.sm.begin() as s:
+            code = pairing.issue_code(s, bot.clock.now())
+            assert pairing.redeem(s, bot.clock.now(), code.code, OWNER, OWNER, "me")
+        assert api.sent == []
+        res = c.post("/api/telegram/test")
+        assert res.status_code == 200 and res.json() == {"sent_to": "me"}
+        assert [chat for chat, _, _ in api.sent] == [OWNER]
+        api.error = UNREACHABLE
+        res = c.post("/api/telegram/test")
+        assert res.status_code == 502 and "cannot be reached" in res.json()["detail"]
+
+
+def test_cli_test_message(env: Env, paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SURPLUS_DATA_DIR", str(paths.data_dir))
+    monkeypatch.setenv("SURPLUS_CONFIG_DIR", str(paths.config_dir))
+    api = PingApi()
+    monkeypatch.setattr("surplus.notify.telegram_api.HttpTelegramApi", api.factory)
+
+    def run() -> tuple[int, str]:
+        res = CliRunner().invoke(cli_app, ["telegram", "test"])
+        assert TOKEN not in res.output
+        return res.exit_code, res.output
+
+    code, out = run()
+    assert code == 1 and "Not sent: no bot token" in out
+    write_secret(paths.secrets_file, "TELEGRAM_BOT_TOKEN", TOKEN)
+    code, out = run()
+    assert code == 1 and "Not sent: no chat is paired" in out
+    assert api.sent == []
+    pair(env)
+    code, out = run()
+    assert code == 0 and "Sent a test message to me." in out and len(api.sent) == 1
+    api.error = UNREACHABLE
+    code, out = run()
+    assert code == 1 and "Not sent: Telegram cannot be reached" in out
