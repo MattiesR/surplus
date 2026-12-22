@@ -3,6 +3,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
+import { registerApp } from "./lib/app";
+
+registerApp();
 
 // The API is on localhost: it is reachable without internet, so never pause queries for "offline".
 const queryClient = new QueryClient({

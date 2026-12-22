@@ -340,6 +340,7 @@ class Push:
     message: str
     priority: int = 3  # ntfy's scale: 1 min, 3 default, 5 max
     tags: tuple[str, ...] = ()  # ntfy turns known tags (emoji short codes) into icons
+    url: str = "/"  # the page the installed app opens (ADR 0035); ntfy does not use it
 
 
 def run_push(v: RunView) -> Push:
@@ -354,6 +355,7 @@ def run_push(v: RunView) -> Push:
         title=f"Surplus · r{v.run_id} {what} · {v.project_name}",
         message=body,
         tags=("robot",),
+        url=f"/runs/{v.run_id}",
     )
 
 
@@ -376,9 +378,10 @@ def question_push(
         message="\n\n".join(lines),
         priority=4,
         tags=("question",),
+        url="/inbox",
     )
 
 
-def alert_push(text: str, *, priority: int = 4, tags: tuple[str, ...] = ("warning",)) -> Push:
+def alert_push(text: str, *, priority: int = 4, tags: tuple[str, ...] = ("warning",), url: str = "/") -> Push:
     """An alert (paused project, failed run, stale readings, idle agents): its text says it all."""
-    return Push(title="Surplus", message=text, priority=priority, tags=tags)
+    return Push(title="Surplus", message=text, priority=priority, tags=tags, url=url)

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, type RunLogEntry } from "./api/client";
 import { ChatPanel } from "./components/ChatPanel";
+import { signInCode } from "./lib/app";
 import { Link, match, navigate, usePath, useShortcuts } from "./lib/router";
 import { Dashboard } from "./pages/Dashboard";
 import { NewProject } from "./pages/NewProject";
@@ -30,10 +31,21 @@ function useLiveUpdates(): boolean {
   const qc = useQueryClient();
   const [connected, setConnected] = useState(false);
   useEffect(() => {
-    const es = new EventSource("/api/events");
-    es.onopen = () => setConnected(true);
-    es.onerror = () => setConnected(false);
-    for (const type of EVENTS) {
+    let es: EventSource;
+    const open = () => {
+      es = new EventSource("/api/events");
+      es.onopen = () => setConnected(true);
+      es.onerror = () => setConnected(false);
+      listen(es);
+    };
+    // A phone cuts the connection of a hidden app, sometimes without an error: open a new one when it is back.
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      es.close();
+      open();
+      void qc.invalidateQueries();
+    };
+    const listen = (es: EventSource) => EVENTS.forEach((type) => {
       es.addEventListener(type, (ev) => {
         const data = JSON.parse((ev as MessageEvent).data) as Record<string, unknown>;
         if (type === "project.changed") {
@@ -65,8 +77,13 @@ function useLiveUpdates(): boolean {
           void qc.invalidateQueries({ queryKey: ["control"] });
         }
       });
-    }
-    return () => es.close();
+    });
+    open();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      es.close();
+    };
   }, [qc]);
   return connected;
 }
@@ -96,8 +113,15 @@ export function App() {
   // A cheap authenticated call decides between the app and the sign-in hint.
   const auth = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 60_000 });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox, refetchInterval: 60_000, enabled: auth.isSuccess });
-  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem("surplus.chat.open") === "1");
+  const [chatOpen, setChatOpen] = useState(
+    () => localStorage.getItem("surplus.chat.open") === "1" || new URLSearchParams(location.search).has("chat"),
+  );
+  useEffect(() => {
+    // `/?chat=1` comes from a notification; without this a reload would reopen a closed chat.
+    if (new URLSearchParams(location.search).has("chat")) history.replaceState(null, "", location.pathname);
+  }, []);
   useEffect(() => localStorage.setItem("surplus.chat.open", chatOpen ? "1" : "0"), [chatOpen]);
+  const [badCode, setBadCode] = useState(false);
   const shortcuts = useMemo(
     () => ({
       "g d": () => navigate("/"),
@@ -115,8 +139,31 @@ export function App() {
       <main className="mx-auto max-w-xl p-8">
         <h1 className="text-xl font-semibold">Surplus</h1>
         <p className="mt-2 muted">
-          Not signed in. Open the link that <code>surplus serve</code> printed (it ends in <code>/auth?token=…</code>).
+          Not signed in. On your PC, run <code>surplus phone link</code> (phone) or <code>surplus link</code> (this PC) and
+          open what it prints.
         </p>
+        <form
+          className="mt-4 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const code = signInCode(String(new FormData(e.currentTarget).get("code")));
+            if (code) location.assign(`/auth?code=${encodeURIComponent(code)}`);
+            else setBadCode(true);
+          }}
+        >
+          <label htmlFor="signin-code" className="sr-only">
+            Sign-in link or code
+          </label>
+          <input id="signin-code" name="code" className="field min-w-0 flex-1" placeholder="Or paste a sign-in link or code" autoComplete="off" />
+          <button type="submit" className="btn">
+            Sign in
+          </button>
+        </form>
+        {badCode && (
+          <p className="mt-2 text-sm" role="alert">
+            That is not a sign-in link or code.
+          </p>
+        )}
       </main>
     );
   }

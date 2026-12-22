@@ -24,7 +24,7 @@ from surplus.chat.prompt import (
     page_project,
     render_context,
 )
-from surplus.chat.service import CHAT_TOOLS, ChatBusyError, ChatService, chat_argv
+from surplus.chat.service import CHAT_TOOLS, ChatBusyError, ChatService, ChatTurn, chat_argv
 from surplus.chat.stream import ChatStreamState, handle_line
 from surplus.clock import FakeClock
 from surplus.config import Paths, Settings
@@ -264,7 +264,7 @@ def test_chat_turn_streams_events_and_sends_state_on_stdin(make_client: MakeClie
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/x-ndjson")
     events = _ndjson(r.text)
-    assert events[0]["type"] == "session"
+    assert [e["type"] for e in events[:2]] == ["turn", "session"]
     assert events[-1]["type"] == "done"
 
     stdin = (tmp_path / "rec" / "stdin").read_text()
@@ -328,6 +328,46 @@ async def test_timeout_kills_the_cli(tmp_path: Path) -> None:
     events = [ev async for ev in svc.turn("q", "haiku", None)]
     assert any(e["type"] == "error" and "no answer within" in str(e["message"]) for e in events)
     assert not svc.busy
+
+
+def test_a_lost_connection_can_pick_the_answer_up_again(make_client: MakeClient) -> None:
+    client = make_client()
+    first = _ndjson(client.post("/api/chat", json={"message": "x"}).text)
+    turn = f"/api/chat/turns/{first[0]['turn_id']}"
+    assert _ndjson(client.get(turn).text) == first
+    assert client.post(f"{turn}/seen").status_code == 204
+    assert client.get("/api/chat/turns/other").status_code == 404
+    assert client.post("/api/chat/turns/other/stop").status_code == 404
+
+
+async def test_the_answer_outlives_its_reader_until_stopped(tmp_path: Path) -> None:
+    svc = ChatService(str(_fake_cli(tmp_path, "hang")), _repo(tmp_path), timeout_seconds=20)
+    turn = svc.start("q", "haiku", None)
+    with pytest.raises(ChatBusyError):
+        svc.start("q2", "haiku", None)
+    reader = asyncio.ensure_future(anext(turn.follow()))
+    await asyncio.sleep(0.3)
+    reader.cancel()  # the phone's connection drops
+    await asyncio.sleep(0.05)
+    assert svc.busy and not turn.done
+    await svc.stop()
+    assert not svc.busy and turn.done and turn.seen
+    assert [ev async for ev in turn.follow()] == [{"type": "error", "message": "Stopped."}]
+
+
+@pytest.mark.parametrize("seen", [True, False])
+async def test_only_an_unseen_answer_is_announced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seen: bool
+) -> None:
+    monkeypatch.setattr("surplus.chat.service.SEEN_GRACE_SECONDS", 0.05)
+    announced: list[ChatTurn] = []
+    svc = ChatService(str(_fake_cli(tmp_path, "ok")), _repo(tmp_path), on_unseen=announced.append)
+    turn = svc.start("q", "haiku", None)
+    async for _ in turn.follow():
+        pass
+    turn.seen = seen
+    await asyncio.sleep(0.2)
+    assert announced == ([] if seen else [turn]) and turn.text.startswith("The read failed")
 
 
 async def test_one_turn_at_a_time_and_disconnect_stops_the_cli(tmp_path: Path) -> None:

@@ -47,6 +47,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   (`surplus ntfy url`), HTTPS only, the URL is never logged. Email is not built yet.
 - Phone access (ADR 0034, `phone.py`): `surplus phone on` puts `tailscale serve` in front of 127.0.0.1 and stores one
   `*.ts.net` host, checked live by `HostCheck` in `api/auth.py`. Never use `tailscale funnel`.
+- Installed app (ADR 0035): PWA files in `frontend/public/` (`sw.js` caches nothing), Web Push in `notify/webpush.py`
+  (extends `NtfyNotifier`). Chat turns run in the background (`ChatService.start`); pages follow them by turn id.
 - Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs

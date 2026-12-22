@@ -14,7 +14,7 @@ const STATUS_STYLE: Record<string, { icon: string; color: string }> = {
 function Card({ p }: { p: ProjectCard }) {
   const st = STATUS_STYLE[p.missing ? "error" : p.status] ?? STATUS_STYLE.error!;
   return (
-    <li className="min-w-0">
+    <li>
       <Link href={`/projects/${encodeURIComponent(p.id)}`} className="card block h-full p-4 hover:border-[var(--text-secondary)]">
         <div className="flex items-start gap-2">
           <h2 className="font-medium">{p.name}</h2>

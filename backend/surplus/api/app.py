@@ -24,6 +24,7 @@ from surplus.api import forecast as forecast_api
 from surplus.api import inbox as inbox_api
 from surplus.api import plan as plan_api
 from surplus.api import projects as projects_api
+from surplus.api import push as push_api
 from surplus.api import runs as runs_api
 from surplus.api import telegram as telegram_api
 from surplus.api.auth import (
@@ -35,7 +36,7 @@ from surplus.api.auth import (
     make_middleware,
     set_auth_cookies,
 )
-from surplus.chat.service import ChatService, default_repo
+from surplus.chat.service import ChatService, ChatTurn, default_repo
 from surplus.clock import Clock, SystemClock
 from surplus.collector.contextual import CollectorContextual
 from surplus.collector.reset_watcher import project_reset
@@ -43,10 +44,11 @@ from surplus.collector.service import Collector, ProbeFn
 from surplus.config import Paths, Settings
 from surplus.db.session import make_engine, make_sessionmaker, migrate
 from surplus.dispatcher import Dispatcher
-from surplus.domain.events import EventBus
+from surplus.domain.events import Event, EventBus
 from surplus.inbox import Inbox
-from surplus.notify.ntfy import NtfyNotifier
+from surplus.notify.ntfy import NtfyNotifier, clip_bytes
 from surplus.notify.telegram import TelegramBot
+from surplus.notify.webpush import WebPushNotifier
 from surplus.planning import PlanService
 from surplus.predictor.promotion import ContextualForecaster
 from surplus.preferences import get_phone_host
@@ -186,11 +188,18 @@ def create_app(
         project_service,
         collector,
     )
+    push = WebPushNotifier(sm, paths.secrets_file, clock, bus, runs, inbox, project_service, collector)
+
+    def chat_unseen(turn: ChatTurn) -> None:
+        text = clip_bytes(turn.text.strip(), 300) or "The answer could not be finished. Open the chat."
+        bus.publish(Event("chat.unseen", {"turn_id": turn.id, "text": text}))
+
     chat = ChatService(
         settings.claude_bin,
         Path(settings.chat_repo).expanduser() if settings.chat_repo else default_repo(),
         settings.chat_timeout_seconds,
         settings.chat_max_turns,
+        on_unseen=chat_unseen,
     )
 
     @asynccontextmanager
@@ -206,6 +215,7 @@ def create_app(
                 asyncio.create_task(watcher.run_forever()),
                 asyncio.create_task(telegram.run_forever()),
                 asyncio.create_task(ntfy.run_forever()),
+                asyncio.create_task(push.run_forever()),
             ]
             if background
             else []
@@ -213,6 +223,7 @@ def create_app(
         try:
             yield
         finally:
+            await chat.stop()
             await runs.shutdown()
             for task in tasks:
                 task.cancel()
@@ -233,6 +244,8 @@ def create_app(
     app.state.chat = chat
     app.state.telegram = telegram
     app.state.ntfy = ntfy
+    app.state.push = push
+    app.state.sm = sm
     app.include_router(projects_api.router)
     app.include_router(runs_api.router)
     app.include_router(control_api.router)
@@ -241,6 +254,7 @@ def create_app(
     app.include_router(forecast_api.router)
     app.include_router(inbox_api.router)
     app.include_router(chat_api.router)
+    app.include_router(push_api.router)
     app.include_router(telegram_api.router)
     allowed_hosts = frozenset(f"{h}:{settings.port}" for h in ("127.0.0.1", "localhost"))
 

@@ -3,6 +3,7 @@
 export type ChatModel = "haiku" | "sonnet" | "opus";
 
 export type ChatEvent =
+  | { type: "turn"; turn_id: string }
   | { type: "session"; session_id: string | null; model: string | null }
   | { type: "text"; text: string }
   | { type: "tool"; text: string; is_error: boolean }
@@ -46,6 +47,11 @@ export function applyEvent(messages: ChatMessage[], ev: ChatEvent): ChatMessage[
       break;
   }
   return [...messages.slice(0, -1), next];
+}
+
+/** Empty the last answer: following a turn again replays it from the start. */
+export function restartAnswer(messages: ChatMessage[]): ChatMessage[] {
+  return messages[messages.length - 1]?.role === "assistant" ? [...messages.slice(0, -1), emptyAnswer()] : messages;
 }
 
 /** Mark an unfinished answer as stopped (user pressed Stop, or the connection dropped). */

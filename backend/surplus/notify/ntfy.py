@@ -126,6 +126,8 @@ class HttpNtfyApi:
 class NtfyNotifier:
     """Listens to the event bus and a once-a-minute timer; pushes while `NTFY_URL` is set."""
 
+    channel = "ntfy"
+
     def __init__(
         self,
         clock: Clock,
@@ -190,10 +192,10 @@ class NtfyNotifier:
             except ValueError as exc:
                 if url != self._bad_url:  # say it once per value, without the value
                     self._bad_url = url
-                    log.warning("ntfy.bad_url", error=str(exc))
+                    log.warning(f"{self.channel}.bad_url", error=str(exc))
                 return None
             self._api_url = url
-            log.info("ntfy.enabled")
+            log.info(f"{self.channel}.enabled")
             return self._api
 
     async def _push(self, push: msg.Push, kind: str) -> bool:
@@ -204,10 +206,10 @@ class NtfyNotifier:
             await api.publish(push)
         except NtfyError as exc:
             self.last_error = str(exc)
-            log.warning("ntfy.push_failed", kind=kind, error=str(exc))
+            log.warning(f"{self.channel}.push_failed", kind=kind, error=str(exc))
             return False
         self.last_ok, self.last_error = self.clock.now(), None
-        log.info("ntfy.pushed", kind=kind)
+        log.info(f"{self.channel}.pushed", kind=kind)
         return True
 
     # ------------------------------------------------------------------ events
@@ -234,9 +236,9 @@ class NtfyNotifier:
                 name = await asyncio.to_thread(views.project_name, self.projects, row.project_id)
                 task = " ".join(x for x in (row.task_id, row.task_title) if x)
                 text = msg.failed_text(row.id, name, task, row.error)
-                await self._push(msg.alert_push(text, tags=("x",)), "run.failed")
+                await self._push(msg.alert_push(text, tags=("x",), url=f"/runs/{row.id}"), "run.failed")
         except Exception:
-            log.exception("ntfy.event_failed", event=event.type)
+            log.exception(f"{self.channel}.event_failed", event=event.type)
 
     async def _on_report(self, run_id: int) -> None:
         row = await asyncio.to_thread(self.runs.get, run_id)
@@ -281,11 +283,13 @@ class NtfyNotifier:
                 push = msg.alert_push(msg.FRESH_TEXT, priority=2, tags=("white_check_mark",))
                 await self._push(push, "readings.fresh")
         except Exception:
-            log.exception("ntfy.tick_failed")
+            log.exception(f"{self.channel}.tick_failed")
 
     async def send_test(self) -> bool:
-        """A test push (CLI or API); True when ntfy took it."""
-        return await self._push(msg.Push("Surplus", "Test push: ntfy works.", tags=("tada",)), "test")
+        """A test push (CLI or API); True when the push service took it."""
+        return await self._push(
+            msg.Push("Surplus", f"Test push: {self.channel} works.", tags=("tada",)), "test"
+        )
 
 
 def _aware(when: datetime) -> datetime:

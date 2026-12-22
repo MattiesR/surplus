@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, diffLines, emptyAnswer, finishAnswer, parseProposal, splitNdjson, type ChatMessage } from "./chat";
+import { applyEvent, diffLines, emptyAnswer, finishAnswer, parseProposal, restartAnswer, splitNdjson, type ChatMessage } from "./chat";
 
 describe("chat events", () => {
   it("builds the answer from events and leaves the question alone", () => {
@@ -20,6 +20,15 @@ describe("chat events", () => {
     const partial = applyEvent([emptyAnswer()], { type: "text", text: "half" });
     expect(finishAnswer(partial, "Stopped.")[0]).toMatchObject({ text: "half", done: true, error: "Stopped." });
     expect(finishAnswer(err, "Stopped.")).toBe(err);
+  });
+
+  it("replays an answer from the start after a lost connection", () => {
+    const partial = applyEvent([{ role: "user", text: "q" }, emptyAnswer()], { type: "text", text: "half" });
+    expect(applyEvent(restartAnswer(partial), { type: "text", text: "half and more" })).toMatchObject([
+      { text: "q" },
+      { text: "half and more", done: false },
+    ]);
+    expect(restartAnswer([])).toEqual([]);
   });
 
   it("explains running out of turns", () => {

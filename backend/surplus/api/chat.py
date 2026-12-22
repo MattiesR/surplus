@@ -1,7 +1,8 @@
 """Help chat API (ADR 0023): one streamed, read-only Claude Code turn per question.
 
-`POST /api/chat` answers with NDJSON (one event per line, see `surplus.chat.stream`). Closing the request
-stops the CLI. Proposals in the answer are applied by the UI through the normal project endpoints.
+`POST /api/chat` answers with NDJSON (one event per line, see `surplus.chat.stream`). The answer keeps
+going when the request closes: `GET /api/chat/turns/{id}` replays and follows it, `…/stop` ends it (ADR 0035).
+Proposals in the answer are applied by the UI through the normal project endpoints.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from surplus.chat.prompt import (
     ProjectState,
     build_message,
 )
-from surplus.chat.service import ChatBusyError, ChatModel, ChatService
+from surplus.chat.service import ChatBusyError, ChatModel, ChatService, ChatTurn
 from surplus.collector.reset_watcher import project_reset
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -189,15 +190,44 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
     if svc.busy:
         raise HTTPException(409, "Claude is still answering the previous question")
     ctx, meta_dirs = build_context(request, body.page)
-    message = build_message(body.message, ctx)
+    try:
+        turn = svc.start(build_message(body.message, ctx), body.model, body.session_id, meta_dirs)
+    except ChatBusyError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return _stream(turn)
 
+
+def _stream(turn: ChatTurn) -> StreamingResponse:
     async def stream() -> AsyncIterator[bytes]:
-        try:
-            async for ev in svc.turn(message, body.model, body.session_id, meta_dirs):
-                yield (json.dumps(ev) + "\n").encode()
-        except ChatBusyError as exc:
-            yield (json.dumps({"type": "error", "message": str(exc)}) + "\n").encode()
+        yield (json.dumps({"type": "turn", "turn_id": turn.id}) + "\n").encode()
+        async for ev in turn.follow():
+            yield (json.dumps(ev) + "\n").encode()
 
     return StreamingResponse(
         stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"}
     )
+
+
+def _turn(request: Request, turn_id: str) -> ChatTurn:
+    turn = _chat(request).current
+    if turn is None or turn.id != turn_id:
+        raise HTTPException(404, "This answer is no longer available. Ask again.")
+    return turn
+
+
+@router.get("/chat/turns/{turn_id}", response_class=StreamingResponse)
+async def follow_turn(turn_id: str, request: Request) -> StreamingResponse:
+    """The running or last answer from its start, for a page that lost its connection."""
+    return _stream(_turn(request, turn_id))
+
+
+@router.post("/chat/turns/{turn_id}/stop", status_code=204)
+async def stop_turn(turn_id: str, request: Request) -> None:
+    _turn(request, turn_id)
+    await _chat(request).stop()
+
+
+@router.post("/chat/turns/{turn_id}/seen", status_code=204)
+async def turn_seen(turn_id: str, request: Request) -> None:
+    """A visible page showed the finished answer, so no notification is needed."""
+    _turn(request, turn_id).seen = True

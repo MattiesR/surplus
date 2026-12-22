@@ -86,14 +86,24 @@ async function toApiError(res: Response): Promise<ApiError> {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await send(path, init);
-  return (await res.json()) as T;
+  return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
 export type ChatTurn = { message: string; model: ChatModel; session_id: string | null; page: string };
 
-/** One help-chat turn (ADR 0023): calls `onEvent` for each NDJSON event until the stream ends. Abort to stop. */
-export async function streamChat(body: ChatTurn, signal: AbortSignal, onEvent: (ev: ChatEvent) => void): Promise<void> {
-  const res = await send("/api/chat", { method: "POST", body: JSON.stringify(body), signal });
+/**
+ * Ask a question, or follow a running answer again by its id (ADR 0035): calls `onEvent` for each NDJSON event
+ * until the stream ends. Aborting only stops listening; `api.chatStop` stops the answer.
+ */
+export async function streamChat(
+  turn: ChatTurn | string,
+  signal: AbortSignal,
+  onEvent: (ev: ChatEvent) => void,
+): Promise<void> {
+  const res =
+    typeof turn === "string"
+      ? await send(`/api/chat/turns/${enc(turn)}`, { signal })
+      : await send("/api/chat", { method: "POST", body: JSON.stringify(turn), signal });
   if (!res.body) throw new ApiError(500, "the server sent no answer");
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -125,6 +135,13 @@ export const api = {
   writeDescription: (id: string, body: string, base_hash: string) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/description`, json("PUT", { body, base_hash })),
   chatInfo: () => request<ChatInfo>("/api/chat"),
+  chatStop: (turnId: string) => request<void>(`/api/chat/turns/${enc(turnId)}/stop`, { method: "POST" }),
+  chatSeen: (turnId: string) => request<void>(`/api/chat/turns/${enc(turnId)}/seen`, { method: "POST" }),
+  pushKey: () => request<S["PushKeyOut"]>("/api/push"),
+  pushSubscribe: (body: S["PushSubscriptionIn"]) => request<S["PushOut"]>("/api/push/subscribe", json("POST", body)),
+  pushUnsubscribe: (endpoint: string) => request<S["PushOut"]>("/api/push/unsubscribe", json("POST", { endpoint })),
+  pushTest: () => request<S["PushOut"]>("/api/push/test", { method: "POST" }),
+  signInCode: () => request<S["LoginCodeOut"]>("/api/auth/code?phone=true", { method: "POST" }),
   updateSettings: (id: string, body: SettingsPatch) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/settings`, json("PATCH", body)),
   addTask: (id: string, body: TaskIn) => request<{ hash: string }>(`/api/projects/${enc(id)}/backlog`, json("POST", body)),

@@ -1,8 +1,8 @@
 """Read `~/.config/surplus/secrets.env` (plan §9.3). Values are never logged, printed or returned by the API.
 
 Only `CLAUDE_CODE_OAUTH_TOKEN` is ever handed to anything outside Surplus, and only to the official Claude
-CLI inside a run container (plan §9.4). `TELEGRAM_BOT_TOKEN` and `NTFY_URL` are used by Surplus itself,
-to talk to its own bot and to push to the phone.
+CLI inside a run container (plan §9.4). `TELEGRAM_BOT_TOKEN`, `NTFY_URL` and `VAPID_PRIVATE_KEY` are used by
+Surplus itself, to talk to its own bot and to push to the phone.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ log = structlog.get_logger(__name__)
 
 CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 - a variable name, not a secret
 TELEGRAM_TOKEN = "TELEGRAM_BOT_TOKEN"  # noqa: S105 - the Phase 6 bot (ADR 0026); Surplus itself uses it
+VAPID_KEY = "VAPID_PRIVATE_KEY"  # signs the installed app's notifications (ADR 0035); made on first use
 NTFY_URL = "NTFY_URL"  # ntfy pushes (ADR 0032): the topic URL is a secret, anyone who knows it reads along
 
 

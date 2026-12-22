@@ -79,7 +79,13 @@ def serve(
         typer.secho(f"Surplus on http://127.0.0.1:{port}/ (sign-in link: `surplus link`)", err=True)
     else:
         typer.secho(f"Open http://127.0.0.1:{port}/auth?token={token}", fg="green", err=True)
-    uvicorn.run(create_app(paths, settings), host=host, port=port, log_level=log_level)
+    uvicorn.run(
+        create_app(paths, settings),
+        host=host,
+        port=port,
+        log_level=log_level,
+        timeout_graceful_shutdown=5,  # open pages hold a live stream that never ends by itself
+    )
 
 
 @app.command()
@@ -357,12 +363,14 @@ def phone_status() -> None:
 
 @phone_app.command("off")
 def phone_off(port: int = 8765) -> None:
-    """Refuse phone traffic at once and remove Surplus from `tailscale serve`."""
+    """Refuse phone traffic at once, stop app notifications, and remove Surplus from `tailscale serve`."""
     from surplus import phone
+    from surplus.notify.webpush import clear_subscriptions
     from surplus.preferences import clear_phone_host, get_phone_host
 
     host = _with_session(get_phone_host)
     _with_session(clear_phone_host)
+    _with_session(clear_subscriptions)
     if host is None:
         typer.echo("Phone access was already off.")
         return

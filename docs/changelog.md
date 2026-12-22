@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — an app on your phone, with notifications · 2026-12-22
+
+**Added**
+- Surplus can be installed as an app, and it notifies each device you turn on: runs to review, questions, failures and
+  finished chat answers (ADR 0035). Notifications are end-to-end encrypted.
+- The sign-in page accepts a pasted link or code, and the app shows a clear page when the PC cannot be reached.
+
+**Changed**
+- A chat answer keeps going when you close the page or lose the connection, and is there when you come back. Stop and
+  New chat still end it.
+
+**Fixed**
+- A long source message no longer makes the dashboard and the chat wider than a phone's screen.
+- Restarting Surplus no longer waits for open dashboards.
+
 ## Unreleased — the dashboard on your phone, over Tailscale · 2026-12-22
 
 **Added**

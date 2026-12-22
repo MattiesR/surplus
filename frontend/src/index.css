@@ -66,6 +66,11 @@ body {
   border-radius: 10px;
 }
 
+/* A long word or nowrap text must not make a card, and so the page and the chat, wider than a phone. */
+.grid > * {
+  min-width: 0;
+}
+
 .muted {
   color: var(--text-secondary);
 }
@@ -196,6 +201,12 @@ a {
 }
 .chat-panel {
   height: 100%;
+}
+/* Phones zoom in on a focused field with a font below 16px. */
+@media (pointer: coarse) {
+  .field.field {
+    font-size: 16px;
+  }
 }
 @media (min-width: 1024px) {
   .chat-aside {

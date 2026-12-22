@@ -18,8 +18,8 @@ import asyncio
 import contextlib
 import os
 import uuid
-from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -31,6 +31,7 @@ from surplus.chat.stream import ChatEvent, ChatStreamState, handle_line
 ChatModel = Literal["haiku", "sonnet", "opus"]
 CHAT_TOOLS = "Read,Glob,Grep"
 STDERR_TAIL = 500
+SEEN_GRACE_SECONDS = 4.0  # time for an open page to say it showed the answer
 log = structlog.get_logger(__name__)
 
 
@@ -90,14 +91,55 @@ def chat_argv(
 
 
 @dataclass
+class ChatTurn:
+    """One question's answer, kept by the server so a phone can lose its connection and pick it up again."""
+
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    events: list[ChatEvent] = field(default_factory=list)
+    done: bool = False
+    seen: bool = False
+    _changed: asyncio.Event = field(default_factory=asyncio.Event)
+
+    @property
+    def text(self) -> str:
+        return "".join(e["text"] for e in self.events if e["type"] == "text")
+
+    def _wake(self) -> None:
+        self._changed.set()
+        self._changed = asyncio.Event()
+
+    def add(self, event: ChatEvent) -> None:
+        self.events.append(event)
+        self._wake()
+
+    def finish(self) -> None:
+        self.done = True
+        self._wake()
+
+    async def follow(self) -> AsyncIterator[ChatEvent]:
+        """Every event from the start, then live until the answer ends."""
+        i = 0
+        while True:
+            while i < len(self.events):
+                yield self.events[i]
+                i += 1
+            if self.done:
+                return
+            await self._changed.wait()
+
+
+@dataclass
 class ChatService:
     claude_bin: str
     repo: Path
     timeout_seconds: float = 600
     max_turns: int = 30
+    on_unseen: Callable[[ChatTurn], None] | None = None  # an answer finished and no page showed it
 
     def __post_init__(self) -> None:
         self._lock = asyncio.Lock()
+        self._task: asyncio.Task[None] | None = None
+        self.current: ChatTurn | None = None  # the running or last turn; in memory only
 
     @property
     def available(self) -> str | None:
@@ -108,7 +150,49 @@ class ChatService:
 
     @property
     def busy(self) -> bool:
-        return self._lock.locked()
+        return self._lock.locked() or (self._task is not None and not self._task.done())
+
+    def start(
+        self,
+        message: str,
+        model: ChatModel,
+        session_id: uuid.UUID | None,
+        meta_dirs: Sequence[Path] = (),
+    ) -> ChatTurn:
+        """Answer in the background: the turn outlives the request (ADR 0035). `stop` ends it early."""
+        if self.busy:
+            raise ChatBusyError("Claude is still answering the previous question")
+        turn = self.current = ChatTurn()
+        self._task = asyncio.create_task(self._drive(turn, self.turn(message, model, session_id, meta_dirs)))
+        return turn
+
+    async def _drive(self, turn: ChatTurn, events: AsyncGenerator[ChatEvent]) -> None:
+        try:
+            async with contextlib.aclosing(events):
+                async for ev in events:
+                    turn.add(ev)
+        except asyncio.CancelledError:
+            turn.seen = True  # the user stopped it, or Surplus is shutting down: nothing to announce
+            turn.add({"type": "error", "message": "Stopped."})
+            raise
+        except Exception:
+            log.exception("chat.turn_failed")
+            turn.add({"type": "error", "message": "The answer failed; see the Surplus log."})
+        finally:
+            turn.finish()
+        asyncio.get_running_loop().call_later(SEEN_GRACE_SECONDS, self._announce, turn)
+
+    def _announce(self, turn: ChatTurn) -> None:
+        if not turn.seen and self.on_unseen is not None:
+            self.on_unseen(turn)
+
+    async def stop(self) -> None:
+        """Stop the running answer, if any, and wait until its CLI is gone."""
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+            await asyncio.wait([self._task])
+            if self.current is not None and not self.current.done:  # cancelled before it began
+                self.current.finish()
 
     def read_dirs(self, meta_dirs: Sequence[Path]) -> list[Path]:
         """Project `.surplus/` folders to add, minus duplicates and folders inside the repo."""
@@ -129,7 +213,7 @@ class ChatService:
         model: ChatModel,
         session_id: uuid.UUID | None,
         meta_dirs: Sequence[Path] = (),
-    ) -> AsyncIterator[ChatEvent]:
+    ) -> AsyncGenerator[ChatEvent]:
         """Stream one turn's events. Raises ChatBusyError before starting when another turn is running."""
         if self._lock.locked():
             raise ChatBusyError("Claude is still answering the previous question")
@@ -172,7 +256,7 @@ class ChatService:
         except TimeoutError:
             yield {"type": "error", "message": f"no answer within {self.timeout_seconds:.0f} s; stopped"}
         finally:
-            # Also reached when the browser disconnects mid-answer: never leave the CLI running.
+            # Also reached when the turn is stopped: never leave the CLI running.
             if proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     proc.kill()

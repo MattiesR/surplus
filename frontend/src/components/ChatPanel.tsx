@@ -12,6 +12,7 @@ import {
   parseProposal,
   type Proposal,
   projectSuggestions,
+  restartAnswer,
   SUGGESTIONS,
 } from "../lib/chat";
 import { Link } from "../lib/router";
@@ -20,23 +21,26 @@ import { Markdown } from "./Markdown";
 const STORE = "surplus.chat.v1";
 const MODELS: ChatModel[] = ["haiku", "sonnet", "opus"];
 
-type Saved = { sessionId: string | null; messages: ChatMessage[]; model: ChatModel };
+type Saved = { sessionId: string | null; messages: ChatMessage[]; model: ChatModel; turnId: string | null };
+type Listener = { closed: boolean; conn: AbortController };
 
 function load(): Saved {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) ?? "null") as Partial<Saved> | null;
     if (raw && Array.isArray(raw.messages)) {
+      const turnId = typeof raw.turnId === "string" ? raw.turnId : null;
       return {
         sessionId: typeof raw.sessionId === "string" ? raw.sessionId : null,
-        // An answer cut off by a reload is finished as it stands.
-        messages: finishAnswer(raw.messages, "Interrupted."),
+        // With an id the server still has the answer; without one it is finished as it stands.
+        messages: turnId ? raw.messages : finishAnswer(raw.messages, "Interrupted."),
+        turnId,
         model: MODELS.includes(raw.model as ChatModel) ? (raw.model as ChatModel) : "sonnet",
       };
     }
   } catch {
     // ignore a corrupt entry
   }
-  return { sessionId: null, messages: [], model: "sonnet" };
+  return { sessionId: null, messages: [], model: "sonnet", turnId: null };
 }
 
 function pageProject(path: string): string | null {
@@ -52,54 +56,105 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
   const [model, setModel] = useState<ChatModel>(initial.model);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const abort = useRef<AbortController | null>(null);
+  const [turnId, setTurnId] = useState<string | null>(initial.turnId);
+  const listener = useRef<Listener | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const info = useQuery({ queryKey: ["chat-info"], queryFn: api.chatInfo, staleTime: 60_000 });
   const focusProject = pageProject(path);
 
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify({ sessionId, messages, model } satisfies Saved));
-  }, [sessionId, messages, model]);
+    localStorage.setItem(STORE, JSON.stringify({ sessionId, messages, model, turnId } satisfies Saved));
+  }, [sessionId, messages, model, turnId]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
+  /** Ask, or pick up a running answer. A lost connection is retried: the server keeps answering (ADR 0035). */
+  const listen = async (first: Parameters<typeof streamChat>[0]) => {
+    const self: Listener = { closed: false, conn: new AbortController() };
+    listener.current = self;
+    setBusy(true);
+    let turn = first;
+    let ended = false;
+    let failure = "";
+    while (!ended && !self.closed && !failure) {
+      self.conn = new AbortController();
+      try {
+        if (typeof turn === "string") setMessages(restartAnswer);
+        await streamChat(turn, self.conn.signal, (ev) => {
+          if (self.closed) return;
+          if (ev.type === "turn") {
+            turn = ev.turn_id;
+            setTurnId(ev.turn_id);
+            return;
+          }
+          if ((ev.type === "session" || ev.type === "done") && ev.session_id) setSessionId(ev.session_id);
+          // The server closes the stream after the last event; an `error` can still be followed by `done`.
+          if (ev.type === "done" || ev.type === "error") ended = true;
+          setMessages((m) => applyEvent(m, ev));
+        });
+      } catch (err) {
+        // Without an id the question may not have arrived; an answer from the server (409, 404, …) is final.
+        if (!ended && (typeof turn !== "string" || err instanceof ApiError)) {
+          failure = err instanceof Error ? err.message : "The request failed.";
+        }
+      }
+      if (!ended && !self.closed && !failure) {
+        if (typeof turn !== "string") failure = "The answer ended unexpectedly.";
+        else await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+    if (self.closed) return;
+    if (ended && typeof turn === "string" && document.visibilityState === "visible") {
+      void api.chatSeen(turn).catch(() => undefined); // no notification needed
+    }
+    if (failure) setMessages((m) => finishAnswer(m, failure));
+    setTurnId(null);
+    setBusy(false);
+  };
+
+  const hangUp = () => {
+    if (!listener.current) return;
+    listener.current.closed = true;
+    listener.current.conn.abort();
+  };
+
   useEffect(() => {
     input.current?.focus();
-    return () => abort.current?.abort();
+    if (initial.turnId) void listen(initial.turnId);
+    // A phone freezes hidden apps and their connections: start a fresh one when the app is back.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") listener.current?.conn.abort();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      hangUp();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const ask = async (text: string) => {
     const question = text.trim();
     if (!question || busy) return;
     setDraft("");
-    setBusy(true);
     setMessages((m) => [...m, { role: "user", text: question }, emptyAnswer()]);
-    const ctrl = new AbortController();
-    abort.current = ctrl;
-    try {
-      await streamChat({ message: question, model, session_id: sessionId, page: path }, ctrl.signal, (ev) => {
-        if ((ev.type === "session" || ev.type === "done") && ev.session_id) setSessionId(ev.session_id);
-        setMessages((m) => applyEvent(m, ev));
-      });
-      setMessages((m) => finishAnswer(m, "The answer ended unexpectedly."));
-    } catch (err) {
-      const stopped = ctrl.signal.aborted;
-      setMessages((m) =>
-        finishAnswer(m, stopped ? "Stopped." : err instanceof Error ? err.message : "The request failed."),
-      );
-    } finally {
-      abort.current = null;
-      setBusy(false);
-      input.current?.focus();
-    }
+    await listen({ message: question, model, session_id: sessionId, page: path });
+    input.current?.focus();
+  };
+
+  const stop = () => {
+    if (turnId) api.chatStop(turnId).catch((err: Error) => setMessages((m) => finishAnswer(m, err.message)));
   };
 
   const reset = () => {
-    abort.current?.abort();
+    stop();
+    hangUp();
+    setBusy(false);
+    setTurnId(null);
     setMessages([]);
     setSessionId(null);
   };
@@ -199,7 +254,7 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
             <kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line
           </span>
           {busy ? (
-            <button type="button" className="btn ml-auto" onClick={() => abort.current?.abort()}>
+            <button type="button" className="btn ml-auto" onClick={stop} disabled={!turnId}>
               Stop
             </button>
           ) : (
