@@ -32,6 +32,8 @@ runs_app = typer.Typer(
 app.add_typer(runs_app, name="runs")
 telegram_app = typer.Typer(help="Telegram bot for your phone (Phase 6, ADR 0026).", no_args_is_help=True)
 app.add_typer(telegram_app, name="telegram")
+ntfy_app = typer.Typer(help="ntfy pushes to your phone (Phase 6, ADR 0031).", no_args_is_help=True)
+app.add_typer(ntfy_app, name="ntfy")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -596,6 +598,73 @@ def telegram_status() -> None:
         if p
         else "Not paired (surplus telegram pair)"
     )
+
+
+@ntfy_app.command("url")
+def ntfy_url() -> None:
+    """Store your ntfy topic URL in secrets.env (typed hidden; never printed or logged). Turns pushes on."""
+    import getpass
+
+    from surplus.notify.ntfy import parse_url
+    from surplus.secrets import NTFY_URL, write_secret
+
+    paths = Paths.from_env()
+    paths.ensure()
+    value = getpass.getpass("ntfy topic URL, e.g. https://ntfy.sh/<long random topic> (hidden): ").strip()
+    try:
+        parse_url(value)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    write_secret(paths.secrets_file, NTFY_URL, value)
+    typer.echo(
+        f"Saved {NTFY_URL} in {paths.secrets_file} (0600). The running server pushes from now on;"
+        " `surplus ntfy test` sends a test push."
+    )
+
+
+@ntfy_app.command("test")
+def ntfy_test() -> None:
+    """Send a test push to the stored topic."""
+    from surplus.notify import messages as msg
+    from surplus.notify.ntfy import HttpNtfyApi, NtfyError
+    from surplus.secrets import NTFY_URL, read_secret
+
+    url = read_secret(Paths.from_env().secrets_file, NTFY_URL)
+    if not url:
+        typer.echo("No ntfy URL stored (surplus ntfy url).", err=True)
+        raise typer.Exit(1)
+
+    async def send() -> None:
+        api = HttpNtfyApi(url)
+        try:
+            await api.publish(msg.Push("Surplus", "Test push: ntfy works.", tags=("tada",)))
+        finally:
+            await api.aclose()
+
+    try:
+        asyncio.run(send())
+    except (ValueError, NtfyError) as exc:
+        typer.echo(f"The test push failed: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo("Sent. It should be on your phone now.")
+
+
+@ntfy_app.command("off")
+def ntfy_off() -> None:
+    """Remove the ntfy URL from secrets.env: pushes stop at once."""
+    from surplus.secrets import NTFY_URL, remove_secret
+
+    had = remove_secret(Paths.from_env().secrets_file, NTFY_URL)
+    typer.echo("ntfy pushes off." if had else "No ntfy URL was stored.")
+
+
+@ntfy_app.command("status")
+def ntfy_status() -> None:
+    """Is an ntfy URL stored? (The URL itself is never shown.)"""
+    from surplus.secrets import NTFY_URL, has_secret
+
+    stored = has_secret(Paths.from_env().secrets_file, NTFY_URL)
+    typer.echo("ntfy: on (URL stored)" if stored else "ntfy: off (surplus ntfy url)")
 
 
 @app.command()

@@ -20,7 +20,6 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 import structlog
-from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from surplus.clock import Clock
@@ -31,7 +30,7 @@ from surplus.dispatcher import Dispatcher
 from surplus.domain.events import Event, EventBus
 from surplus.inbox import Inbox, InboxError
 from surplus.notify import messages as msg
-from surplus.notify import pairing, schedule
+from surplus.notify import pairing, schedule, views
 from surplus.notify.telegram_api import POLL_SECONDS, Button, HttpTelegramApi, TelegramApi, TelegramError
 from surplus.optimizer import control
 from surplus.planning import PlanService
@@ -171,34 +170,10 @@ class TelegramBot:
         return [r for r in self.runs.list_runs(limit=200) if r.state == RunState.AWAITING_FEEDBACK.value]
 
     def _project_name(self, project_id: str) -> str:
-        try:
-            snap = self.projects.snapshot(project_id)
-        except Exception:
-            return project_id
-        return snap.meta.name if snap.meta else project_id
+        return views.project_name(self.projects, project_id)
 
     def _run_view(self, row: RunRow) -> tuple[msg.RunView, RunReport | None]:
-        report: RunReport | None = None
-        if row.report_json:
-            with contextlib.suppress(ValidationError):
-                report = RunReport.model_validate_json(row.report_json)
-        view = msg.RunView(
-            run_id=row.id,
-            project_name=self._project_name(row.project_id),
-            task_id=row.task_id,
-            task_title=row.task_title,
-            state=row.state,
-            exit_reason=row.exit_reason,
-            tests=row.verified_tests,
-            spent_pct=row.spent_pct_est,
-            commits=row.commits,
-            trigger=row.trigger,
-            summary=report.summary if report else None,
-            done=tuple(report.done) if report else (),
-            not_done=tuple(report.not_done) if report else (),
-            questions=len(report.questions) if report else 0,
-        )
-        return view, report
+        return views.run_view(self.projects, row)
 
     async def _send_run(self, api: TelegramApi, chat_id: int, row: RunRow, with_questions: bool) -> None:
         view, report = await asyncio.to_thread(self._run_view, row)
@@ -229,12 +204,8 @@ class TelegramBot:
                 await self._send_run(api, owner.chat_id, row, with_questions=True)
             elif event.type == "project.paused":
                 name = await asyncio.to_thread(self._project_name, str(event.data.get("project_id", "")))
-                await self._send(
-                    api,
-                    owner.chat_id,
-                    f"⚠️ {name} is paused: {event.data.get('reason', 'circuit breaker')}. Look at its runs, "
-                    "then set it active again in the dashboard.",
-                )
+                reason = str(event.data.get("reason", "circuit breaker"))
+                await self._send(api, owner.chat_id, msg.paused_text(name, reason))
             elif event.type == "dispatcher.idle":
                 await self._on_idle(api, owner.chat_id, event.data)
             elif event.type == "run.changed" and event.data.get("state") == RunState.FAILED.value:
