@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, diffLines, emptyAnswer, finishAnswer, parseProposal, restartAnswer, splitNdjson, type ChatMessage } from "./chat";
+import { applyEvent, diffLines, emptyAnswer, finishAnswer, parseProposal, parseTasks, restartAnswer, sameTask, splitNdjson, type ChatMessage } from "./chat";
 
 describe("chat events", () => {
   it("builds the answer from events and leaves the question alone", () => {
@@ -47,13 +47,41 @@ describe("chat events", () => {
 });
 
 describe("proposals", () => {
-  it("recognises the two block types and nothing else", () => {
+  it("recognises the three block types and nothing else", () => {
     expect(parseProposal("language-surplus-goals:chart-maker")).toEqual({ kind: "goals", projectId: "chart-maker" });
     expect(parseProposal("language-surplus-description:surplus")).toEqual({ kind: "description", projectId: "surplus" });
+    expect(parseProposal("language-surplus-tasks:surplus")).toEqual({ kind: "tasks", projectId: "surplus" });
     expect(parseProposal("language-surplus-backlog:x")).toBeNull();
     expect(parseProposal("language-python")).toBeNull();
     expect(parseProposal("language-surplus-goals:../etc")).toBeNull();
     expect(parseProposal(undefined)).toBeNull();
+  });
+
+  it("reads drafted tasks", () => {
+    const { tasks, unread } = parseTasks(
+      "- (P1, ~S) Add CSV export — acceptance: exports every row\n  with a header\n\n" +
+        "- [ ] T-007 (P3) Dark  mode\n- Fix (P1) typo in README\n",
+    );
+    expect(tasks).toEqual([
+      { title: "Add CSV export", priority: 1, size: "S", acceptance: "exports every row with a header" },
+      { title: "Dark mode", priority: 3, size: null, acceptance: null },
+      { title: "Fix (P1) typo in README", priority: 2, size: null, acceptance: null },
+    ]);
+    expect(unread).toEqual([]);
+  });
+
+  it("reports lines that are not a new task instead of guessing", () => {
+    const bad = ["Some prose", "- (P7) Bad priority", "- (P1, ~XL) Bad size", "- [x] (P1) Finished", "- A — acceptance: b — acceptance: c"];
+    expect(parseTasks(bad.join("\n"))).toEqual({ tasks: [], unread: expect.arrayContaining(bad) });
+    expect(parseTasks("- (P1, ~S) \n").tasks).toEqual([]);
+    expect(parseTasks("")).toEqual({ tasks: [], unread: [] });
+  });
+
+  it("finds a drafted task that is already in the backlog", () => {
+    const draft = parseTasks("- (P1) Add CSV export").tasks[0]!;
+    const backlog = [{ id: "T-001", title: "Other" }, { id: "T-002", title: "add CSV  Export" }];
+    expect(sameTask(draft, backlog)?.id).toBe("T-002");
+    expect(sameTask(draft, [])).toBeUndefined();
   });
 
   it("diffs lines", () => {

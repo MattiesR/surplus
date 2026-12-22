@@ -21,7 +21,8 @@ working, and every change waits for your review.
 - **Asks you.** Agents can ask questions. You answer them in the Inbox, and the answers go to the project's
   `decisions.md`.
 - **Explains itself.** The Ask panel is a read-only Claude chat about how Surplus works and what it is doing
-  now. It can draft a project's description and goals, which you apply with a click.
+  now. Ask it for a change and it drafts backlog tasks for the agents; it can also draft a project's
+  description and goals. Nothing is saved until you click.
 - **Gives you control.**
   - Automatic runs are off until you run `surplus auto on`.
   - `surplus pause 4h` and the Pause button stop all runs.

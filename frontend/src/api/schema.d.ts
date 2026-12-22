@@ -110,6 +110,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/backlog/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Tasks
+         * @description Add the tasks the user picked from a help-chat draft (ADR 0039): all of them or none.
+         */
+        post: operations["add_tasks_api_projects__project_id__backlog_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/backlog/{task_id}": {
         parameters: {
             query?: never;
@@ -139,6 +159,26 @@ export interface paths {
         put?: never;
         /** Reorder */
         post: operations["reorder_api_projects__project_id__backlog_reorder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/backlog/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Proposals
+         * @description Accept or delete several proposals in one edit of backlog.md: all of them or none.
+         */
+        post: operations["decide_proposals_api_projects__project_id__backlog_proposals_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1355,6 +1395,8 @@ export interface components {
             modes_block: string | null;
             /** Timezone */
             timezone: string;
+            /** @description set only when automatic runs could start but are idle because they wait on you */
+            waiting?: components["schemas"]["WaitingOut"] | null;
         };
         /** CostModelFitOut */
         CostModelFitOut: {
@@ -1691,6 +1733,20 @@ export interface components {
             /** Reasons */
             reasons: string[];
         };
+        /** NewTaskIn */
+        NewTaskIn: {
+            /** Title */
+            title: string;
+            /**
+             * Priority
+             * @default 2
+             */
+            priority: number;
+            /** Size */
+            size?: ("S" | "M" | "L") | null;
+            /** Acceptance */
+            acceptance?: string | null;
+        };
         /** PairCodeOut */
         PairCodeOut: {
             /**
@@ -1957,6 +2013,18 @@ export interface components {
              * @description The prompt and run rules this run was started with; empty if not composed
              */
             text: string;
+        };
+        /** ProposalsIn */
+        ProposalsIn: {
+            /** Base Hash */
+            base_hash: string;
+            /** Ids */
+            ids: string[];
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "accept" | "delete";
         };
         /** PushEndpointIn */
         PushEndpointIn: {
@@ -2461,8 +2529,6 @@ export interface components {
         };
         /** TaskIn */
         TaskIn: {
-            /** Base Hash */
-            base_hash: string;
             /** Title */
             title: string;
             /**
@@ -2474,6 +2540,8 @@ export interface components {
             size?: ("S" | "M" | "L") | null;
             /** Acceptance */
             acceptance?: string | null;
+            /** Base Hash */
+            base_hash: string;
         };
         /** TaskOut */
         TaskOut: {
@@ -2513,6 +2581,19 @@ export interface components {
             /** Blocked */
             blocked?: boolean | null;
         };
+        /** TasksAddedOut */
+        TasksAddedOut: {
+            /**
+             * Ids
+             * @description The new tasks' ids, in the order they were sent
+             */
+            ids: string[];
+        };
+        /** TasksIn */
+        TasksIn: {
+            /** Tasks */
+            tasks: components["schemas"]["NewTaskIn"][];
+        };
         /** TelegramOut */
         TelegramOut: {
             /**
@@ -2547,6 +2628,37 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WaitingOut
+         * @description Automatic runs are idle because they wait on the user (T-043): counts of open tasks held back.
+         */
+        WaitingOut: {
+            /**
+             * Review
+             * @description open tasks held back because a run of them waits for your review
+             */
+            review: number;
+            /**
+             * Answer
+             * @description open tasks held back by a question in the Inbox
+             */
+            answer: number;
+            /**
+             * Proposed
+             * @description tasks an agent proposed that you have not accepted yet
+             */
+            proposed: number;
+            /**
+             * Review Runs
+             * @description runs awaiting review that hold a task back, oldest first
+             */
+            review_runs: number[];
+            /**
+             * Proposed Projects
+             * @description projects with proposed tasks
+             */
+            proposed_projects: string[];
         };
         /** WeeklyOut */
         WeeklyOut: {
@@ -2697,7 +2809,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2755,7 +2867,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2818,7 +2930,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2880,7 +2992,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2942,7 +3054,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3004,7 +3116,69 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+        };
+    };
+    add_tasks_api_projects__project_id__backlog_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TasksIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksAddedOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3065,7 +3239,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3128,7 +3302,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3190,7 +3364,69 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+        };
+    };
+    decide_proposals_api_projects__project_id__backlog_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HashOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3334,7 +3570,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3383,7 +3619,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3434,7 +3670,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3483,7 +3719,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3532,7 +3768,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3583,7 +3819,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3632,7 +3868,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3681,7 +3917,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3733,7 +3969,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3782,7 +4018,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3835,7 +4071,7 @@ export interface operations {
                     "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;

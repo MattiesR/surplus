@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from surplus.projects import assist, repo
 from surplus.projects import backlog as bl
 from surplus.projects.registry import ProjectRegistry
-from surplus.projects.service import InvalidDocumentError, NotFoundError, ProjectService
+from surplus.projects.service import InvalidDocumentError, NewTask, NotFoundError, ProjectService
 from surplus.secrets import CLAUDE_TOKEN, has_secret
 
 log = structlog.get_logger(__name__)
@@ -164,12 +164,23 @@ class SettingsIn(BaseModel):
     ] = Field(default_factory=list)
 
 
-class TaskIn(BaseModel):
-    base_hash: str
+class NewTaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     priority: int = Field(default=2, ge=0, le=3)
     size: Literal["S", "M", "L"] | None = None
     acceptance: str | None = Field(default=None, max_length=1000)
+
+
+class TaskIn(NewTaskIn):
+    base_hash: str
+
+
+class TasksIn(BaseModel):
+    tasks: list[NewTaskIn] = Field(min_length=1, max_length=50)
+
+
+class TasksAddedOut(BaseModel):
+    ids: list[str] = Field(description="The new tasks' ids, in the order they were sent")
 
 
 class TaskPatch(BaseModel):
@@ -455,6 +466,30 @@ def add_task(project_id: str, body: TaskIn, request: Request) -> HashOut | JSONR
         return HashOut(hash=h)
     except HANDLED as exc:
         return error_response(exc)
+
+
+@router.post(
+    "/projects/{project_id}/backlog/tasks",
+    status_code=201,
+    response_model=TasksAddedOut,
+    responses={
+        400: {"model": ErrorOut},
+        404: {"model": ErrorOut},
+        409: {"model": ErrorOut},
+        422: {"model": ErrorOut},
+    },
+)
+def add_tasks(project_id: str, body: TasksIn, request: Request) -> TasksAddedOut | JSONResponse:
+    """Add the tasks the user picked from a help-chat draft (ADR 0039): all of them or none."""
+    tasks = [
+        NewTask(t.title, t.priority, bl.Size(t.size) if t.size else None, t.acceptance) for t in body.tasks
+    ]
+    try:
+        ids = _svc(request).add_tasks(project_id, tasks)
+    except HANDLED as exc:
+        return error_response(exc)
+    log.info("backlog.tasks_added", project=project_id, ids=ids)
+    return TasksAddedOut(ids=ids)
 
 
 @router.patch(

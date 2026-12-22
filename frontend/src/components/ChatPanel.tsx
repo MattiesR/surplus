@@ -10,7 +10,7 @@ import {
   emptyAnswer,
   finishAnswer,
   parseProposal,
-  type Proposal,
+  type ProposalKind,
   projectSuggestions,
   restartAnswer,
   SUGGESTIONS,
@@ -18,6 +18,7 @@ import {
 import { Link } from "../lib/router";
 import { Markdown } from "./Markdown";
 import { SpeakField } from "./SpeakField";
+import { TaskDraft } from "./TaskDraft";
 
 const STORE = "surplus.chat.v1";
 const MODELS: ChatModel[] = ["haiku", "sonnet", "opus"];
@@ -205,8 +206,8 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
           <div className="space-y-3 text-sm">
             <p className="muted">
               Claude can read the Surplus source and docs and the <code>.surplus</code> files of your projects. It cannot
-              run commands or change code. When it drafts a project description or goals, you review them and click
-              Apply.
+              run commands or change code itself. Ask for a change and it drafts backlog tasks for the agents; it can also
+              draft a project description or goals. Nothing is saved until you review it and click the button.
             </p>
             <ul className="space-y-1.5">
               {suggestions.map((s) => (
@@ -287,7 +288,10 @@ function Answer({ message }: { message: Extract<ChatMessage, { role: "assistant"
             : null;
         if (proposal && code && code.type === "element") {
           const text = code.children.map((c) => (c.type === "text" ? c.value : "")).join("");
-          return <ProposalCard proposal={proposal} content={text} ready={message.done && !message.error} />;
+          const ready = message.done && !message.error;
+          const { kind, projectId } = proposal;
+          if (kind === "tasks") return <TaskDraft projectId={projectId} content={text} ready={ready} />;
+          return <ProposalCard kind={kind} projectId={projectId} content={text} ready={ready} />;
         }
         return <pre {...rest}>{children}</pre>;
       },
@@ -335,12 +339,22 @@ function Answer({ message }: { message: Extract<ChatMessage, { role: "assistant"
   );
 }
 
-const FILE: Record<Proposal["kind"], string> = { goals: "goals.md", description: "description (project.md)" };
+type FileKind = Exclude<ProposalKind, "tasks">;
+const FILE: Record<FileKind, string> = { goals: "goals.md", description: "description (project.md)" };
 
 /** A drafted project file: review it (text or changes), then Apply. Undo restores what was there. */
-function ProposalCard({ proposal, content, ready }: { proposal: Proposal; content: string; ready: boolean }) {
+function ProposalCard({
+  kind,
+  projectId,
+  content,
+  ready,
+}: {
+  kind: FileKind;
+  projectId: string;
+  content: string;
+  ready: boolean;
+}) {
   const qc = useQueryClient();
-  const { projectId, kind } = proposal;
   const project = useQuery({ queryKey: ["project", projectId], queryFn: () => api.project(projectId), retry: false });
   const [view, setView] = useState<"proposed" | "changes">("proposed");
   const [applied, setApplied] = useState<{ hash: string; previous: string } | null>(null);

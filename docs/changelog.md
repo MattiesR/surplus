@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — the chat can list new tasks (T-078) · 2026-12-22
+
+**Added**
+- Ask the chat for a change, in Surplus or in one of your projects, and it drafts backlog tasks for it (ADR 0039). Tick the
+  ones you want and add them with one click; agents then make the change. Tasks that are already in the backlog are marked
+  and not added twice. The chat itself still cannot change code. Start a new chat to use this: an older conversation keeps
+  its old instructions.
+
 ## Unreleased — accept or delete several proposals at once (T-075) · 2026-12-22
 
 **Added**

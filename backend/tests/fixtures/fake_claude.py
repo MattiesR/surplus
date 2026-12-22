@@ -4,7 +4,7 @@ Mode via FAKE_CLAUDE_MODE: ok | exit (dies without answering) | hang | error | p
 In every mode, receiving a user message is a hard failure: the probe must never send one.
 
 Called like the help chat (`--restricted`), it instead answers the question on stdin with a goals proposal
-for the project on the page named in the <surplus_state> block (e2e).
+(or drafted tasks, when the question asks for tasks) for the project on the page named in the <surplus_state> block (e2e).
 """
 
 import json
@@ -28,6 +28,12 @@ def chat() -> None:
         f"```surplus-goals:{pid}\n# Goals\n\n## G1. Render a chart from a CSV file\n\n"
         "Acceptance:\n- a CSV with a header row becomes a line chart\n```\n"
     )
+    if "tasks" in question.rpartition("</surplus_state>")[2]:
+        answer = (
+            "Here are two tasks.\n\n"
+            f"```surplus-tasks:{pid}\n- (P1, ~S) Read a CSV file — acceptance: a header row gives the names\n"
+            "- (P2) Export the chart as PNG\n```\n"
+        )
     lines = [
         {
             "type": "system",
