@@ -79,7 +79,7 @@ Also:
   sends nothing twice. Unpairing clears it.
 
 ## Not built yet (rest of Phase 6)
-- Email (SMTP and IMAP replies) and ntfy.
+- Email (SMTP and IMAP replies). (ntfy came later: ADR 0031.)
 - 👍/👎 ratings.
 
 ## Consequences

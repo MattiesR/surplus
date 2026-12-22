@@ -32,6 +32,12 @@ working, and every change waits for your review.
 - **Reaches your phone.** An optional Telegram bot sends run reports, questions and alerts. From the phone you
   can merge or discard a run (with a confirmation), answer questions, accept proposed tasks, and
   `/pause 3h`. It can send a daily digest (`/digest 08:00`). Create a bot with @BotFather, then run `surplus telegram token` and `surplus telegram pair`.
+- **Pushes alerts, if you want.** Optional [ntfy](https://ntfy.sh) pushes carry run reports, questions and
+  alerts (a paused project, a failed run, stale limit readings, idle agents waiting for you). They are one-way:
+  you act in the dashboard, Telegram or `surplus runs`. Run `surplus ntfy url` and paste a topic URL such as
+  `https://ntfy.sh/<long random topic>`, then `surplus ntfy test`. Anyone who knows the topic can read the
+  pushes, so pick a long random one or self-host. Surplus keeps the URL in `secrets.env` and never logs it.
+  `surplus ntfy off` stops the pushes.
 
 ## Requirements
 

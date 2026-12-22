@@ -36,7 +36,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Phase 6 started: Telegram bot (ADR 0026, `notify/`). Long polling; token `TELEGRAM_BOT_TOKEN` in secrets.env
   (`surplus telegram token`), one-time pairing code, only the paired chat/user is answered. Merge/discard need
   a 5-minute confirmation. Timer (`notify/schedule.py`): opt-in daily digest, question reminders, stale-reading
-  alert. Email and ntfy are not built yet.
+  alert. ntfy (ADR 0031, `notify/ntfy.py`): opt-in one-way pushes when `NTFY_URL` is in secrets.env
+  (`surplus ntfy url`), HTTPS only, the URL is never logged. Email is not built yet.
 - Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
@@ -48,7 +49,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|while-active|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|runs …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|pause|resume|hours|auto|while-active|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|ntfy|runs …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 
