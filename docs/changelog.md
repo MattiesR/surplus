@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — accept or delete several proposals at once (T-075) · 2026-12-22
+
+**Added**
+- In the Backlog tab's *Proposals* list you can tick proposals, or *Select all*, and accept or delete them together. It is
+  one edit of `backlog.md`: all of them or none. Deleting asks first and lists what goes.
+
+**Changed**
+- The checkbox in front of a proposal now selects it. To mark a proposal finished, use its new *Done* button.
+
 ## Unreleased — a shorter backlog: to do, proposals, done (T-072) · 2026-12-22
 
 **Changed**

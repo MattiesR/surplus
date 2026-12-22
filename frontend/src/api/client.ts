@@ -156,6 +156,8 @@ export const api = {
     }),
   reorderTasks: (id: string, ids: string[], base_hash: string) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/backlog/reorder`, json("POST", { ids, base_hash })),
+  decideProposals: (id: string, body: S["ProposalsIn"]) =>
+    request<{ hash: string }>(`/api/projects/${enc(id)}/backlog/proposals`, json("POST", body)),
   assist: (name: string, description: string, goals: string[]) =>
     request<{ goals: GoalIn[] }>("/api/assist/acceptance", json("POST", { name, description, goals })),
   system: () => request<SystemInfo>("/api/system"),

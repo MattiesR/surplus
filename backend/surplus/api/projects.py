@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
+import structlog
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -20,6 +21,7 @@ from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, NotFoundError, ProjectService
 from surplus.secrets import CLAUDE_TOKEN, has_secret
 
+log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/api")
 
 Doc = Literal["project", "goals", "backlog", "decisions"]
@@ -184,6 +186,12 @@ class TaskPatch(BaseModel):
 class ReorderIn(BaseModel):
     base_hash: str
     ids: list[str]
+
+
+class ProposalsIn(BaseModel):
+    base_hash: str
+    ids: list[str] = Field(min_length=1, max_length=1000)
+    action: Literal["accept", "delete"]
 
 
 class AssistIn(BaseModel):
@@ -501,6 +509,26 @@ def reorder(project_id: str, body: ReorderIn, request: Request) -> HashOut | JSO
         return HashOut(hash=_svc(request).reorder_tasks(project_id, body.ids, body.base_hash))
     except HANDLED as exc:
         return error_response(exc)
+
+
+@router.post(
+    "/projects/{project_id}/backlog/proposals",
+    response_model=HashOut,
+    responses={
+        400: {"model": ErrorOut},
+        404: {"model": ErrorOut},
+        409: {"model": ErrorOut},
+        422: {"model": ErrorOut},
+    },
+)
+def decide_proposals(project_id: str, body: ProposalsIn, request: Request) -> HashOut | JSONResponse:
+    """Accept or delete several proposals in one edit of backlog.md: all of them or none."""
+    try:
+        h = _svc(request).decide_proposals(project_id, body.ids, body.action, body.base_hash)
+    except HANDLED as exc:
+        return error_response(exc)
+    log.info("backlog.proposals", project=project_id, action=body.action, ids=body.ids)
+    return HashOut(hash=h)
 
 
 @router.post("/assist/acceptance", response_model=AssistOut, responses={502: {"model": ErrorOut}})

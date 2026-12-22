@@ -66,11 +66,28 @@ test("a proposal has its own list until it is accepted", async ({ page }) => {
   await expect(page.getByText("Suggested by an agent")).toHaveCount(0);
   await lists.getByRole("link", { name: "Proposals" }).click();
   await expect(page.getByText("Suggested by an agent")).toBeVisible();
-  await page.getByRole("button", { name: "Accept" }).click();
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
   await expect(page.getByText("No proposals.")).toBeVisible();
   await lists.getByRole("link", { name: "To do" }).click();
   await expect(page.getByText("Suggested by an agent")).toBeVisible();
   expect(readFileSync(file, "utf8")).toContain("- [ ] T-003 (P2, ~S) Suggested by an agent\n");
+});
+
+test("several proposals are accepted or deleted at once", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  await page.goto("/projects/chart-maker/backlog/proposals");
+  const file = `${E2E}/projects/chart-maker/.surplus/backlog.md`;
+  const before = readFileSync(file, "utf8");
+  appendFileSync(file, [4, 5, 6, 7].map((n) => `- [ ] T-00${n} (P2, proposed) Idea ${n}\n`).join(""));
+  await page.getByLabel("Select T-004").check();
+  await page.getByLabel("Select T-006").check();
+  await page.getByRole("button", { name: "Accept selected" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "2 proposals are now under To do." })).toBeVisible();
+  await page.getByLabel("Select all").check();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Delete selected" }).click();
+  await expect(page.getByText("No proposals.")).toBeVisible();
+  expect(readFileSync(file, "utf8")).toBe(`${before}- [ ] T-004 (P2) Idea 4\n- [ ] T-006 (P2) Idea 6\n`);
 });
 
 test("run panel runs a preflight and refuses to start when something is missing", async ({ page }) => {

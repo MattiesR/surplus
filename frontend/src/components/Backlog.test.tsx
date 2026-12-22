@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type ProjectDetail, type Task } from "../api/client";
+import { api, ApiError, type ProjectDetail, type Task } from "../api/client";
 import type { View } from "../lib/backlog";
 import { Backlog } from "./Backlog";
 
@@ -27,11 +27,11 @@ const PROJECT = {
 let root: Root;
 let host: HTMLElement;
 
-async function show(view: View): Promise<void> {
+async function show(view: View, project = PROJECT): Promise<void> {
   await act(async () =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <Backlog project={PROJECT} view={view} />
+        <Backlog project={project} view={view} />
       </QueryClientProvider>,
     ),
   );
@@ -89,5 +89,67 @@ describe("Backlog", () => {
     await act(async () => accept?.click());
     expect(update).toHaveBeenLastCalledWith("demo", "T-003", { base_hash: "h1", proposed: false });
     await vi.waitFor(() => expect(status()).toBe("T-003 is now under To do."));
+  });
+
+  describe("several proposals at once", () => {
+    const three = { ...PROJECT, backlog: [...PROJECT.backlog!, task("T-005", false, ["proposed"]), task("T-006", false, ["proposed"])] };
+    const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text)!;
+    const click = (el: HTMLElement | null | undefined) => act(async () => el?.click());
+    const all = () => host.querySelector<HTMLInputElement>('[aria-label="Selected proposals"] input')!;
+    const status = () => host.querySelector('[role="status"]')?.textContent;
+
+    it("accepts the ticked ones in one request, in the file's order", async () => {
+      const decide = vi.spyOn(api, "decideProposals").mockResolvedValue({ hash: "h2" });
+      await show("proposals", three);
+      expect(button("Accept selected").disabled).toBe(true);
+      expect(button("Delete selected").disabled).toBe(true);
+      await click(labelled("Select T-006"));
+      await click(labelled("Select T-003"));
+      expect(all().indeterminate).toBe(true);
+      expect(host.textContent).toContain("2 of 3 selected");
+      await click(button("Accept selected"));
+      expect(decide).toHaveBeenCalledExactlyOnceWith("demo", { ids: ["T-003", "T-006"], action: "accept", base_hash: "h1" });
+      await vi.waitFor(() => expect(status()).toBe("2 proposals are now under To do."));
+      expect(button("Accept selected").disabled).toBe(true);
+    });
+
+    it("deletes all of them only after you confirm", async () => {
+      const decide = vi.spyOn(api, "decideProposals").mockResolvedValue({ hash: "h2" });
+      const ask = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+      vi.stubGlobal("confirm", ask);
+      await show("proposals", three);
+      await click(all());
+      await click(button("Delete selected"));
+      expect(ask.mock.calls[0]![0]).toContain("T-005 Title T-005");
+      expect(decide).not.toHaveBeenCalled();
+      await click(button("Delete selected"));
+      expect(decide).toHaveBeenCalledExactlyOnceWith("demo", {
+        ids: ["T-003", "T-005", "T-006"],
+        action: "delete",
+        base_hash: "h1",
+      });
+      await vi.waitFor(() => expect(status()).toBe("3 proposals are deleted."));
+    });
+
+    it("keeps the selection when saving fails, without proposals that are gone", async () => {
+      vi.spyOn(api, "decideProposals").mockRejectedValue(new ApiError(409, "changed"));
+      await show("proposals", three);
+      await click(all());
+      await click(button("Accept selected"));
+      await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain("changed on disk"));
+      await show("proposals", { ...three, backlog: three.backlog.filter((t) => t.id !== "T-005") });
+      expect(host.textContent).toContain("2 of 2 selected");
+      await show("todo", three);
+      await show("proposals", three);
+      expect(host.textContent).not.toContain("of 3 selected");
+      expect(all().checked).toBe(false);
+    });
+
+    it("can still mark a proposal done", async () => {
+      const update = vi.spyOn(api, "updateTask").mockResolvedValue({ hash: "h2" });
+      await show("proposals", three);
+      await click(labelled("Mark T-005 done"));
+      expect(update).toHaveBeenCalledWith("demo", "T-005", { base_hash: "h1", done: true });
+    });
   });
 });
