@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 Call = tuple[str, dict[str, str]]
+CLI_TIMEOUT = 300  # it takes about a second; on a machine full of agents it once took over 90
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,14 @@ def run_tools(argv: list[str], cwd: Path, home: Path, path: str, calls: list[Cal
             "DISABLE_AUTOUPDATER": "1",
         }
         proc = subprocess.run(
-            argv, cwd=cwd, env=env, input="go", text=True, capture_output=True, timeout=90, check=False
+            argv,
+            cwd=cwd,
+            env=env,
+            input="go",
+            text=True,
+            capture_output=True,
+            timeout=CLI_TIMEOUT,
+            check=False,
         )
     finally:
         server.shutdown()
