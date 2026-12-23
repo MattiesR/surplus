@@ -15,11 +15,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from surplus.clock import FakeClock
-from surplus.collector.store import insert_readings
+from surplus.collector.store import insert_events, insert_readings, save_cost_model
 from surplus.config import Paths, Settings
 from surplus.db.models import LimitReadingRow, RunRow
 from surplus.domain.events import EventBus
-from surplus.domain.models import LimitReading, ReadingSource
+from surplus.domain.models import LimitReading, ReadingSource, TokenCounts, UsageEvent, UsageSourceKind
+from surplus.predictor.cost_model import CoefficientSource, CostModelFit, ModelCoefficient, TokenWeights
 from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.registry import ProjectRegistry
@@ -564,3 +565,75 @@ def test_clone_problem_is_reported_by_preflight(env: Env, tmp_path: Path) -> Non
     # The "dubious ownership" branch needs a repo owned by another uid, which a test cannot create.
     msg = gitops.clone_problem(tmp_path / "not-a-repo")
     assert msg is not None and msg.startswith("the repository cannot be cloned")
+
+
+# ---------------------------------------------------------------- spend (ADR 0043)
+
+
+def spending_agent(clock: FakeClock):  # type: ignore[no-untyped-def]
+    """Logs 1000 opus input tokens like the CLI does, while the 5-hour reading rises from 10% to 16%."""
+
+    def agent(ws: Path, argv: list[str], prompt: str, secrets: dict[str, str]) -> list[str]:
+        logs = ws.parent / "claude" / "projects" / "workspace"
+        logs.mkdir(parents=True)
+        record = {
+            "type": "assistant",
+            "timestamp": clock.now().isoformat(),
+            "sessionId": "sess-1",
+            "message": {
+                "id": "msg-run",
+                "model": "claude-opus-5-5",
+                "usage": {"input_tokens": 1000, "output_tokens": 0},
+            },
+        }
+        (logs / "sess-1.jsonl").write_text(json.dumps(record) + "\n")
+        return hello_agent(five=16.0)(ws, argv, prompt, secrets)
+
+    return agent
+
+
+@pytest.mark.parametrize(
+    ("low_confidence", "spent"),
+    [(False, 2.0), (True, 3.0), (None, 3.0)],  # fitted cost; else half of the 6 pp rise
+)
+async def test_spend_counts_only_the_runs_own_tokens(
+    env: Env, low_confidence: bool | None, spent: float
+) -> None:
+    with env.sm.begin() as s:
+        insert_events(
+            s,
+            [
+                UsageEvent(
+                    message_id="msg-user",
+                    ts=env.clock.now() + timedelta(minutes=1),
+                    source=UsageSourceKind.CC_LOG,
+                    session_id="mine",
+                    model="claude-opus-5-5",
+                    tokens=TokenCounts(input=1000),
+                )
+            ],
+        )
+        if low_confidence is not None:
+            coefficients = {
+                f: ModelCoefficient(f, 0.002, CoefficientSource.FIT, 20) for f in ("opus", "other")
+            }
+            save_cost_model(
+                s,
+                CostModelFit(
+                    "five_hour", env.clock.now(), TokenWeights(), coefficients, 0.9, 20, low_confidence
+                ),
+            )
+    env.clock.advance(timedelta(minutes=2))
+    env.runtime.agents.append(spending_agent(env.clock))
+    run = await run_to_end(env)
+    assert run.state == "awaiting_feedback", run.error
+    assert run.spent_pct_est == pytest.approx(spent)
+    assert f"est. spend: {spent:.1f} pp" in Path(run.report_path or "").read_text()
+
+
+async def test_spend_is_the_whole_rise_when_a_log_is_unreadable(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(env.svc, "_ingest_run_logs", lambda run_id: False)
+    env.runtime.agents.append(spending_agent(env.clock))
+    assert (await run_to_end(env)).spent_pct_est == pytest.approx(6.0)

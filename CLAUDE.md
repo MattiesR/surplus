@@ -68,6 +68,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
   `backend/surplus/runner/` and `backend/surplus/chat/` with care: merged code runs on the host.
 
+- Spend and split (ADR 0043, `predictor/spend.py`, pure): a run's spend = the trusted 5-hour fit on its own tokens, else its
+  price-weighted share of the reading's rise. The manual/agent split uses the weekly fit only if both fits are trusted.
 - Reset message (ADR 0040): after a reset with no reported reset time, the dispatcher's loop has the collector send one
   Haiku message (`collector/sources/message.py`), only if that is all that blocks an automatic run, at most hourly
   (`surplus reset-message off`). Never save its session: it would look like the user and trip the kill switch.

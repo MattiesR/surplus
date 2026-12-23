@@ -8,7 +8,7 @@ import ipaddress
 import itertools
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -24,7 +24,7 @@ from surplus.runner import prompt, report
 from surplus.runner.container import BASE_ENV, TOKEN_ENV, ContainerError, RunContainerSpec, run_args
 from surplus.runner.guard import Limits, budget_pct, over_limit
 from surplus.runner.state import ALLOWED, TERMINAL, RunState, TransitionError, recover, transition
-from surplus.runner.stream import StreamState, handle_line, spent_pct
+from surplus.runner.stream import StreamState, handle_line, reading_rise
 from surplus.secrets import parse_env, read_secret
 
 TS = datetime(2026, 11, 25, 21, 0, tzinfo=UTC)
@@ -166,7 +166,19 @@ def test_stream_lines_become_log_entries() -> None:
     assert out[2].entries[0].text == "Bash: pytest -q"
     assert st_.session_id == "sess-1" and st_.num_turns == 4 and st_.final_text == "done" and st_.finished
     assert {r.bucket for r in out[3].readings} == {"five_hour", "seven_day"}
-    assert spent_pct(st_, "five_hour", before=25.0) == pytest.approx(5.0)
+    before = LimitReading(
+        ts=TS - timedelta(minutes=5),
+        bucket="five_hour",
+        used_pct=25.0,
+        resets_at=None,
+        source=ReadingSource.PROBE,
+    )
+    rise = reading_rise(st_, "five_hour", before)
+    assert rise is not None and (rise.start, rise.end) == (before.ts, TS)
+    assert rise.pct == pytest.approx(5.0)
+    first = reading_rise(st_, "five_hour", None)  # no reading before the run: from its own first one
+    assert first is not None and first.pct == 0
+    assert reading_rise(StreamState(), "five_hour", before) is None
     assert st_.bad_lines == 1
 
 
