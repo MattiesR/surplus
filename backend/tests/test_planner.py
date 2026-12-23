@@ -12,13 +12,14 @@ from hypothesis import strategies as st
 from surplus.optimizer.budget import (
     TARGET_SWEEP_FLOOR,
     BudgetConfig,
+    WeeklyBudget,
     sweep_factor,
     weekly_budget,
     weekly_cap,
     window_capacity,
     window_reserve,
 )
-from surplus.optimizer.planner import PlanInputs, anchor_drift, plan, window_bounds
+from surplus.optimizer.planner import PlanInputs, anchor_drift, plan, sweep_length, window_bounds
 from surplus.optimizer.quiet import BlockedSpan
 from surplus.predictor.baseline import SLOT, SlotBasis, SlotForecast, slot_floor
 
@@ -239,6 +240,75 @@ def test_anchor_drift() -> None:
     assert anchor_drift(None, p.anchor) is None
     moved = plan(inputs(five_reset=NOW + timedelta(hours=2, minutes=20)))
     assert moved.windows[0].end == NOW + timedelta(hours=2, minutes=20)  # the plan follows the new reset
+
+
+# ----------------------------------------------------------------------- the early sweep (ADR 0047)
+
+RESET = NOW + timedelta(days=5)
+
+
+def closed(*spans: tuple[float, float]) -> list[BlockedSpan]:
+    """Closed stretches in hours before RESET: (from, until), in time order."""
+    return [
+        BlockedSpan(RESET - timedelta(hours=a), RESET - timedelta(hours=b), "quiet hours") for a, b in spans
+    ]
+
+
+@pytest.mark.parametrize(
+    ("spans", "hours"),
+    [
+        ([], 48),
+        ([(30, 10)], 48),  # 28 of the last 48 h are open: enough
+        ([(40, 16)], 48),  # exactly half is open
+        ([(40, 10)], 54),  # 10 h open after it, so 14 more before it
+        ([(44, 0)], 68),
+        ([(60, 50), (44, 0)], 78),  # an earlier closed stretch does not count as open time either
+        ([(72, 0)], 96),
+        ([(80, 0)], 96),  # never more than 96 h
+        ([(120, 0)], 96),
+        ([(130, -10)], 96),  # goes on past the reset
+        ([(120, 100)], 48),  # closed long before the end of the week: no reason to start early
+    ],
+)
+def test_the_sweep_starts_early_enough_for_24_open_hours(
+    spans: list[tuple[float, float]], hours: float
+) -> None:
+    assert sweep_length(RESET, closed(*spans), BudgetConfig()) == timedelta(hours=hours)
+
+
+def test_an_early_sweep_raises_the_cap_and_shrinks_the_reserve_step_by_step() -> None:
+    cfg = BudgetConfig.for_target(100)
+    blocked = closed((44, 0))  # the sweep starts 68 h before the reset
+
+    def at(hours: float, spans: list[BlockedSpan] = blocked) -> WeeklyBudget:
+        now = RESET - timedelta(hours=hours)
+        return plan(
+            inputs(
+                now=now,
+                five_reset=now + timedelta(hours=2),
+                weekly_reset=RESET,
+                weekly_used=85.0,
+                five_forecast=flat("five_hour", now, RESET, 0.0),
+                weekly_forecast=flat("seven_day", now, RESET, 0.0),
+                config=cfg,
+                blocked=spans,
+            )
+        ).weekly
+
+    before, early, usual = at(69), at(51), at(51, [])
+    assert before.cap == usual.cap == 90 and before.reserve == usual.reserve == 10
+    assert early.cap == 100 and early.reserve == pytest.approx(10 * 51 / 68)
+    assert early.surplus > usual.surplus
+    said = (
+        "sweep started 68 h before the reset instead of 48 h: most of the last 48 h are closed (quiet hours)"
+    )
+    assert any(said in r for r in early.reasons)
+    assert not any("instead of" in r for r in (*before.reasons, *usual.reasons))
+
+
+def test_max_sweep_is_not_shorter_than_the_sweep() -> None:
+    with pytest.raises(ValueError, match="max_sweep"):
+        BudgetConfig(max_sweep=timedelta(hours=24))
 
 
 # ----------------------------------------------------------------------------------------- property

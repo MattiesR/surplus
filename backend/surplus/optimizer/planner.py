@@ -12,7 +12,8 @@ Plans per subscription window, until the weekly reset:
 4. Quiet hours and holiday mode (ADR 0043) close time to automatic runs: a window without open time gets
    nothing and a later window that is partly closed offers its open share of the room. Every window keeps what
    step 3 gave it, as far as that fits; what does not fit moves to the windows with room left. The
-   user's own forecast, the reserves and the hard stops do not change.
+   user's own forecast and the 5-hour rules do not change. When most of the last 48 h are closed, the
+   end-of-week sweep starts earlier (`sweep_length`, ADR 0047).
 5. `allowed_now` is the current window's allocation, in pp of the 5-hour window; 0 while it is closed now.
 
 Property (tested with hypothesis): under P90 user usage no window exceeds 100 - reserve or the hard stop, and
@@ -31,6 +32,7 @@ from surplus.clock import ensure_utc
 from surplus.collector.reset_watcher import SHIFT_TOLERANCE, project_reset
 from surplus.domain.models import FIVE_HOUR
 from surplus.optimizer.budget import (
+    SWEEP,
     BudgetConfig,
     WeeklyBudget,
     weekly_budget,
@@ -62,7 +64,8 @@ class PlanInputs:
     # ADR 0022), in ppw; the near term keeps its per-slot P90s. None: not enough observed weeks, so the sum
     # of the per-slot P90s is used for the whole stretch (the cautious cold start).
     weekly_need: float | None = None
-    # When automatic runs are blocked from `now` on, ordered and not overlapping (`quiet.blocked_spans`).
+    # When automatic runs are blocked, ordered and not overlapping (`quiet.blocked_spans`): until the weekly
+    # reset, from `now` or from `config.max_sweep` before the reset, whichever is earlier (`sweep_length`).
     blocked: Sequence[BlockedSpan] = ()
 
 
@@ -86,6 +89,7 @@ class Plan:
     weekly: WeeklyBudget
     windows: tuple[PlannedWindow, ...]
     weekly_per_five: float
+    sweep: timedelta = SWEEP  # how long before the weekly reset the end-of-week sweep starts (ADR 0047)
     blocked_now: str | None = None  # "quiet hours" or "holiday mode" while they block automatic runs
 
     @property
@@ -130,6 +134,24 @@ def _blocked_time(start: datetime, end: datetime, blocked: Sequence[BlockedSpan]
     return sum((max(timedelta(0), min(end, b.end) - max(start, b.start)) for b in blocked), timedelta(0))
 
 
+def sweep_length(weekly_reset: datetime, blocked: Sequence[BlockedSpan], cfg: BudgetConfig) -> timedelta:
+    """How long before the weekly reset the end-of-week sweep starts (ADR 0047): `cfg.sweep`, or earlier when
+    closed time leaves less than `cfg.sweep_open` of it open: then at the moment from which that much is open,
+    at most `cfg.max_sweep` before the reset. `blocked` must cover that whole stretch, also the part that is
+    already past, or the length would change while the week runs out."""
+    end = ensure_utc(weekly_reset)
+    earliest = end - cfg.max_sweep
+    need, at = cfg.sweep_open, end  # walk back from the reset, over the open stretches between closed ones
+    for b in reversed(blocked):
+        if b.start >= at:
+            continue
+        if b.end <= earliest or at - b.end >= need:
+            break
+        need -= max(timedelta(0), at - b.end)
+        at = b.start
+    return min(cfg.max_sweep, max(cfg.sweep, end - (at - need)))
+
+
 def _why(start: datetime, end: datetime, blocked: Sequence[BlockedSpan]) -> str:
     return " and ".join(dict.fromkeys(b.why for b in blocked if b.start < end and b.end > start))
 
@@ -161,6 +183,7 @@ def plan(inputs: PlanInputs) -> Plan:
     cfg = inputs.config
     now = ensure_utc(inputs.now)
     weekly_reset = project_reset(ensure_utc(inputs.weekly_reset), "seven_day", now)
+    cfg = replace(cfg, sweep=sweep_length(weekly_reset, inputs.blocked, cfg))
     bounds = window_bounds(now, inputs.five_reset, weekly_reset)
     five_cum, weekly_cum = _Cumulative(inputs.five_forecast), _Cumulative(inputs.weekly_forecast)
     slot_sum = weekly_cum.total(now, weekly_reset)
@@ -228,6 +251,17 @@ def plan(inputs: PlanInputs) -> Plan:
                 f" {_hours(left - sum(closed, timedelta(0)))} of the {_hours(left)} h until the weekly reset",
             ),
         )
+    if cfg.sweep > inputs.config.sweep and weekly_reset - now < cfg.sweep:
+        usual = inputs.config.sweep
+        why = _why(weekly_reset - usual, weekly_reset, inputs.blocked)
+        weekly = replace(
+            weekly,
+            reasons=(
+                *weekly.reasons,
+                f"the end-of-week sweep started {_hours(cfg.sweep)} h before the reset instead of"
+                f" {_hours(usual)} h: most of the last {_hours(usual)} h are closed ({why})",
+            ),
+        )
     lost = weekly.surplus - sum(alloc) * r
     if lost > 0.5:
         # The 5-hour windows left cannot take the week's room: say so, it is lost at the reset (ADR 0025).
@@ -246,6 +280,7 @@ def plan(inputs: PlanInputs) -> Plan:
         weekly,
         tuple(windows),
         inputs.weekly_per_five,
+        cfg.sweep,
         blocked_now,
     )
 

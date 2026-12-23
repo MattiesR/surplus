@@ -1986,7 +1986,7 @@ export interface components {
             timezone: string;
             /**
              * Weekly Target
-             * @description How full the week may end, in %; above 90 only in the last 48 h before the reset
+             * @description How full the week may end, in %; above 90 only in the last 48 h before the reset, or from up to 96 h before it when quiet hours or holiday mode close most of those 48 h (ADR 0047)
              */
             weekly_target: number;
             /**

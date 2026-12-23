@@ -256,7 +256,8 @@ class PreferencesOut(BaseModel):
     working_hours_text: str | None
     timezone: str
     weekly_target: float = Field(
-        description="How full the week may end, in %; above 90 only in the last 48 h before the reset"
+        description="How full the week may end, in %; above 90 only in the last 48 h before the reset, or"
+        " from up to 96 h before it when quiet hours or holiday mode close most of those 48 h (ADR 0047)"
     )
     forecast_risk: Literal["cautious", "balanced", "aggressive"] = Field(
         description="How the user's own need is forecast: cautious = the busiest past week, balanced = the"

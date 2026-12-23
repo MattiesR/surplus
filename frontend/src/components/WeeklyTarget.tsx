@@ -8,7 +8,8 @@ export function targetExplanation(target: number): string {
   if (target <= 90) return `Agents never take the week past ${target}%.`;
   return (
     `Agents stay below 90% until 48 h before the weekly reset, then fill the week up to ${target}%, ` +
-    "always after what Surplus expects you to use and a small reserve, so you are not locked out."
+    "always after what Surplus expects you to use and a small reserve, so you are not locked out. When quiet hours " +
+    "or holiday mode close most of those 48 h, they start earlier: at most 96 h before the reset."
   );
 }
 

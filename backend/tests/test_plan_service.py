@@ -195,6 +195,26 @@ def test_the_plan_reads_quiet_hours_and_holidays(
     assert away is not None and away.blocked_now == "holiday mode" and away.planned_weekly == 0
 
 
+def test_the_sweep_start_does_not_move_while_the_week_runs_out(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    """ADR 0047: closed time already past counts too, so every plan of the week finds the same sweep start."""
+    _readings(sm, clock)  # the weekly reset is Fri 21:00 UTC, 49 h from now
+    svc = PlanService(sm, clock, Collector(sm, paths, Settings(timezone="UTC"), clock, EventBus()))
+    with sm.begin() as s:
+        preferences.set_weekly_target(s, 100)
+    usual = svc.current().plan
+    assert usual is not None and usual.sweep == timedelta(hours=48) and usual.weekly.cap == 90
+    with sm.begin() as s:
+        preferences.set_quiet_hours(s, "thu 0-24; fri 0-24")  # 45 of the last 48 h
+    early = svc.current().plan
+    assert early is not None and early.sweep == timedelta(hours=69) and early.weekly.cap == 100
+    clock.advance(timedelta(hours=30))
+    later = svc.current().plan
+    assert later is not None and later.sweep == early.sweep
+    assert later.weekly.reserve < early.weekly.reserve
+
+
 def test_plan_resyncs_when_claude_moves_the_reset(
     sm: sessionmaker[Session], paths: Paths, clock: FakeClock
 ) -> None:

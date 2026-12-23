@@ -10,6 +10,7 @@ models of both buckets when they are trustworthy, else from a conservative prior
     weekly_surplus = max(0, min(weekly_free - manual_future - reserve_weekly,
                                 weekly_cap - weekly_used - manual_future))
     weekly_cap     = max_weekly_pct, or final_weekly_pct during the sweep (the user's weekly target, ADR 0021)
+    the sweep      = the last 48 h before the reset, or longer when most of those are closed (ADR 0047)
 
     window_capacity = max(0, min(100 - used - manual_p90 - reserve_window,
                                  five_hour_cap - used - manual_p90))
@@ -29,6 +30,10 @@ BASE_WEEKLY_RESERVE = 10.0  # ppw
 BASE_WINDOW_RESERVE = 25.0  # pp5
 WEEKLY_PER_FIVE_PRIOR = 0.2  # a full 5-h window = 20% of the week: assumes a small plan (conservative)
 SWEEP = timedelta(hours=48)  # the end-of-week sweep (plan §7.2.3)
+# When quiet hours or holiday mode close most of those 48 h, the sweep starts early enough to have SWEEP_OPEN
+# of open time in it, but never more than MAX_SWEEP before the reset (ADR 0047).
+SWEEP_OPEN = timedelta(hours=24)
+MAX_SWEEP = timedelta(hours=96)
 SWEEP_FLOOR = 0.25  # the weekly reserve never shrinks below a quarter of itself
 BACKLOAD = 1.0  # the window just before the weekly reset weighs (1 + BACKLOAD) x the current one
 DEFAULT_WEEKLY_TARGET = 90.0  # the weekly hard stop unless the user raises it (ADR 0021)
@@ -51,6 +56,8 @@ class BudgetConfig:
     # forecast early in the week cannot lock the user out for days (ADR 0021).
     final_weekly_pct: float | None = None
     sweep: timedelta = SWEEP
+    sweep_open: timedelta = SWEEP_OPEN  # open time the sweep needs (`planner.sweep_length`)
+    max_sweep: timedelta = MAX_SWEEP
     sweep_floor: float = SWEEP_FLOOR
     backload: float = BACKLOAD
 
@@ -69,6 +76,8 @@ class BudgetConfig:
             raise ValueError("final_weekly_pct must be within max_weekly_pct..100")
         if not (0 <= self.sweep_floor <= 1):
             raise ValueError("sweep_floor must be within 0..1")
+        if self.max_sweep < self.sweep:
+            raise ValueError("max_sweep must not be shorter than sweep")
 
     @classmethod
     def for_target(cls, target: float) -> BudgetConfig:
@@ -110,7 +119,7 @@ def sweep_factor(to_reset: timedelta, cfg: BudgetConfig) -> float:
         return 1.0
     hours_left = math.ceil(max(to_reset, timedelta(0)) / timedelta(hours=1))
     total = cfg.sweep / timedelta(hours=1)
-    return max(cfg.sweep_floor, hours_left / total)
+    return min(1.0, max(cfg.sweep_floor, hours_left / total))
 
 
 def weekly_cap(to_reset: timedelta, cfg: BudgetConfig) -> float:

@@ -9,5 +9,6 @@ describe("targetExplanation", () => {
     const text = targetExplanation(100);
     expect(text).toContain("48 h before the weekly reset");
     expect(text).toContain("up to 100%");
+    expect(text).toContain("at most 96 h before the reset");
   });
 });
