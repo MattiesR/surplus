@@ -6,9 +6,10 @@ It forecasts the user's usage of one bucket per 15-min slot over the next few ho
 - the target slot's time of day and weekday (local time), how many slots ahead of the origin it is, and the
   origin's time of day;
 - the user's usage in the last 1 h, 4 h and 24 h before the origin;
-- this week's usage so far (since Monday 00:00 local) minus the average of past weeks at the same point.
+- this week's usage so far (since Monday 00:00 local) minus the average of past weeks at the same point;
+- only when the series has the user's calendar (opt-in, ADR 0048): how much of the target slot is busy.
 
-Not included yet: a holiday flag and a calendar busy/free signal (no data source for either).
+Not included yet: a holiday flag (no data source).
 
 The booster is a small numpy implementation (no new dependency): depth-limited regression trees on binned
 features, fitted to the pinball-loss gradient, with each leaf set to the q-quantile of its residuals. It is
@@ -20,7 +21,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
 import numpy as np
@@ -37,6 +38,7 @@ from surplus.predictor.baseline import (
     SlotObservation,
     slot_floor,
 )
+from surplus.predictor.busy import BusyTimes
 
 FloatArray = npt.NDArray[np.float64]
 IntArray = npt.NDArray[np.int64]
@@ -52,6 +54,7 @@ FEATURES = (
     "last_24h",
     "week_vs_normal",
 )
+CALENDAR_FEATURE = "calendar_busy"  # one more column, only for a series with a calendar
 SLOTS_PER_WEEK = 7 * SLOTS_PER_DAY
 PAST_WEEKS = 4  # weeks averaged for "normal" week-so-far usage
 
@@ -83,6 +86,7 @@ class UsageSeries:
     values: FloatArray
     observed: npt.NDArray[np.bool_]
     tz: tzinfo
+    busy: BusyTimes | None = None  # the user's calendar, if any (ADR 0048)
 
     @classmethod
     def build(cls, observations: Iterable[SlotObservation], end: datetime, tz: tzinfo = UTC) -> UsageSeries:
@@ -149,7 +153,8 @@ def feature_row(
     tod = local.hour * 4 + local.minute // 15
     # The origin's time of day lets one split read the lags in context ("nothing by 12:00" means a day off).
     origin_tod = (tod - lead) % SLOTS_PER_DAY
-    return [float(tod), float(local.weekday()), float(lead), float(origin_tod), *lags]
+    row = [float(tod), float(local.weekday()), float(lead), float(origin_tod), *lags]
+    return row if series.busy is None else [*row, series.busy.share(target)]
 
 
 def training_set(
@@ -170,7 +175,7 @@ def training_set(
                 rows.append(feature_row(series, lags, series.at(t), lead))
                 ys.append(float(series.values[t]))
     if not rows:
-        return np.zeros((0, len(FEATURES))), np.zeros(0)
+        return np.zeros((0, len(FEATURES) + (series.busy is not None))), np.zeros(0)
     return np.asarray(rows, dtype=np.float64), np.asarray(ys, dtype=np.float64)
 
 
@@ -299,6 +304,7 @@ class ContextualModel:
     n_samples: int
     p50: QuantileBooster
     p90: QuantileBooster
+    calendar: bool = False  # fitted with CALENDAR_FEATURE, so it needs a series with a calendar
 
     def predict(self, x: FloatArray) -> tuple[FloatArray, FloatArray]:
         lo, hi = self.p50.predict(x), self.p90.predict(x)
@@ -317,6 +323,7 @@ def fit_contextual(
         len(y),
         fit_quantile_booster(x, y, P50, config),
         fit_quantile_booster(x, y, P90, config),
+        calendar=series.busy is not None,
     )
 
 
@@ -326,16 +333,17 @@ def forecast_slots(
     """The model's forecast for every slot from the one containing `origin` up to `end`, as made at
     `origin`: the lag features see only the completed slots of `series` before that slot, exactly as in
     the backtest. Empty for an unfitted model (no training samples)."""
+    if model.calendar != (series.busy is not None):
+        raise ValueError("the model and the series must both have the calendar, or neither")
     if model.n_samples == 0:
         return []
     first = slot_floor(origin)
     oi = series.index(first)
     if oi > len(series):  # the series stops early: missing slots count as no usage, as in the backtest
-        series = UsageSeries(
-            series.start,
-            np.concatenate((series.values, np.zeros(oi - len(series)))),
-            np.concatenate((series.observed, np.zeros(oi - len(series), dtype=np.bool_))),
-            series.tz,
+        series = replace(
+            series,
+            values=np.concatenate((series.values, np.zeros(oi - len(series)))),
+            observed=np.concatenate((series.observed, np.zeros(oi - len(series), dtype=np.bool_))),
         )
     cum = series.cumulative()
     lags = origin_features(series, cum, oi) if oi >= 0 else (0.0, 0.0, 0.0, 0.0)

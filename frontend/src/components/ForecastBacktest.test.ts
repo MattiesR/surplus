@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Backtest, BucketBacktest } from "../api/client";
-import { loss, runNow, storedNote, verdict } from "./ForecastBacktest";
+import { calendarNote, loss, runNow, storedNote, verdict } from "./ForecastBacktest";
 
 function report(v1: number, v2: number, points: number, v2Better: boolean): BucketBacktest {
   const score = (model: string, sum: number) => ({
@@ -58,19 +58,45 @@ describe("storedNote", () => {
   });
 });
 
+const NO_CALENDAR = { configured: false, usable: false, read_at: null, error: null };
+
+const data = (over: Partial<Backtest> = {}): Backtest => ({
+  reports: [],
+  live_model: "v1",
+  min_points: 500,
+  refresh_hours: 24,
+  next_run_at: null,
+  running: false,
+  run_now_at: null,
+  cooldown_minutes: 5,
+  calendar: NO_CALENDAR,
+  ...over,
+});
+
+describe("the calendar", () => {
+  const plain = report(1, 0.8, 600, true);
+  const scored = (sum: number): BucketBacktest => ({
+    ...plain,
+    scores: [...plain.scores, { ...plain.scores[1]!, model: "v2_calendar", score: sum }],
+  });
+  it("is named in the verdict only when it helps", () => {
+    expect(verdict(scored(0.6), 500)).toContain("v2 with your calendar beats v1 by 40%");
+    expect(verdict(scored(0.9), 500)).toBe(verdict(plain, 500));
+  });
+  it("says what it does, or why it does nothing", () => {
+    const on = { ...NO_CALENDAR, configured: true };
+    const read = { ...on, usable: true };
+    expect(calendarNote(data())).toBeNull();
+    expect(calendarNote(data({ calendar: on }))).toContain("not been read yet");
+    expect(calendarNote(data({ calendar: { ...on, error: "HTTP 404" } }))).toBe("Your calendar is not used: HTTP 404.");
+    expect(calendarNote(data({ calendar: { ...read, error: "HTTP 500" } }))).toContain("uses what it read before");
+    expect(calendarNote(data({ calendar: read, reports: [plain] }))).toContain("next backtest");
+    expect(calendarNote(data({ calendar: read, reports: [scored(0.6)] }))).toContain("only where its sum is lower");
+  });
+});
+
 describe("runNow", () => {
   const now = new Date("2026-12-21T12:00:00Z");
-  const data = (over: Partial<Backtest> = {}): Backtest => ({
-    reports: [],
-    live_model: "v1",
-    min_points: 500,
-    refresh_hours: 24,
-    next_run_at: null,
-    running: false,
-    run_now_at: null,
-    cooldown_minutes: 5,
-    ...over,
-  });
   it("allows a run when nothing runs and the cooldown is over", () => {
     expect(runNow(data(), false, now)).toMatchObject({ enabled: true });
     expect(runNow(data({ run_now_at: "2026-12-21T11:59:00Z" }), false, now).enabled).toBe(true);

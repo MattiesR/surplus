@@ -19,7 +19,7 @@ from surplus.collector.service import (
 )
 from surplus.domain.models import FIVE_HOUR
 from surplus.planning import PlanService
-from surplus.predictor.backtest import MIN_POINTS, V1, V1_STORED, V2, V2_STORED
+from surplus.predictor.backtest import MIN_POINTS, V1, V1_STORED, V2, V2_CALENDAR, V2_STORED
 from surplus.predictor.promotion import ForecastModel
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
@@ -27,6 +27,7 @@ router = APIRouter(prefix="/api/forecast", tags=["forecast"])
 DESCRIPTIONS = {
     V1: "Seasonal baseline, refitted daily in the backtest",
     V2: "Contextual gradient-boosted model, refitted weekly in the backtest",
+    V2_CALENDAR: "v2 that also knows when your calendar is busy; it replaces v2 only while it does better",
     V1_STORED: "The v1 forecasts Surplus actually made and stored",
     V2_STORED: "The v2 forecasts Surplus actually made and stored, only from when v2 was live",
 }
@@ -51,9 +52,19 @@ class BucketBacktestOut(BaseModel):
     scores: list[ScoreOut]
 
 
+class CalendarOut(BaseModel):
+    """The optional calendar behind `v2_calendar` (ADR 0048). Never its URL or anything that is in it."""
+
+    configured: bool
+    usable: bool = Field(description="its busy times are known and recent enough for v2")
+    read_at: datetime | None = Field(description="the last successful read")
+    error: str | None = Field(description="why the last try failed")
+
+
 class BacktestOut(BaseModel):
     reports: list[BucketBacktestOut]
-    live_model: str  # the model the plan uses for the next 5 h of the 5-hour bucket (ADR 0029, 0031)
+    # v1, v2 or v2_calendar: what the plan uses for the next 5 h of the 5-hour bucket (ADR 0029, 0031, 0048)
+    live_model: str
     min_points: int
     refresh_hours: float
     next_run_at: datetime | None
@@ -62,6 +73,7 @@ class BacktestOut(BaseModel):
         description="when 'Run now' is allowed again (a few minutes after the last backtest); null = now"
     )
     cooldown_minutes: float
+    calendar: CalendarOut
 
 
 @router.get("/backtest")
@@ -89,6 +101,19 @@ async def run_backtest(request: Request) -> BacktestOut:
 
 def _minutes(delta: timedelta) -> int:
     return int(delta.total_seconds() // 60)
+
+
+def _calendar(collector: Collector) -> CalendarOut:
+    feed = collector.calendar
+    if feed is None:
+        return CalendarOut(configured=False, usable=False, read_at=None, error=None)
+    state = feed.state
+    return CalendarOut(
+        configured=state.fingerprint is not None,
+        usable=feed.current() is not None,
+        read_at=state.read_at,
+        error=state.error,
+    )
 
 
 def _report(request: Request) -> BacktestOut:
@@ -123,7 +148,10 @@ def _report(request: Request) -> BacktestOut:
     planner: PlanService = request.app.state.planner
     with planner.sm() as session:
         preferred = preferences.forecast_model(session)
-    live = V2 if preferred is ForecastModel.V2 and planner.verdict(FIVE_HOUR).eligible else V1
+    live = V1
+    if preferred is ForecastModel.V2 and planner.verdict(FIVE_HOUR).eligible:
+        five = collector.backtest_report(FIVE_HOUR)
+        live = five.v2_variant(calendar=collector.scored_calendar() is not None) if five else V2
     return BacktestOut(
         reports=reports,
         live_model=live,
@@ -133,4 +161,5 @@ def _report(request: Request) -> BacktestOut:
         running=collector.backtest_running,
         run_now_at=collector.backtest_ready_at(),
         cooldown_minutes=BACKTEST_MANUAL_COOLDOWN.total_seconds() / 60,
+        calendar=_calendar(collector),
     )
