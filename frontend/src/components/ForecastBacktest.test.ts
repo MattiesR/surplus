@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Backtest, BucketBacktest } from "../api/client";
-import { loss, runNow, verdict } from "./ForecastBacktest";
+import { loss, runNow, storedNote, verdict } from "./ForecastBacktest";
 
 function report(v1: number, v2: number, points: number, v2Better: boolean): BucketBacktest {
   const score = (model: string, sum: number) => ({
@@ -44,6 +44,17 @@ describe("verdict", () => {
   });
   it("keeps v1 when v2 is worse", () => {
     expect(verdict(report(1, 1.25, 600, false), 500)).toContain("v2 +25% loss");
+  });
+});
+
+describe("storedNote", () => {
+  it("explains v2's stored forecasts only when there are some", () => {
+    const r = report(1, 0.8, 600, true);
+    expect(storedNote(r)).toBeNull();
+    const stored = { ...r.scores[1]!, model: "v2_stored", points: 40, fits: 0 };
+    const withStored = { ...r, scores: [...r.scores, stored] };
+    expect(storedNote(withStored)).toContain("while it was live");
+    expect(verdict(withStored, 500)).toBe(verdict(r, 500));
   });
 });
 

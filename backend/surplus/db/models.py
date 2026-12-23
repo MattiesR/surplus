@@ -273,7 +273,7 @@ class ForecastBacktestRow(Base):
     ts_computed: Mapped[datetime] = mapped_column(UTCDateTime)
     period_start: Mapped[datetime] = mapped_column(UTCDateTime)
     weeks: Mapped[int] = mapped_column(Integer)
-    model: Mapped[str] = mapped_column(String)  # v1 | v2 | v1_stored
+    model: Mapped[str] = mapped_column(String)  # v1 | v2 | v1_stored | v2_stored
     p50_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
     p90_loss: Mapped[float | None] = mapped_column(Float, nullable=True)
     points: Mapped[int] = mapped_column(Integer)
