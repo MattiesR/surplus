@@ -74,6 +74,49 @@ def check_modes(now: datetime, tz: tzinfo, quiet: WorkingHours | None, holiday: 
     return ModeState(blocked, is_quiet, until, on_holiday)
 
 
+QUIET_LABEL = "quiet hours"
+HOLIDAY_LABEL = "holiday mode"
+
+
+@dataclass(frozen=True)
+class BlockedSpan:
+    """A stretch in which no automatic run may work."""
+
+    start: datetime  # UTC, inclusive
+    end: datetime  # UTC, exclusive
+    why: str  # QUIET_LABEL or HOLIDAY_LABEL
+
+
+def _blocked_by(at: datetime, tz: tzinfo, quiet: WorkingHours | None, holiday: Holiday | None) -> str | None:
+    """The rule of `check_modes`, without its texts."""
+    if holiday is not None and holiday.active(at):
+        return None if holiday.allow_runs else HOLIDAY_LABEL
+    if quiet is not None and hour_of_week(slot_floor(at), tz) in quiet.busy:
+        return QUIET_LABEL
+    return None
+
+
+def blocked_spans(
+    now: datetime, until: datetime, tz: tzinfo, quiet: WorkingHours | None, holiday: Holiday | None
+) -> tuple[BlockedSpan, ...]:
+    """When automatic runs are blocked in [now, until), in order, for the planner (ADR 0043). Slot by slot in
+    local time, so DST changes are followed; holidays start and end at local midnight, a slot boundary."""
+    if quiet is None and holiday is None:
+        return ()
+    out: list[BlockedSpan] = []
+    t, until = ensure_utc(now), ensure_utc(until)
+    while t < until:
+        end = min(slot_floor(t) + SLOT, until)
+        why = _blocked_by(t, tz, quiet, holiday)
+        if why is not None:
+            if out and out[-1].end == t and out[-1].why == why:
+                out[-1] = BlockedSpan(out[-1].start, end, why)
+            else:
+                out.append(BlockedSpan(t, end, why))
+        t = end
+    return tuple(out)
+
+
 MAX_HOLIDAY_DAYS = 92
 
 

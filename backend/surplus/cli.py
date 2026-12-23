@@ -1028,6 +1028,9 @@ def simulate(
     target: Annotated[float, typer.Option(help="the weekly target, 50-100", min=50, max=100)] = 90,
     parallel: Annotated[int, typer.Option(help="runs at once", min=1, max=4)] = 1,
     while_active: Annotated[bool, typer.Option(help="agents keep running while the user works")] = False,
+    quiet_hours: Annotated[
+        str | None, typer.Option(help="no automatic runs then, UTC, e.g. 'mon-sun 22-24; mon-sun 0-7'")
+    ] = None,
 ) -> None:
     """Replay a synthetic user through predictor, planner and guard rails with a fake runner (plan §13).
 
@@ -1043,6 +1046,13 @@ def simulate(
     unknown = [n for n in names if n not in known]
     if unknown:
         raise typer.BadParameter(f"unknown profile {unknown[0]}; choose from {', '.join(known)} or all")
+    if quiet_hours:
+        from surplus.predictor.template import parse_working_hours
+
+        try:
+            parse_working_hours(quiet_hours)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
     incidents = 0
     for name in names:
         cfg = SimConfig(
@@ -1051,6 +1061,7 @@ def simulate(
             budget=BudgetConfig.for_target(target),
             parallel=parallel,
             while_active=while_active,
+            quiet_hours=quiet_hours,
         )
         res = run_sim(known[name], cfg)
         incidents += len(res.incidents)

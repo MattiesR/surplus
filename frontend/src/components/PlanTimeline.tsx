@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api/client";
 import { pct } from "../lib/format";
-import { nearTermReasons, timelineRows, weeklySummary, type TimelineRow } from "../lib/plan";
+import { allowedHint, nearTermReasons, timelineRows, weeklySummary, type TimelineRow } from "../lib/plan";
 
 const SERIES = [
   { key: "you", label: "You (P90 forecast)", color: "var(--series-manual)" },
@@ -96,7 +96,7 @@ export function PlanTimeline() {
             <Stat
               label="Allowed now"
               value={pct(p.allowed_now, 1)}
-              hint={p.user_active ? "you are active" : "of the 5-hour window"}
+              hint={allowedHint(p)}
             />
             <Stat label="Weekly surplus" value={pct(p.weekly?.surplus ?? 0, 1)} hint={weeklySummary(p)} />
             <Stat

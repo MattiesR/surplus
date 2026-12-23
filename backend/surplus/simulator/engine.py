@@ -13,7 +13,7 @@ and the hard stops. Time advances in 15-min steps:
    against it;
 3. guard rails: hard stops end runs at the caps. The kill switch only blocks new starts (ADR 0038, readings
    are always fresh here): runs already going continue while the user is active, planned with the normal
-   window reserve;
+   window reserve. Quiet hours (ADR 0030) stop runs and block starts; the planner knows them (ADR 0043);
 4. the agents spend (before the user, the conservative order), then the user's demand is served.
 
 A **user-blocked incident** is a slot where the user's demand could not be served because a limit was at
@@ -33,6 +33,7 @@ from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.optimizer.budget import BudgetConfig, usage_trend, weekly_cap
 from surplus.optimizer.guard_rails import PLAN_EMPTY_PCT
 from surplus.optimizer.planner import PlanInputs, plan
+from surplus.optimizer.quiet import blocked_spans
 from surplus.predictor.baseline import SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.confidence import ConfidenceInputs, confidence
 from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
@@ -60,6 +61,8 @@ class SimConfig:
     parallel: int = 1  # runs at once (ADR 0024)
     while_active: bool = False  # agents keep running while the user works (ADR 0024)
     need_quantile: float | None = None  # span_need's quantile (None: its default rule)
+    quiet_hours: str | None = None  # no automatic runs then, UTC (ADR 0030)
+    plan_quiet: bool = True  # the planner knows the quiet hours (ADR 0043); False: only the dispatcher does
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,7 @@ class SimResult:
     runs_through_activity: int = 0  # runs that kept working while the user was active (ADR 0038)
     hard_stops: int = 0
     plan_stops: int = 0  # running agents stopped because the plan had no room left
+    quiet_stops: int = 0  # running agents stopped because quiet hours began
 
     @property
     def utilisation(self) -> float:
@@ -144,6 +148,8 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
     active = False
     # Agents only plan next to an active user when they may work: runs already going, or while-active.
     budget = cfg.budget.sharing_while_active()
+    quiet = parse_working_hours(cfg.quiet_hours) if cfg.quiet_hours else None
+    blocked = blocked_spans(start, end, UTC, quiet, None)
 
     for i in range(n):
         t = start + i * SLOT
@@ -169,7 +175,16 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             history_days = b5.history_days
             history = UsageHistory.build(obsw)
         # ---- dispatcher (agents only after the warm-up)
-        if evaluating and (runs or (len(runs) < cfg.parallel and (cfg.while_active or not active))):
+        blocked = blocked[1:] if blocked and blocked[0].end <= t else blocked
+        quiet_now = bool(blocked) and blocked[0].start <= t
+        if quiet_now:
+            result.quiet_stops += len(runs)
+            runs = []
+        if (
+            evaluating
+            and not quiet_now
+            and (runs or (len(runs) < cfg.parallel and (cfg.while_active or not active)))
+        ):
             k = bisect.bisect_left(f_starts, t)
             conf = confidence(ConfidenceInputs(history_days, 0.95, False, timedelta(minutes=5))).value
             week_start = next_week - timedelta(weeks=1)
@@ -203,6 +218,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                     )
                     if cfg.span_need
                     else None,
+                    blocked=[b for b in blocked if b.start < next_week] if cfg.plan_quiet else (),
                 )
             )
             if runs and p.allowed_now < PLAN_EMPTY_PCT:

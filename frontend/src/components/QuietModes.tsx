@@ -14,6 +14,7 @@ export function QuietModesCard() {
   const onSuccess = (data: Control) => {
     qc.setQueryData(["control"], data);
     void qc.invalidateQueries({ queryKey: ["runs"] });
+    void qc.invalidateQueries({ queryKey: ["plan"] }); // the plan keeps agents out of quiet hours (ADR 0043)
   };
   const quiet = useMutation({
     mutationFn: api.setQuietHours,

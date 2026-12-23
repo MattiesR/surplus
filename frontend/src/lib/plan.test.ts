@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nearTermReasons, timelineRows, weeklySummary, type PlanState, type PlanWindow } from "./plan";
+import { allowedHint, nearTermReasons, timelineRows, weeklySummary, type PlanState, type PlanWindow } from "./plan";
 
 const w = (start: string, current: boolean, manual: number, alloc: number): PlanWindow => ({
   start,
@@ -9,6 +9,7 @@ const w = (start: string, current: boolean, manual: number, alloc: number): Plan
   capacity: 60,
   allocation: alloc,
   reason: "r",
+  open_share: 1,
 });
 
 describe("timelineRows", () => {
@@ -16,6 +17,14 @@ describe("timelineRows", () => {
     const rows = timelineRows([w("2026-11-26T10:00:00Z", true, 12.345, 4.04), w("2026-11-26T13:00:00Z", false, 0, 9)]);
     expect(rows[0]).toMatchObject({ label: "now", you: 12.3, agents: 4, current: true });
     expect(rows[1]?.label).not.toBe("now");
+  });
+});
+
+describe("allowedHint", () => {
+  it("names quiet hours before the user's activity", () => {
+    expect(allowedHint({ blocked_now: "quiet hours", user_active: true })).toBe("quiet hours: no automatic runs");
+    expect(allowedHint({ blocked_now: null, user_active: true })).toBe("you are active");
+    expect(allowedHint({ blocked_now: null, user_active: false })).toBe("of the 5-hour window");
   });
 });
 

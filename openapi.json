@@ -4984,6 +4984,18 @@
             "title": "Allowed Now",
             "default": 0.0
           },
+          "blocked_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Now",
+            "description": "'quiet hours' or 'holiday mode' while they block automatic runs"
+          },
           "confidence": {
             "anyOf": [
               {
@@ -7890,6 +7902,11 @@
           "reason": {
             "type": "string",
             "title": "Reason"
+          },
+          "open_share": {
+            "type": "number",
+            "title": "Open Share",
+            "description": "0-1: the part of the window in which quiet hours and holidays allow automatic runs"
           }
         },
         "type": "object",
@@ -7900,7 +7917,8 @@
           "manual_p90",
           "capacity",
           "allocation",
-          "reason"
+          "reason",
+          "open_share"
         ],
         "title": "WindowOut"
       },
