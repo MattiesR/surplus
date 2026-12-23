@@ -8,6 +8,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { NewProject } from "./pages/NewProject";
 import { ProjectDetailPage } from "./pages/ProjectDetail";
 import { InboxPage } from "./pages/Inbox";
+import { InsightsPage } from "./pages/Insights";
 import { Projects } from "./pages/Projects";
 import { ReviewPage, ReviewRunPage, useReview } from "./pages/Review";
 import { appendRunLog, RunDetailPage } from "./pages/RunDetail";
@@ -72,6 +73,7 @@ function useLiveUpdates(): boolean {
           void qc.invalidateQueries({ queryKey: ["runs"] });
           void qc.invalidateQueries({ queryKey: ["review"] });
           void qc.invalidateQueries({ queryKey: ["control"] });
+          if (type !== "run.rated") void qc.invalidateQueries({ queryKey: ["insights"] });
           if (type === "run.reported") void qc.invalidateQueries({ queryKey: ["inbox"] });
           void qc.invalidateQueries({ queryKey: ["run", Number(data.id)] });
           if (type === "run.reported" && typeof data.project_id === "string") {
@@ -142,6 +144,7 @@ export function App() {
       "g d": () => navigate("/"),
       "g p": () => navigate("/projects"),
       "g i": () => navigate("/inbox"),
+      "g n": () => navigate("/insights"),
       "n p": () => navigate("/projects/new"),
       "g a": () => setChatOpen((o) => !o),
     }),
@@ -193,6 +196,7 @@ export function App() {
     page = <ProjectDetailPage id={params.id!} tab={params.tab ?? "overview"} view={params.view} />;
   else if ((params = match("/runs/:id", path))) page = <RunDetailPage id={Number(params.id)} />;
   else if (match("/inbox", path)) page = <InboxPage />;
+  else if (match("/insights", path)) page = <InsightsPage />;
   else if (match("/review", path)) page = <ReviewPage />;
   else if (reviewing) page = <ReviewRunPage key={reviewing.id} id={Number(reviewing.id)} />;
   else
@@ -214,6 +218,7 @@ export function App() {
             <NavLink href="/" label="Dashboard" active={path === "/"} />
             <NavLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
             <NavLink href="/inbox" label="Inbox" active={path === "/inbox"} badge={inbox.data?.length} />
+            <NavLink href="/insights" label="Insights" active={path === "/insights"} />
           </nav>
           <button
             type="button"
@@ -225,7 +230,7 @@ export function App() {
           >
             Ask
           </button>
-          <span className="text-xs muted max-sm:ml-auto" role="status" title="Shortcuts: g d · g p · g i · n p · g a">
+          <span className="text-xs muted max-sm:ml-auto" role="status" title="Shortcuts: g d · g p · g i · g n · n p · g a">
             <span aria-hidden style={{ color: live ? "var(--status-good)" : "var(--status-warning)" }}>
               ●
             </span>{" "}
@@ -235,7 +240,7 @@ export function App() {
         <main>{page}</main>
         <footer className="pb-4 text-xs muted max-sm:hidden">
           Surplus {auth.data?.version} · shortcuts: <kbd>g d</kbd> dashboard · <kbd>g p</kbd> projects · <kbd>g i</kbd> inbox ·{" "}
-          <kbd>n p</kbd> new project · <kbd>g a</kbd> ask
+          <kbd>g n</kbd> insights · <kbd>n p</kbd> new project · <kbd>g a</kbd> ask
         </footer>
       </div>
       {/* A review has its own buttons there. */}
