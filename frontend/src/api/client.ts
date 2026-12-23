@@ -33,6 +33,8 @@ export type CostModelHistory = S["CostModelHistoryOut"];
 export type Preferences = S["PreferencesOut"];
 export type ForecastModel = S["ForecastModelOut"];
 export type NearTerm = S["NearTermOut"];
+export type Insights = S["InsightsOut"];
+export type AgentWork = S["WorkOut"];
 export type InboxQuestion = S["QuestionOut"];
 export type Backtest = S["BacktestOut"];
 export type BucketBacktest = S["BucketBacktestOut"];
@@ -191,6 +193,7 @@ export const api = {
   review: () => request<Review>("/api/review"),
   improve: (projectId: string, body: { accept: string[]; text: string; run_id?: number }) =>
     request<S["ImproveOut"]>(`/api/projects/${enc(projectId)}/improve`, json("POST", body)),
+  insights: (weeks: number) => request<Insights>(`/api/insights?weeks=${weeks}`),
   inbox: () => request<InboxQuestion[]>("/api/inbox"),
   answer: (body: S["AnswerIn"]) => request<InboxQuestion[]>("/api/inbox/answer", json("POST", body)),
   runPrompt: (id: number) => request<{ text: string }>(`/api/runs/${id}/prompt`),
