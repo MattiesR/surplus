@@ -394,6 +394,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rate Run */
+        put: operations["rate_run_api_runs__run_id__rating_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/continue": {
         parameters: {
             query?: never;
@@ -2101,6 +2118,14 @@ export interface components {
              */
             spec?: string | null;
         };
+        /** RatingIn */
+        RatingIn: {
+            /**
+             * Rating
+             * @description null takes the rating back
+             */
+            rating: ("good" | "bad") | null;
+        };
         /** ReorderIn */
         ReorderIn: {
             /** Base Hash */
@@ -2154,6 +2179,11 @@ export interface components {
             base_branch: string | null;
             /** Can Continue */
             can_continue: boolean;
+            /**
+             * Rating
+             * @description What you thought of it
+             */
+            rating: ("good" | "bad") | null;
             /** Summary */
             summary: string;
             /** Done */
@@ -2249,6 +2279,11 @@ export interface components {
              * @description Stopped by its cap, turns or time; the user may let it continue
              */
             can_continue: boolean;
+            /**
+             * Rating
+             * @description What you thought of it
+             */
+            rating: ("good" | "bad") | null;
             /**
              * Created At
              * Format: date-time
@@ -2355,6 +2390,11 @@ export interface components {
              * @description Stopped by its cap, turns or time; the user may let it continue
              */
             can_continue: boolean;
+            /**
+             * Rating
+             * @description What you thought of it
+             */
+            rating: ("good" | "bad") | null;
             /**
              * Created At
              * Format: date-time
@@ -3990,6 +4030,59 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+        };
+    };
+    rate_run_api_runs__run_id__rating_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RatingIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

@@ -89,7 +89,8 @@ body {
 .btn:disabled {
   opacity: 0.5;
 }
-.btn[aria-checked="true"] {
+.btn[aria-checked="true"],
+.btn-rate[aria-pressed="true"] {
   border-color: var(--text-primary);
   background: var(--surface-0);
   font-weight: 600;

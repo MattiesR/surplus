@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — rate runs 👍/👎 (T-046) · 2026-12-23
+
+**Added**
+- Rate a run 👍 or 👎 on its run page, on the Review page or with the buttons under its report in Telegram (ADR 0026). A
+  rating is only your opinion: it merges and discards nothing. You can change it, also after a merge or discard.
+- Ratings are shown in a project's Runs tab, on the Review page, in `surplus runs list` and `show`, and in the daily digest.
+
+**Changed**
+- After a merge or discard, the Telegram report keeps its rating buttons.
+
 ## Unreleased — newer git in the agent container · 2026-12-23
 
 **Fixed**

@@ -29,6 +29,9 @@ def test_list_show_and_merge(cli_env: Env) -> None:
     assert "r1" in out and "awaiting_feedback" in out and "T-001" in out
     out = run.invoke(app, ["runs", "show", "1", "--diff"]).output
     assert "r1 · demo · T-001 Say hello" in out and "+hello" in out
+    cli_env.svc.rate(1, "good")
+    assert "good" in run.invoke(app, ["runs", "list"]).output
+    assert "rated good" in run.invoke(app, ["runs", "show", "1"]).output
     assert run.invoke(app, ["runs", "show", "99"]).exit_code != 0
     res = run.invoke(app, ["runs", "merge", "1"])
     assert res.exit_code == 0, res.output

@@ -6,12 +6,16 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 
 import pytest
+from alembic import command
 from fastapi.testclient import TestClient
+from sqlalchemy import select, text
 from test_runner_service import Env, env, git_identity, hello_agent, run_to_end  # noqa: F401 - fixtures
 
 from surplus.api.app import create_app
 from surplus.api.auth import CSRF_COOKIE, CSRF_HEADER, load_or_create_token
 from surplus.config import Paths, Settings
+from surplus.db.models import RunRow
+from surplus.db.session import alembic_config, make_engine, make_sessionmaker
 from surplus.projects import backlog as bl
 
 
@@ -76,3 +80,62 @@ async def test_review_and_improve(env: Env, client_for: Callable[[], TestClient]
     assert ok.json() == {"accepted": [], "added": "T-004"}
     idea4 = backlog(env).get("T-004")
     assert len(idea4.title) <= 160 and idea4.acceptance == long.strip()
+
+
+async def test_rate_a_run(env: Env, client_for: Callable[[], TestClient]) -> None:
+    env.runtime.agents.append(hello_agent())
+    run = await run_to_end(env)
+    c = client_for()
+    url = f"/api/runs/{run.id}/rating"
+    assert c.get(f"/api/runs/{run.id}").json()["rating"] is None
+
+    ok = c.put(url, json={"rating": "good"})
+    assert (ok.status_code, ok.json()["rating"], ok.json()["state"]) == (200, "good", "awaiting_feedback")
+    assert [r["rating"] for r in c.get("/api/runs?project_id=demo").json()] == ["good"]
+    assert c.get("/api/review").json()["runs"][0]["rating"] == "good"
+    assert c.put(url, json={"rating": None}).json()["rating"] is None
+
+    for bad in ({"rating": "great"}, {}):
+        assert c.put(url, json=bad).status_code == 422
+    assert c.put("/api/runs/99/rating", json={"rating": "bad"}).status_code == 404
+    with env.sm.begin() as s:
+        row = s.get(RunRow, run.id)
+        assert row is not None
+        row.state = "running"
+    refused = c.put(url, json={"rating": "bad"})
+    assert refused.status_code == 409 and "ended" in refused.json()["detail"]
+
+
+async def test_rating_a_failed_run_does_not_report_the_failure_again(env: Env) -> None:
+    env.runtime.agents.append(hello_agent())
+    run = await run_to_end(env)
+    with env.sm.begin() as s:
+        row = s.get(RunRow, run.id)
+        assert row is not None
+        row.state = "failed"
+    async with env.bus.subscribe() as events:
+        env.svc.rate(run.id, "bad")
+        event = events.get_nowait()
+        assert (event.type, event.data["rating"]) == ("run.rated", "bad") and events.empty()
+
+
+def test_migration_keeps_old_runs_unrated(paths: Paths) -> None:
+    cfg = alembic_config(paths.db_url)
+    command.upgrade(cfg, "0009")
+    engine = make_engine(paths.db_url)
+    with engine.begin() as db:
+        db.execute(
+            text(
+                "INSERT INTO run (project_id, state, model, max_turns, commits, base_dirty, trigger, mode,"
+                " created_at, updated_at) VALUES ('demo', 'done', 'opus', 10, 1, 0, 'manual', 'work',"
+                " '2026-12-01 10:00:00', '2026-12-01 10:00:00')"
+            )
+        )
+    command.upgrade(cfg, "head")
+    with make_sessionmaker(engine)() as s:
+        [row] = s.scalars(select(RunRow))
+        assert (row.project_id, row.rating) == ("demo", None)
+    command.downgrade(cfg, "0009")
+    with engine.connect() as db:
+        assert "rating" not in [c[1] for c in db.execute(text("PRAGMA table_info(run)"))]
+    engine.dispose()

@@ -47,6 +47,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   a 5-minute confirmation. Timer (`notify/schedule.py`): opt-in daily digest, question reminders, stale-reading
   alert. ntfy (ADR 0032, `notify/ntfy.py`): opt-in one-way pushes when `NTFY_URL` is in secrets.env
   (`surplus ntfy url`), HTTPS only, the URL is never logged. Email is not built yet.
+- Ratings: `run.rating` (good/bad/none) is opinion only, set through `RunService.rate`; it publishes `run.rated`, never
+  `run.changed` (that would repeat the "failed" alert). Nothing else reads it yet.
 - Phone access (ADR 0034, `phone.py`): `surplus phone on` puts `tailscale serve` in front of 127.0.0.1 and stores one
   `*.ts.net` host, checked live by `HostCheck` in `api/auth.py`. Never use `tailscale funnel`.
 - Installed app (ADR 0035): PWA files in `frontend/public/` (`sw.js` caches nothing), Web Push in `notify/webpush.py`

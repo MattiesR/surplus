@@ -10,6 +10,7 @@ from surplus.db.models import RunRow
 from surplus.notify import messages as msg
 from surplus.projects.service import ProjectService
 from surplus.runner.report import RunReport
+from surplus.runner.state import as_rating
 
 
 def project_name(projects: ProjectService, project_id: str) -> str:
@@ -39,6 +40,7 @@ def run_view(projects: ProjectService, row: RunRow) -> tuple[msg.RunView, RunRep
         spent_pct=row.spent_pct_est,
         commits=row.commits,
         trigger=row.trigger,
+        rating=as_rating(row.rating),
         summary=summary,
         done=tuple(report.done) if report else (),
         not_done=tuple(report.not_done) if report else (),

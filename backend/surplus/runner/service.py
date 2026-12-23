@@ -37,7 +37,7 @@ from surplus.projects.service import InvalidDocumentError, ProjectService
 from surplus.runner import gitops, prompt, report
 from surplus.runner.container import TOKEN_ENV, ContainerRuntime, RunContainerSpec, instance_id
 from surplus.runner.guard import Limits, budget_pct, over_limit
-from surplus.runner.state import ACTIVE, ExitReason, RunState, recover, transition
+from surplus.runner.state import ACTIVE, ExitReason, Rating, RunState, recover, transition
 from surplus.runner.stream import LogEntry, StreamState, handle_line, spent_pct
 
 log = structlog.get_logger(__name__)
@@ -745,6 +745,23 @@ class RunService:
             await asyncio.to_thread(gitops.delete_branch, self.projects.folder(row.project_id), row.branch)
         log.info("run.discarded", run=run_id, branch=row.branch)
         self._finish_feedback(run_id, "discarded")
+        return self.get(run_id)
+
+    def rate(self, run_id: int, rating: Rating | None) -> RunRow:
+        """The user's 👍/👎 on a run that has ended; None takes it back. It never merges or discards.
+
+        Its own event: `run.changed` on a failed run would send the "failed" alert to the phone again."""
+        with self.sm.begin() as session:
+            row = session.get(RunRow, run_id)
+            if row is None:
+                raise RunNotFoundError(run_id)
+            if row.state in ACTIVE:
+                raise RunActionError("a run can be rated once it has ended")
+            row.rating = rating
+            row.updated_at = self.clock.now()
+            project_id = row.project_id
+        log.info("run.rated", run=run_id, rating=rating)
+        self.bus.publish(Event("run.rated", {"id": run_id, "project_id": project_id, "rating": rating}))
         return self.get(run_id)
 
     def _finish_feedback(self, run_id: int, resolution: str) -> None:

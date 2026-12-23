@@ -21,6 +21,7 @@ from surplus.runner.service import (
     can_continue,
     run_name,
 )
+from surplus.runner.state import Rating, as_rating
 
 router = APIRouter(prefix="/api", tags=["runs"])
 
@@ -61,6 +62,7 @@ class RunOut(BaseModel):
         description="work; split: propose smaller tasks; merge: combine the parent run with newer commits"
     )
     can_continue: bool = Field(description="Stopped by its cap, turns or time; the user may let it continue")
+    rating: Rating | None = Field(description="What you thought of it")
     created_at: datetime
     started_at: datetime | None
     ended_at: datetime | None
@@ -92,6 +94,10 @@ class RunIn(BaseModel):
     model: Literal["haiku", "sonnet", "opus"] | None = None
     max_turns: int | None = Field(default=None, ge=1, le=200)
     effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+
+
+class RatingIn(BaseModel):
+    rating: Rating | None = Field(description="null takes the rating back")
 
 
 class ContinueIn(BaseModel):
@@ -147,6 +153,7 @@ def _out(row: RunRow) -> RunOut:
         trigger=row.trigger,
         mode=row.mode,
         can_continue=can_continue(row),
+        rating=as_rating(row.rating),
         created_at=row.created_at,
         started_at=row.started_at,
         ended_at=row.ended_at,
@@ -301,6 +308,16 @@ async def discard_run(request: Request, run_id: int) -> RunOut:
     _get(svc, run_id)
     try:
         return _out(await svc.discard(run_id))
+    except RunActionError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.put("/runs/{run_id}/rating", responses=ERRORS)
+async def rate_run(request: Request, run_id: int, body: RatingIn) -> RunOut:
+    svc = _svc(request)
+    _get(svc, run_id)
+    try:
+        return _out(svc.rate(run_id, body.rating))
     except RunActionError as exc:
         raise HTTPException(409, str(exc)) from None
 

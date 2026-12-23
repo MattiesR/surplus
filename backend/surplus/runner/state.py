@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import itertools
 from enum import StrEnum
+from typing import Literal
 
 
 class RunState(StrEnum):
@@ -57,8 +58,16 @@ MAIN_PATH: tuple[RunState, ...] = (
     S.DONE,
 )
 TERMINAL = frozenset({S.DONE, S.PAUSED_BY_USER, S.BUDGET_EXHAUSTED, S.FAILED, S.CANCELLED})
+# What the user thought of a run (plan §10.2). It changes no state: a merged run can be bad, a discarded
+# one good.
+Rating = Literal["good", "bad"]
 # States in which a container may be running and an asyncio task is driving the run.
 ACTIVE = frozenset({S.QUEUED, S.PREPARING, S.RUNNING, S.WRAPPING_UP, S.VERIFYING, S.REPORTING})
+
+
+def as_rating(value: str | None) -> Rating | None:
+    """A stored rating; anything unknown counts as not rated."""
+    return "good" if value == "good" else "bad" if value == "bad" else None
 
 
 def _allowed() -> dict[RunState, frozenset[RunState]]:

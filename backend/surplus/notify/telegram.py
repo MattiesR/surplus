@@ -4,6 +4,7 @@
   read again every poll, so adding it needs no restart; without it the bot sleeps.
 - Only the paired chat (and the user who paired it) is answered. Everything else is ignored and logged, except
   that before pairing a private chat may send `/start` and `/pair CODE`.
+- 👍/👎 under a run report rate the run at once, also after it was merged or discarded.
 - Merge and discard ask first; the confirmation button works for 5 minutes (plan §10.3).
 - When the agents are idle because the user has things to look at, it says so at most once per 6 hours.
 - Once a minute it checks the opt-in daily digest, question reminders and stale readings (`schedule.py`).
@@ -40,7 +41,7 @@ from surplus.projects import repo
 from surplus.projects.service import ProjectService
 from surplus.runner.report import RunReport
 from surplus.runner.service import RunActionError, RunNotFoundError, RunService
-from surplus.runner.state import RunState
+from surplus.runner.state import Rating, RunState, as_rating
 
 log = structlog.get_logger(__name__)
 
@@ -181,11 +182,14 @@ class TelegramBot:
     def _run_view(self, row: RunRow) -> tuple[msg.RunView, RunReport | None]:
         return views.run_view(self.projects, row)
 
+    @staticmethod
+    def _run_buttons(row: RunRow) -> list[list[Button]]:
+        waiting = row.state == RunState.AWAITING_FEEDBACK.value
+        return msg.run_buttons(row.id, bool(row.head_sha and row.branch), as_rating(row.rating), waiting)
+
     async def _send_run(self, api: TelegramApi, chat_id: int, row: RunRow, with_questions: bool) -> None:
         view, report = await asyncio.to_thread(self._run_view, row)
-        waiting = row.state == RunState.AWAITING_FEEDBACK.value
-        buttons = msg.run_buttons(row.id, bool(row.head_sha and row.branch)) if waiting else None
-        mid = await self._send(api, chat_id, msg.run_text(view), buttons)
+        mid = await self._send(api, chat_id, msg.run_text(view), self._run_buttons(row))
         self._remember(self._reports, mid, row.id)
         if with_questions and report and report.questions:
             pending = {(q.run_id, q.question_id) for q in await asyncio.to_thread(self.inbox.pending)}
@@ -341,6 +345,8 @@ class TelegramBot:
             merged=sum(r.resolution == "merged" for r in recent),
             waiting=sum(r.state == RunState.AWAITING_FEEDBACK.value for r in recent),
             failed=sum(r.state == RunState.FAILED.value for r in recent),
+            good=sum(r.rating == "good" for r in recent),
+            bad=sum(r.rating == "bad" for r in recent),
             spent_pct=sum(r.spent_pct_est or 0.0 for r in recent),
             week_used=week.used_pct if week else None,
             week_reset=None
@@ -621,10 +627,43 @@ class TelegramBot:
         if parsed is None:
             await api.answer_callback(callback_id, "This button no longer works.")
             return
+        report = message_id if isinstance(message_id, int) else None
+        if parsed.kind == "rate" and parsed.run_id is not None and parsed.rating is not None:
+            await self._rate(api, owner.chat_id, report, callback_id, parsed.run_id, parsed.rating)
+            return
         toast, done = await self._act(api, owner, parsed)
         await api.answer_callback(callback_id, toast)
-        if done and isinstance(message_id, int):
-            await api.clear_buttons(owner.chat_id, message_id)
+        if done and report is not None:
+            left: list[list[Button]] = []
+            if parsed.kind in ("merge_ask", "discard_ask") and parsed.run_id is not None:
+                # Under a report whose run was already decided: only rating it is left.
+                with contextlib.suppress(RunNotFoundError):
+                    left = self._run_buttons(await asyncio.to_thread(self.runs.get, parsed.run_id))
+            await api.set_buttons(owner.chat_id, report, left)
+
+    async def _rate(
+        self,
+        api: TelegramApi,
+        chat_id: int,
+        message_id: int | None,
+        callback_id: str,
+        run_id: int,
+        rating: Rating,
+    ) -> None:
+        try:
+            before = as_rating((await asyncio.to_thread(self.runs.get, run_id)).rating)
+            # Not in a thread: it publishes an event, and the bus belongs to this loop.
+            row = self.runs.rate(run_id, rating)
+        except RunNotFoundError:
+            await api.answer_callback(callback_id, "That run no longer exists.")
+            return
+        except RunActionError as exc:
+            await api.answer_callback(callback_id, f"Not rated: {exc}.")
+            return
+        await api.answer_callback(callback_id, f"Rated r{run_id} {msg.RATINGS[rating]}.")
+        # Telegram refuses an edit that changes nothing.
+        if message_id is not None and before != rating:
+            await api.set_buttons(chat_id, message_id, self._run_buttons(row))
 
     async def _act(self, api: TelegramApi, owner: pairing.Paired, cb: msg.Callback) -> tuple[str, bool]:
         """(a short toast, whether the pressed message's buttons are used up)."""

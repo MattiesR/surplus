@@ -558,7 +558,7 @@ def runs_list(
         spent = f"{r.spent_pct_est:.1f}pp" if r.spent_pct_est is not None else "-"
         typer.echo(
             f"r{r.id:<4} {r.project_id:<12} {r.task_id or '-':<6} {r.state:<18} {r.exit_reason or '-':<16}"
-            f" tests={r.verified_tests or '-':<5} commits={r.commits:<2} {spent:>7}"
+            f" tests={r.verified_tests or '-':<5} commits={r.commits:<2} {spent:>7} {r.rating or '-':<4}"
             f"  {(r.task_title or '')[:50]}"
         )
     if not rows:
@@ -579,7 +579,10 @@ def runs_show(
     except KeyError as exc:
         raise typer.BadParameter(f"no run r{run_id}") from exc
     typer.echo(f"r{r.id} · {r.project_id} · {r.task_id or '-'} {r.task_title or ''}")
-    typer.echo(f"{r.state} ({r.exit_reason or '-'}), tests {r.verified_tests or '-'}, {r.commits} commits")
+    rated = f", rated {r.rating}" if r.rating else ""
+    typer.echo(
+        f"{r.state} ({r.exit_reason or '-'}), tests {r.verified_tests or '-'}, {r.commits} commits{rated}"
+    )
     typer.echo(f"branch {r.branch or '-'} from {r.base_branch or '-'} @ {(r.base_sha or '-')[:10]}")
     if r.report_json:
         rep = RunReport.model_validate_json(r.report_json)

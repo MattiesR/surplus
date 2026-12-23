@@ -17,6 +17,7 @@ export type TaskPatch = S["TaskPatch"];
 export type TaskIn = S["TaskIn"];
 export type SystemInfo = S["SystemOut"];
 export type Run = S["RunOut"];
+export type Rating = NonNullable<Run["rating"]>;
 export type RunDetail = S["RunDetailOut"];
 export type RunLogEntry = S["LogEntryOut"];
 export type RunReport = S["RunReport"];
@@ -170,6 +171,7 @@ export const api = {
   runDiff: (id: number) => request<{ text: string; truncated: boolean }>(`/api/runs/${id}/diff`),
   preflight: (body: RunIn) => request<Preflight>("/api/runs/preflight", json("POST", body)),
   startRun: (body: RunIn) => request<Run>("/api/runs", json("POST", body)),
+  rateRun: (id: number, rating: Rating | null) => request<Run>(`/api/runs/${id}/rating`, json("PUT", { rating })),
   continueRun: (id: number, maxFiveHourPct: number) =>
     request<Run>(`/api/runs/${id}/continue`, json("POST", { max_five_hour_pct: maxFiveHourPct })),
   plan: () => request<PlanOut>("/api/plan"),
