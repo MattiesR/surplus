@@ -54,8 +54,10 @@ function useLiveUpdates(): boolean {
           void qc.invalidateQueries({ queryKey: ["projects"] });
           void qc.invalidateQueries({ queryKey: ["review"] });
           if (id) void qc.invalidateQueries({ queryKey: ["project", id] });
+          void qc.invalidateQueries({ queryKey: ["control"] }); // the banner: an accepted proposal leaves it
         } else if (type === "inbox.changed") {
           void qc.invalidateQueries({ queryKey: ["inbox"] });
+          void qc.invalidateQueries({ queryKey: ["control"] });
         } else if (type === "dispatcher.updated" || type === "project.paused") {
           void qc.invalidateQueries({ queryKey: ["control"] });
           void qc.invalidateQueries({ queryKey: ["projects"] });
@@ -68,6 +70,7 @@ function useLiveUpdates(): boolean {
         } else if (type === "run.changed" || type === "run.reported") {
           void qc.invalidateQueries({ queryKey: ["runs"] });
           void qc.invalidateQueries({ queryKey: ["review"] });
+          void qc.invalidateQueries({ queryKey: ["control"] });
           if (type === "run.reported") void qc.invalidateQueries({ queryKey: ["inbox"] });
           void qc.invalidateQueries({ queryKey: ["run", Number(data.id)] });
           if (type === "run.reported" && typeof data.project_id === "string") {

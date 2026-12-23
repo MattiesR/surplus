@@ -157,3 +157,27 @@ test("the cost model history says when there is no fit yet", async ({ page }) =>
   await expect(card).toContainText("No fit yet");
   await expect(card.getByRole("button", { name: "Table" })).toHaveCount(0);
 });
+
+test("a banner says what idle agents wait on you for, with links", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const banner = page.getByRole("region", { name: /Agents are idle: they wait on you/ });
+  // The real server: automatic runs are off, so nothing waits on the user.
+  await expect(page.getByTestId("control-headline")).toBeVisible();
+  await expect(banner).toHaveCount(0);
+
+  // The dispatcher only reports idle agents from its minute loop, so the counts are put in its real answer here.
+  const waiting = { review: 2, answer: 1, proposed: 3, review_runs: [4, 7], proposed_projects: ["demo"] };
+  await page.route("**/api/control", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), waiting } });
+  });
+  for (const [name, url] of [
+    ["Review: 2 runs to review", /\/review$/],
+    ["Answer: 1 task with an open question", /\/inbox$/],
+    ["Decide: 3 proposed tasks", /\/projects\/demo\/backlog\/proposals$/],
+  ] as const) {
+    await page.goto("/");
+    await banner.getByRole("link", { name }).click();
+    await expect(page).toHaveURL(url);
+  }
+});

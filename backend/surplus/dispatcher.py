@@ -36,7 +36,7 @@ from surplus.optimizer.guard_rails import (
     guard,
 )
 from surplus.optimizer.quiet import Holiday, ModeState, check_modes
-from surplus.optimizer.selection import Candidate, idle, select_task
+from surplus.optimizer.selection import Candidate, Idle, Selection, idle, select_task
 from surplus.planning import PlanService
 from surplus.predictor.activity import Activity
 from surplus.predictor.template import WorkingHours
@@ -153,14 +153,14 @@ class Dispatcher:
                 pass  # it ended or is already wrapping up
         self._check_breakers()
         started: RunRow | None = None
-        if not decision.auto_start:
+        if not decision.auto_start or allowed is None:
             self._waiting = None  # nothing could start anyway: the agents do not wait on the user
         elif allow_start:
-            self._waiting = None
-            if allowed is not None:
-                started, why = await self._start_auto(allowed, week_cap, decision.room)
-                decision = GuardDecision(decision.stops, decision.auto_start, f"{decision.reason}; {why}")
-        # A page load (no `allow_start`) keeps the last loop tick's answer: it does not select tasks itself.
+            started, why = await self._start_auto(allowed, week_cap, decision.room)
+            decision = GuardDecision(decision.stops, decision.auto_start, f"{decision.reason}; {why}")
+        elif self._waiting is not None:
+            # A page load never starts a run, but what the user just dealt with leaves the banner at once.
+            self._select(decision.room if decision.room is not None else allowed)
         changed = decision.reason != self._last_reason or bool(decision.stops) or started is not None
         self.status = DispatcherStatus(
             now,
@@ -302,31 +302,33 @@ class Dispatcher:
             if (c.project_id, c.task_id) not in self._backoff and (c.project_id, c.task_id) not in running
         ]
 
+    def _select(self, room: float) -> tuple[Selection, Idle]:
+        """Pick the next task, and note whether automatic runs wait on the user (`status.waiting`)."""
+        active = self.runs.active_runs()
+        cands = self._startable()
+        sel = select_task(cands, room, self.spend_7d())
+        proposed = self.projects.proposed()
+        why = idle(sel.skipped, len(proposed))
+        self._waiting = None
+        # With an automatic run still working next to a free slot, the agents are not idle.
+        if sel.choice is None and why.user_can_unblock and not any(r.trigger == "auto" for r in active):
+            held = {(c.project_id, c.task_id) for c in cands if c.awaiting_review and not c.question_pending}
+            self._waiting = Waiting(
+                review=why.review,
+                answer=why.answer,
+                proposed=why.proposed,
+                review_runs=self._review_runs(held),
+                proposed_projects=tuple(dict.fromkeys(p.project_id for p in proposed)),
+            )
+        return sel, why
+
     async def _start_auto(
         self, allowed: float, week_cap: float | None = None, room: float | None = None
     ) -> tuple[RunRow | None, str]:
         """`allowed` becomes the run's hard stop (shared with runs already working); `room`, its share of it,
         is what the task must fit in."""
-        now = self.clock.now()
-        cands = self._startable()
-        sel = select_task(cands, room if room is not None else allowed, self.spend_7d())
+        sel, waiting = self._select(room if room is not None else allowed)
         if sel.choice is None:
-            proposed = self.projects.proposed()
-            waiting = idle(sel.skipped, len(proposed))
-            if waiting.user_can_unblock:
-                self._waiting = Waiting(
-                    review=waiting.review,
-                    answer=waiting.answer,
-                    proposed=waiting.proposed,
-                    review_runs=self._review_runs(
-                        {
-                            (c.project_id, c.task_id)
-                            for c in cands
-                            if c.awaiting_review and not c.question_pending
-                        }
-                    ),
-                    proposed_projects=tuple(dict.fromkeys(p.project_id for p in proposed)),
-                )
             self.bus.publish(
                 Event(
                     "dispatcher.idle",
@@ -353,7 +355,7 @@ class Dispatcher:
         except PreflightError as exc:
             if not all("in progress" in p for p in exc.problems):
                 # A run that started in between (a race) is no reason to hold this task back.
-                self._backoff[(c.project_id, c.task_id)] = now + AUTO_BACKOFF
+                self._backoff[(c.project_id, c.task_id)] = self.clock.now() + AUTO_BACKOFF
             log.warning(
                 "dispatcher.auto_start_refused", project=c.project_id, task=c.task_id, problems=exc.problems
             )
@@ -373,7 +375,8 @@ class Dispatcher:
         return row, f"started {run_name(row.id)} on {c.project_id}/{c.task_id} ({c.reason})"
 
     def _review_runs(self, tasks: set[tuple[str, str]]) -> tuple[int, ...]:
-        """Runs awaiting review of these (project, task) pairs, oldest first."""
+        """Runs awaiting review of these (project, task) pairs, oldest first. Like the Review page, a run that
+        was combined with newer work is left out once the combined run waits for review itself."""
         if not tasks:
             return ()
         with self.sm() as session:
@@ -382,7 +385,14 @@ class Dispatcher:
                 .where(RunRow.state == RunState.AWAITING_FEEDBACK.value)
                 .order_by(RunRow.id)
             ).all()
-        return tuple(run_id for run_id, p, t in rows if (p, t) in tasks)
+        out: list[int] = []
+        for run_id, project_id, task_id in rows:
+            if (project_id, task_id) not in tasks:
+                continue
+            fix = self.runs.fix_of(run_id)
+            if fix is None or fix.state != RunState.AWAITING_FEEDBACK.value:
+                out.append(run_id)
+        return tuple(out)
 
     def _check_breakers(self) -> None:
         with self.sm() as session:

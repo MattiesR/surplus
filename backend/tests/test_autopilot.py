@@ -6,18 +6,21 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
 from test_guard_rails import manual_event
-from test_runner_service import Env, env, git_identity, hello_agent  # noqa: F401 - fixtures
+from test_runner_service import Env, env, git_identity, hello_agent, run_to_end  # noqa: F401 - fixtures
 from typer.testing import CliRunner
 
 from surplus import preferences
 from surplus.collector.service import Collector
 from surplus.config import Paths, Settings
 from surplus.db.models import RunRow, SettingRow
-from surplus.dispatcher import Dispatcher
+from surplus.dispatcher import Dispatcher, DispatcherStatus, Waiting
+from surplus.inbox import Inbox
 from surplus.optimizer import control
 from surplus.optimizer.budget import WeeklyBudget
 from surplus.projects import backlog as bl
@@ -401,3 +404,109 @@ async def test_a_plan_stop_before_the_container_starts_is_not_a_failure(env: Env
     await asyncio.wait_for(env.svc._tasks[row.id], 30)
     done = env.svc.get(row.id)
     assert done.state != "failed", (done.state, done.exit_reason, done.error)
+
+
+# ------------------------------------------------------------------ idle because of the user (T-043)
+
+
+async def reopened_after_a_run(e: Env) -> None:
+    """r1 on T-001 waits for review, asked Q1 and proposed T-002; the user opened T-001 again."""
+    e.runtime.agents.append(hello_agent())
+    await run_to_end(e)
+    _, h = repo.ProjectFiles(e.folder).read(repo.DocName.BACKLOG)
+    e.projects.update_task("demo", "T-001", h, done=False)
+
+
+async def test_waiting_counts_what_the_user_can_unblock_and_follows_their_actions(
+    env: Env, paths: Paths
+) -> None:
+    d, _ = make(env, paths)
+    d.inbox = Inbox(env.sm, env.clock, env.bus, env.projects)
+    turn_on(env)
+    await reopened_after_a_run(env)
+    await d.tick()
+    assert d.status.waiting is None  # a page load does not look for work by itself
+    await d.loop_tick()
+    assert d.status.waiting == Waiting(0, 1, 1, (), ("demo",))  # the question comes before the review
+    d.inbox.answer("demo", 1, "Q1", "B")
+    await d.tick()  # the next page load already knows about the answer
+    assert d.status.waiting == Waiting(1, 0, 1, (1,), ("demo",))
+    _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    env.projects.decide_proposals("demo", ["T-002"], "accept", h)
+    await d.tick()
+    assert d.status.waiting is None  # there is work again; only the loop starts it
+    assert env.svc.active_runs() == []
+
+
+async def test_a_run_replaced_by_its_combined_run_is_not_counted(
+    env: Env, paths: Paths, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Review page lists the combined run instead, so the banner must not count both (ADR 0037)."""
+    d, _ = make(env, paths)
+    turn_on(env)
+    await reopened_after_a_run(env)
+    await d.loop_tick()
+    assert d.status.waiting is not None and d.status.waiting.review_runs == (1,)
+    monkeypatch.setattr(env.svc, "fix_of", lambda run_id: env.svc.get(run_id))  # state: awaiting_feedback
+    await d.loop_tick()
+    assert d.status.waiting is not None and d.status.waiting.review_runs == ()
+
+
+@pytest.mark.parametrize("blocker", ["off", "paused", "active", "no room"])
+async def test_not_waiting_on_the_user_when_something_else_holds_runs_back(
+    env: Env, paths: Paths, blocker: str
+) -> None:
+    d, planner = make(env, paths)
+    turn_on(env)
+    await reopened_after_a_run(env)
+    await d.loop_tick()
+    assert d.status.waiting is not None
+    if blocker == "off":
+        await d.set_auto(False)
+    elif blocker == "paused":
+        await d.pause(None)
+    elif blocker == "active":
+        manual_event(env)
+    else:
+        planner.allowed = 3.0
+    await d.tick()
+    assert d.status.waiting is None
+    await d.loop_tick()
+    assert d.status.waiting is None
+
+
+async def test_not_waiting_while_an_automatic_run_works_next_to_a_free_slot(env: Env, paths: Paths) -> None:
+    from test_guard_rails import slow_agent
+
+    d, _ = make(env, paths, allowed=60.0)
+    turn_on(env)
+    set_prefs(env, parallel=2)
+    _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    env.projects.add_task("demo", h, "An idea", priority=2, size=None, acceptance=None, proposed=True)
+    env.runtime.line_delay = 0.05
+    env.runtime.agents.append(slow_agent)
+    assert "started r1" in (await d.loop_tick()).reason
+    decision = await d.loop_tick()
+    assert decision.auto_start and "nothing to run" in decision.reason  # the second slot is free
+    assert d.status.waiting is None
+    await settle(env)
+
+
+async def test_control_api_carries_the_waiting_counts(sm: sessionmaker[Session]) -> None:
+    from surplus.api.control import _out
+
+    d = SimpleNamespace(
+        sm=sm,
+        status=DispatcherStatus(waiting=Waiting(1, 2, 3, (7,), ("demo",))),
+        collector=SimpleNamespace(settings=Settings()),
+    )
+    out = _out(d).model_dump()  # type: ignore[arg-type]
+    assert out["waiting"] == {
+        "review": 1,
+        "answer": 2,
+        "proposed": 3,
+        "review_runs": [7],
+        "proposed_projects": ["demo"],
+    }
+    d.status.waiting = None
+    assert _out(d).waiting is None  # type: ignore[arg-type]
