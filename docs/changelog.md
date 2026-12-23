@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — export your data (T-048) · 2026-12-23
+
+**Added**
+- `surplus export [folder]` writes your limit readings, the hourly manual/agent/invisible split of every recorded week, and
+  your runs as CSV or JSON (ADR 0042). `GET /api/export` downloads the same files as a zip. Token counts, prompts, reports,
+  task titles and secrets are left out. An earlier export is only replaced with `--force`.
+
 ## Unreleased — a banner when agents wait on you (T-043) · 2026-12-22
 
 **Added**

@@ -2437,6 +2437,47 @@
         }
       }
     },
+    "/api/export": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "summary": "Export Zip",
+        "description": "Limit readings, the hourly manual/agent/invisible split and runs. No tokens, prompts or secrets.",
+        "operationId": "export_zip_api_export_get",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ExportFormat",
+              "description": "File format",
+              "default": "csv"
+            },
+            "description": "File format"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A zip with one file per table",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/inbox": {
       "get": {
         "tags": [
@@ -4268,6 +4309,14 @@
           "hash"
         ],
         "title": "DocOut"
+      },
+      "ExportFormat": {
+        "type": "string",
+        "enum": [
+          "csv",
+          "json"
+        ],
+        "title": "ExportFormat"
       },
       "ForecastModelIn": {
         "properties": {

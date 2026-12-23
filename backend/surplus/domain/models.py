@@ -22,6 +22,11 @@ class ReadingSource(StrEnum):
     MANUAL = "manual"
 
 
+class ExportFormat(StrEnum):
+    CSV = "csv"
+    JSON = "json"
+
+
 # Known bucket ids. Bucket ids are open-ended strings (plan §2.4): model-scoped buckets arrive
 # as "weekly_model:<name>", and new server buckets must not break ingestion.
 FIVE_HOUR = "five_hour"

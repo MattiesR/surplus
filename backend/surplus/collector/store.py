@@ -26,7 +26,14 @@ from surplus.db.models import (
     SurfaceReadingRow,
     UsageEventRow,
 )
-from surplus.domain.models import LimitReading, ReadingSource, TokenCounts, UsageEvent, UsageSnapshot
+from surplus.domain.models import (
+    SEVEN_DAY,
+    LimitReading,
+    ReadingSource,
+    TokenCounts,
+    UsageEvent,
+    UsageSnapshot,
+)
 from surplus.predictor.cost_model import (
     CoefficientSource,
     CostModelFit,
@@ -219,6 +226,16 @@ def latest_readings(session: Session) -> list[LimitReading]:
 def latest_reset_reading(session: Session) -> datetime | None:
     """When a reset time was last reported by any source (manual readings never carry one)."""
     return session.scalar(select(func.max(LimitReadingRow.ts)).where(LimitReadingRow.resets_at.is_not(None)))
+
+
+def weekly_reset_reports(session: Session) -> list[tuple[datetime, datetime]]:
+    """Every `(read at, reported reset)` of the weekly limit, in reading order."""
+    stmt = (
+        select(LimitReadingRow.ts, LimitReadingRow.resets_at)
+        .where(LimitReadingRow.bucket == SEVEN_DAY, LimitReadingRow.resets_at.is_not(None))
+        .order_by(LimitReadingRow.ts, LimitReadingRow.id)
+    )
+    return [(ts, reset) for ts, reset in session.execute(stmt) if reset is not None]
 
 
 def row_to_reading(row: LimitReadingRow) -> LimitReading:

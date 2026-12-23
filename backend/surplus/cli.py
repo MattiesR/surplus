@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from surplus.config import Paths, Settings
+from surplus.domain.models import ExportFormat
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -175,6 +176,44 @@ def doctor(
         typer.secho(f"[{c.level.value:>4}] {c.name:<24} {c.detail}", fg=colors[c.level])
     if any(c.level is Level.FAIL for c in checks):
         raise typer.Exit(1)
+
+
+@app.command("export")
+def export_data(
+    folder: Annotated[
+        Path | None, typer.Argument(help="Where to write; default: a new surplus-export-… folder here")
+    ] = None,
+    fmt: Annotated[ExportFormat, typer.Option("--format", help="File format")] = ExportFormat.CSV,
+    force: Annotated[bool, typer.Option("--force", help="Replace files of an earlier export")] = False,
+) -> None:
+    """Export limit readings, the hourly usage split and runs (no tokens, prompts or secrets)."""
+    from surplus.clock import SystemClock
+    from surplus.collector.service import Collector
+    from surplus.db.session import make_engine, make_sessionmaker, migrate
+    from surplus.domain.events import EventBus
+    from surplus.export import Exporter, export_name
+
+    paths = Paths.from_env()
+    if not paths.db_path.exists():
+        typer.echo("No data yet. Run `surplus probe` or `surplus serve`.")
+        raise typer.Exit(1)
+    migrate(paths.db_url)
+    clock = SystemClock()
+    target = folder or Path(export_name(clock.now()))
+    engine = make_engine(paths.db_url)
+    try:
+        sm = make_sessionmaker(engine)
+        collector = Collector(sm, paths, Settings.from_env(), clock, EventBus())
+        written = Exporter(sm, collector.split_history).write_folder(target, fmt, force)
+    except OSError as exc:
+        typer.secho(f"Not exported: {exc}", fg="red", err=True)
+        if isinstance(exc, FileExistsError):
+            typer.echo("Choose another folder, or use --force to replace the files.", err=True)
+        raise typer.Exit(1) from None
+    finally:
+        engine.dispose()
+    for path in written:
+        typer.echo(str(path))
 
 
 def _with_session[T](fn: Callable[[Session], T]) -> T:

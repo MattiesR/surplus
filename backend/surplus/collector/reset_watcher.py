@@ -31,6 +31,26 @@ def project_reset(resets_at: datetime, bucket: str, now: datetime) -> datetime:
     return resets_at + k * period
 
 
+def weekly_windows(reports: Iterable[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+    """The weekly windows behind `(read at, reported reset)` pairs in reading order, oldest first, no overlap.
+
+    Only weeks with a reported reset are returned; nothing is projected. A later report wins: when Claude
+    moves the reset, the window before it ends where the new one starts. A reset that had already passed when
+    it was read (an idle status line repeats old values) says nothing about the week it was read in.
+    """
+    windows: list[tuple[datetime, datetime]] = []
+    for read_at, reset in reports:
+        if reset <= read_at:
+            continue
+        start = reset - timedelta(days=7)
+        while windows and windows[-1][0] >= start - SHIFT_TOLERANCE:
+            windows.pop()  # the same window, read again, or one that this report replaces
+        if windows and windows[-1][1] > start:
+            windows[-1] = (windows[-1][0], start)
+        windows.append((start, reset))
+    return windows
+
+
 def next_probe_at(
     now: datetime,
     last_probe_at: datetime | None,

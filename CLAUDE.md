@@ -60,6 +60,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals
   (description, goals, and new backlog tasks: ADR 0039). Project progress (ADR 0041, `chat/progress.py`, pure) travels in the
   `<surplus_state>` block; chat history lives in the browser (`frontend/src/lib/chatHistory.ts`). The panel never opens by itself.
+- Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
+  allow-list; never add a field that can hold tokens, prompts or free text.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
   `backend/surplus/runner/` and `backend/surplus/chat/` with care: merged code runs on the host.
@@ -73,7 +75,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|reset-message|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|phone|runs …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|reset-message|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|phone|runs|export …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 

@@ -76,10 +76,23 @@ Useful commands:
 | `surplus auto on\|off` | Turn automatic agent runs on or off |
 | `surplus target 100` | How full the week may end (default 90; above 90 only in the last 48 h) |
 | `surplus pause 4h` / `surplus resume` | Pause and resume all agent runs |
+| `surplus export my-folder` | Write your limit readings, the hourly usage split and your runs as CSV (`--format json` for JSON) |
 | `surplus link` | Print a sign-in link for a normal browser tab |
 | `surplus uninstall` | Remove the service and the launcher; your data stays |
 
 The dashboard listens on `127.0.0.1:8765` only.
+
+### Exporting your data
+
+`surplus export` writes three files; `/api/export` (`?format=json` for JSON) downloads the same files as a zip. Times are
+UTC, and every `_pct` column is % of a limit (0-100).
+
+- `limit_readings`: each reading of a limit, with the reset time Claude reported.
+- `usage_split_hourly`: manual, agent and invisible use per hour, in % of that week's limit. Weeks in which Surplus did not
+  record the weekly breakdown are left out.
+- `runs`: each agent run with its model, limits, times, spend and outcome.
+
+Token counts, prompts, reports, error texts, task titles, branch names and secrets are never in it.
 
 ## Projects
 
