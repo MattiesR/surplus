@@ -643,7 +643,7 @@ class Collector:
         return _window_series(events, latest, points, start, end, step)
 
     def split_history(self) -> list[SeriesPoint]:
-        """The hourly split of every recorded week, oldest first, for the data export (ADR 0040).
+        """The hourly split of every recorded week, oldest first, for the data export (ADR 0042).
 
         Each week is in % of its own weekly limit, computed as `week_series` does. Weeks without a reported
         reset or without a surface breakdown are left out: their split was never measured.

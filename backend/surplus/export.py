@@ -1,4 +1,4 @@
-"""Data export (ADR 0040): limit readings, the hourly usage split and runs, as CSV or JSON.
+"""Data export (ADR 0042): limit readings, the hourly usage split and runs, as CSV or JSON.
 
 The row models are the allow-list: only the fields named here can leave the database. Token counts, session
 ids, prompts, reports, error texts, and task titles (which may hold a request the user typed) are not in it,

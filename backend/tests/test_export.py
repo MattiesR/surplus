@@ -1,4 +1,4 @@
-"""Data export (ADR 0040): `surplus export` and GET /api/export."""
+"""Data export (ADR 0042): `surplus export` and GET /api/export."""
 
 from __future__ import annotations
 

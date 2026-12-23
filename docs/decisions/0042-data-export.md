@@ -1,4 +1,4 @@
-# 0040 — Data export
+# 0042 — Data export
 
 - Status: accepted · Date: 2026-12-23
 

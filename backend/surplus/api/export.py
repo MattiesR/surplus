@@ -1,4 +1,4 @@
-"""Data export (ADR 0040): the same files as `surplus export`, as a zip download."""
+"""Data export (ADR 0042): the same files as `surplus export`, as a zip download."""
 
 from __future__ import annotations
 
