@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, diffLines, emptyAnswer, finishAnswer, parseProposal, parseTasks, restartAnswer, sameTask, splitNdjson, type ChatMessage } from "./chat";
+import { applyEvent, diffLines, emptyAnswer, finishAnswer, linkKind, parseProposal, parseTasks, restartAnswer, sameTask, splitNdjson, type ChatMessage } from "./chat";
 
 describe("chat events", () => {
   it("builds the answer from events and leaves the question alone", () => {
@@ -43,6 +43,15 @@ describe("chat events", () => {
     const b = splitNdjson(a.rest + 'xt","text":"b"}\nnot json\n');
     expect(b.events).toEqual([{ type: "text", text: "b" }]);
     expect(b.rest).toBe("");
+  });
+});
+
+describe("links in an answer", () => {
+  it("tells pages of the app from websites and anything else", () => {
+    expect(linkKind("/runs/12")).toBe("app");
+    expect(linkKind("https://example.com")).toBe("web");
+    for (const href of ["//evil.example", "/\\evil.example", "backend/a.py:3", "javascript:alert(1)", "", undefined])
+      expect(linkKind(href)).toBeNull();
   });
 });
 

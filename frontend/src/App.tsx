@@ -126,14 +126,12 @@ export function App() {
   const auth = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 60_000 });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: api.inbox, refetchInterval: 60_000, enabled: auth.isSuccess });
   const review = useReview();
-  const [chatOpen, setChatOpen] = useState(
-    () => localStorage.getItem("surplus.chat.open") === "1" || new URLSearchParams(location.search).has("chat"),
-  );
+  // The chat opens when the user asks for it, never by itself; `/?chat=1` is a tapped notification or app shortcut.
+  const [chatOpen, setChatOpen] = useState(() => new URLSearchParams(location.search).has("chat"));
   useEffect(() => {
-    // `/?chat=1` comes from a notification; without this a reload would reopen a closed chat.
+    // Without this a reload would open the chat again.
     if (new URLSearchParams(location.search).has("chat")) history.replaceState(null, "", location.pathname);
   }, []);
-  useEffect(() => localStorage.setItem("surplus.chat.open", chatOpen ? "1" : "0"), [chatOpen]);
   const [badCode, setBadCode] = useState(false);
   const shortcuts = useMemo(
     () => ({
@@ -219,7 +217,7 @@ export function App() {
             aria-expanded={chatOpen}
             aria-controls="chat"
             onClick={() => setChatOpen((o) => !o)}
-            title="Ask Claude how Surplus works (g a)"
+            title="Ask Claude about Surplus or a project (g a)"
           >
             Ask
           </button>

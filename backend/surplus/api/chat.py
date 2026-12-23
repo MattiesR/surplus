@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import get_args
@@ -19,19 +20,34 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from surplus.api import control as control_api
+from surplus.api import review as review_api
+from surplus.chat.progress import (
+    ProjectProgress,
+    QuestionFact,
+    RunFact,
+    outcome,
+    project_progress,
+    run_fact,
+)
 from surplus.chat.prompt import (
     MAX_QUESTION_CHARS,
     BucketState,
     ChatContext,
     ProjectState,
     build_message,
+    page_project,
+    when,
 )
 from surplus.chat.service import ChatBusyError, ChatModel, ChatService, ChatTurn
 from surplus.collector.reset_watcher import project_reset
+from surplus.db.models import RunRow
+from surplus.projects.service import NotFoundError
+from surplus.runner.report import RunReport
 
 router = APIRouter(prefix="/api", tags=["chat"])
 log = structlog.get_logger(__name__)
 DEFAULT_MODEL: ChatModel = "sonnet"
+PROJECT_RUNS = 50  # history read for the project a conversation is about
 
 
 class ChatInfoOut(BaseModel):
@@ -48,6 +64,11 @@ class ChatIn(BaseModel):
     model: ChatModel = DEFAULT_MODEL
     session_id: uuid.UUID | None = Field(default=None, description="continue this conversation")
     page: str = Field(default="/", max_length=300, pattern=r"^/[^\s]*$")
+    project: str | None = Field(
+        default=None,
+        pattern=r"^([a-z0-9][a-z0-9_-]{0,99})?$",
+        description="The project this question is about; empty = no project, null = the project of the page",
+    )
 
 
 def _chat(request: Request) -> ChatService:
@@ -64,7 +85,25 @@ def _safe(lines: list[str], label: str, fn: Callable[[], list[str]]) -> None:
         lines.append(f"{label}: unavailable")
 
 
-def build_context(request: Request, page: str) -> tuple[ChatContext, list[Path]]:
+def _run_fact(row: RunRow) -> RunFact:
+    try:
+        report = RunReport.model_validate_json(row.report_json) if row.report_json else None
+    except ValueError:
+        report = None  # an old or broken report: the run itself still counts
+    return run_fact(row, report)
+
+
+def build_progress(request: Request, project_id: str) -> ProjectProgress:
+    st = request.app.state
+    return project_progress(
+        project_id,
+        st.projects.snapshot(project_id),
+        [_run_fact(r) for r in st.runs.list_runs(project_id, PROJECT_RUNS)],
+        [QuestionFact(q.ref, q.text) for q in st.inbox.pending() if q.project_id == project_id],
+    )
+
+
+def build_context(request: Request, page: str, project: str | None = None) -> tuple[ChatContext, list[Path]]:
     st = request.app.state
     collector = st.collector
     now = collector.clock.now()
@@ -141,6 +180,36 @@ def build_context(request: Request, page: str) -> tuple[ChatContext, list[Path]]
     except Exception as exc:
         log.warning("chat.state_failed", part="limits", error=str(exc))
 
+    tz = st.settings.tz()
+    running: Counter[str] = Counter()
+    to_review: Counter[str] = Counter()
+    questions: Counter[str] = Counter()
+    latest: dict[str, RunRow] = {}
+
+    def runs() -> list[str]:
+        running.update(r.project_id for r in st.runs.active_runs())
+        latest.update(st.runs.latest_per_project())
+        return []
+
+    def reviews() -> list[str]:
+        to_review.update(r.project_id for r in review_api.get_review(request).runs)
+        return []
+
+    def inbox() -> list[str]:
+        questions.update(q.project_id for q in st.inbox.pending())
+        return []
+
+    _safe(lines, "Runs per project", runs)
+    _safe(lines, "Runs waiting for review per project", reviews)
+    _safe(lines, "Open questions per project", inbox)
+
+    def last_run(project_id: str) -> str:
+        r = latest.get(project_id)
+        if r is None:
+            return ""
+        ended = when(r.ended_at or r.started_at or r.created_at, tz)
+        return f"r{r.id} {outcome(r.state, r.resolution, r.exit_reason)}, {ended}"
+
     projects: list[ProjectState] = []
     meta_dirs: list[Path] = []
     try:
@@ -158,13 +227,28 @@ def build_context(request: Request, page: str) -> tuple[ChatContext, list[Path]]
                     r.priority,
                     c.get("open", 0) + c.get("blocked", 0),
                     None if r.missing else str(meta),
+                    tasks_done=c.get("done", 0),
+                    tasks_proposed=c.get("proposed", 0),
+                    running=running[r.id],
+                    to_review=to_review[r.id],
+                    questions=questions[r.id],
+                    last_run=last_run(r.id),
                 )
             )
     except Exception as exc:
         log.warning("chat.state_failed", part="projects", error=str(exc))
 
-    tz = st.settings.tz()
-    return ChatContext(now, tz, page, buckets, lines, projects), meta_dirs
+    focus: ProjectProgress | None = None
+    if about := page_project(page) if project is None else project:
+        try:
+            focus = build_progress(request, about)
+        except NotFoundError:
+            lines.append(f"This conversation is about project {about}, which is not in Surplus any more.")
+        except Exception as exc:
+            log.warning("chat.state_failed", part="progress", error=str(exc))
+            lines.append(f"This conversation is about project {about}; its progress is unavailable.")
+
+    return ChatContext(now, tz, page, buckets, lines, projects, focus), meta_dirs
 
 
 @router.get("/chat")
@@ -189,7 +273,7 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
         raise HTTPException(503, reason)
     if svc.busy:
         raise HTTPException(409, "Claude is still answering the previous question")
-    ctx, meta_dirs = build_context(request, body.page)
+    ctx, meta_dirs = build_context(request, body.page, body.project)
     try:
         turn = svc.start(build_message(body.message, ctx), body.model, body.session_id, meta_dirs)
     except ChatBusyError as exc:

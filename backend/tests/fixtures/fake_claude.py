@@ -7,7 +7,8 @@ Called like the reset message (`--system-prompt`, ADR 0040), it replays a record
 modes: ok | exit | hang | refused (an error result). FAKE_CLAUDE_ARGS names a file to dump the call to.
 
 Called like the help chat (`--restricted`), it instead answers the question on stdin with a goals proposal
-(or drafted tasks, when the question asks for tasks) for the project on the page named in the <surplus_state> block (e2e).
+(or drafted tasks, when the question asks for tasks) for the project that the <surplus_state> block
+says the conversation is about (e2e).
 """
 
 import json
@@ -23,7 +24,7 @@ mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
 
 def chat() -> None:
     question = sys.stdin.read()
-    m = re.search(r"^Page: \S+ \(project ([a-z0-9_-]+)\)$", question, re.MULTILINE)
+    m = re.search(r"^This conversation is about project ([a-z0-9_-]+) ", question, re.MULTILINE)
     pid = m.group(1) if m else "unknown"
     sid = "00000000-0000-4000-8000-000000000001"
     answer = (
@@ -37,6 +38,8 @@ def chat() -> None:
             f"```surplus-tasks:{pid}\n- (P1, ~S) Read a CSV file — acceptance: a header row gives the names\n"
             "- (P2) Export the chart as PNG\n```\n"
         )
+    if "progress" in question.rpartition("</surplus_state>")[2]:
+        answer = f"Nothing is merged yet. See the [backlog](/projects/{pid}/backlog)."
     lines = [
         {
             "type": "system",

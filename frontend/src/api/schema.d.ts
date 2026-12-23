@@ -1302,6 +1302,11 @@ export interface components {
              * @default /
              */
             page: string;
+            /**
+             * Project
+             * @description The project this question is about; empty = no project, null = the project of the page
+             */
+            project?: string | null;
         };
         /** ChatInfoOut */
         ChatInfoOut: {
