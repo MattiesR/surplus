@@ -38,12 +38,12 @@ heavy-weekday over 10 seeds, irregular over 40. "Before" is the fixed 48 h.
 works, the irregular user (120 simulations) is blocked in one, before and after, in the same slot: 0.44 pp of a 5-hour
 window, five days before the reset. That is the existing gap of ADR 0043.
 
-**Why 20 h and not 24 h.** 24 h ended these weeks up to 0.7 points fuller. But it also changed a daily 18-08 schedule (20 of
-the last 48 h open), where it gained at most 0.5 points and blocked the irregular user with 4 runs in 3 instead of 2 of 40
+**Why 20 h and not 24 h.** 24 h ended these weeks up to 0.6 points fuller. But it also changed a daily 18-08 schedule (20 of
+the last 48 h open), where it gained at most 0.6 points and blocked the irregular user with 4 runs in 3 instead of 2 of 40
 simulations: the reserve reached its smallest size a few hours sooner. With 20 h that schedule is exactly as before. The
 threshold was chosen on these same seeds, so it is a cautious choice and not a proof.
 
-**Rejected.** At most 72 h: 2 points less when three days are closed. A reserve that shrinks with the open time: it would be
+**Rejected.** At most 72 h: about 2 points less when three days are closed (2 seeds). A reserve that shrinks with the open time: it would be
 smallest long before the reset, while the user can still work (not simulated).
 
 Try it: `surplus simulate --target 100 --weeks 2 --quiet-hours 'mon 20-24; tue 0-24; wed 0-24'`.
