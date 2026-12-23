@@ -824,6 +824,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Insights
+         * @description What agents did per project and calendar week. A run counts in the week it started in.
+         */
+        get: operations["get_insights_api_insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -1768,6 +1788,22 @@ export interface components {
             /** Added */
             added: string | null;
         };
+        /** InsightsOut */
+        InsightsOut: {
+            /**
+             * Weeks
+             * @description Mondays (local time), oldest first; the last is this week
+             */
+            weeks: string[];
+            total: components["schemas"]["WorkOut"];
+            /** By Week */
+            by_week: components["schemas"]["WorkOut"][];
+            /**
+             * Projects
+             * @description Projects with runs in these weeks, most spend first
+             */
+            projects: components["schemas"]["ProjectWorkOut"][];
+        };
         /** LogEntryOut */
         LogEntryOut: {
             /** Seq */
@@ -2068,6 +2104,22 @@ export interface components {
             };
             /** Errors */
             errors: components["schemas"]["DocError"][];
+        };
+        /** ProjectWorkOut */
+        ProjectWorkOut: {
+            /** Project Id */
+            project_id: string;
+            /**
+             * Name
+             * @description null when the project is no longer in Surplus
+             */
+            name: string | null;
+            total: components["schemas"]["WorkOut"];
+            /**
+             * Weeks
+             * @description One per entry of the report's `weeks`
+             */
+            weeks: components["schemas"]["WorkOut"][];
         };
         /** PromotionBacktestOut */
         PromotionBacktestOut: {
@@ -2827,6 +2879,53 @@ export interface components {
              * @description 0-1: the part of the window in which quiet hours and holidays allow automatic runs
              */
             open_share: number;
+        };
+        /** WorkOut */
+        WorkOut: {
+            /**
+             * Runs
+             * @description Runs that started working: merged + discarded + open + helper + failed
+             */
+            runs: number;
+            /** Merged */
+            merged: number;
+            /** Discarded */
+            discarded: number;
+            /**
+             * Open
+             * @description Working, or waiting for your review
+             */
+            open: number;
+            /**
+             * Helper
+             * @description Part of another run's work: continued by it, or combining it with newer commits
+             */
+            helper: number;
+            /**
+             * Failed
+             * @description Failed, cancelled, or stopped before it had a result
+             */
+            failed: number;
+            /**
+             * Spent Pct
+             * @description Estimated spend, in pp of the 5-hour window
+             */
+            spent_pct: number;
+            /**
+             * Unmeasured
+             * @description Runs that ended without a known spend; `spent_pct` misses them
+             */
+            unmeasured: number;
+            /**
+             * Merged Share
+             * @description merged / (merged + discarded), 0-1; null before either
+             */
+            merged_share: number | null;
+            /**
+             * Spent Per Merged
+             * @description All spend, also of runs that were not merged, per merged run; null without a merged run
+             */
+            spent_per_merged: number | null;
         };
         /** WriteDocIn */
         WriteDocIn: {
@@ -4915,6 +5014,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_insights_api_insights_get: {
+        parameters: {
+            query?: {
+                weeks?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightsOut"];
                 };
             };
             /** @description Validation Error */

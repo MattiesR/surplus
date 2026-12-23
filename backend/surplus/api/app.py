@@ -23,6 +23,7 @@ from surplus.api import cost_model as cost_model_api
 from surplus.api import export as export_api
 from surplus.api import forecast as forecast_api
 from surplus.api import inbox as inbox_api
+from surplus.api import insights as insights_api
 from surplus.api import plan as plan_api
 from surplus.api import projects as projects_api
 from surplus.api import push as push_api
@@ -270,6 +271,7 @@ def create_app(
     app.include_router(forecast_api.router)
     app.include_router(export_api.router)
     app.include_router(inbox_api.router)
+    app.include_router(insights_api.router)
     app.include_router(chat_api.router)
     app.include_router(push_api.router)
     app.include_router(review_api.router)

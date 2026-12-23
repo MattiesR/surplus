@@ -2620,6 +2620,52 @@
         }
       }
     },
+    "/api/insights": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Get Insights",
+        "description": "What agents did per project and calendar week. A run counts in the week it started in.",
+        "operationId": "get_insights_api_insights_get",
+        "parameters": [
+          {
+            "name": "weeks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 52,
+              "minimum": 1,
+              "default": 8,
+              "title": "Weeks"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat": {
       "get": {
         "tags": [
@@ -4701,6 +4747,45 @@
         ],
         "title": "ImproveOut"
       },
+      "InsightsOut": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Weeks",
+            "description": "Mondays (local time), oldest first; the last is this week"
+          },
+          "total": {
+            "$ref": "#/components/schemas/WorkOut"
+          },
+          "by_week": {
+            "items": {
+              "$ref": "#/components/schemas/WorkOut"
+            },
+            "type": "array",
+            "title": "By Week"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectWorkOut"
+            },
+            "type": "array",
+            "title": "Projects",
+            "description": "Projects with runs in these weeks, most spend first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "weeks",
+          "total",
+          "by_week",
+          "projects"
+        ],
+        "title": "InsightsOut"
+      },
       "LogEntryOut": {
         "properties": {
           "seq": {
@@ -5548,6 +5633,45 @@
           "errors"
         ],
         "title": "ProjectDetail"
+      },
+      "ProjectWorkOut": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "null when the project is no longer in Surplus"
+          },
+          "total": {
+            "$ref": "#/components/schemas/WorkOut"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WorkOut"
+            },
+            "type": "array",
+            "title": "Weeks",
+            "description": "One per entry of the report's `weeks`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "name",
+          "total",
+          "weeks"
+        ],
+        "title": "ProjectWorkOut"
       },
       "PromotionBacktestOut": {
         "properties": {
@@ -7921,6 +8045,86 @@
           "open_share"
         ],
         "title": "WindowOut"
+      },
+      "WorkOut": {
+        "properties": {
+          "runs": {
+            "type": "integer",
+            "title": "Runs",
+            "description": "Runs that started working: merged + discarded + open + helper + failed"
+          },
+          "merged": {
+            "type": "integer",
+            "title": "Merged"
+          },
+          "discarded": {
+            "type": "integer",
+            "title": "Discarded"
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open",
+            "description": "Working, or waiting for your review"
+          },
+          "helper": {
+            "type": "integer",
+            "title": "Helper",
+            "description": "Part of another run's work: continued by it, or combining it with newer commits"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "description": "Failed, cancelled, or stopped before it had a result"
+          },
+          "spent_pct": {
+            "type": "number",
+            "title": "Spent Pct",
+            "description": "Estimated spend, in pp of the 5-hour window"
+          },
+          "unmeasured": {
+            "type": "integer",
+            "title": "Unmeasured",
+            "description": "Runs that ended without a known spend; `spent_pct` misses them"
+          },
+          "merged_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Share",
+            "description": "merged / (merged + discarded), 0-1; null before either"
+          },
+          "spent_per_merged": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Per Merged",
+            "description": "All spend, also of runs that were not merged, per merged run; null without a merged run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "merged",
+          "discarded",
+          "open",
+          "helper",
+          "failed",
+          "spent_pct",
+          "unmeasured",
+          "merged_share",
+          "spent_per_merged"
+        ],
+        "title": "WorkOut"
       },
       "WriteDocIn": {
         "properties": {

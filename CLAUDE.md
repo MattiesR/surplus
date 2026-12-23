@@ -68,6 +68,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   `<surplus_state>` block; chat history lives in the browser (`frontend/src/lib/chatHistory.ts`). The panel never opens by itself.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
+- Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and
+  `mode="merge"` runs count as "helper": their spend counts, their outcome does not. Spend is pp of the 5-hour window.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
   `backend/surplus/runner/` and `backend/surplus/chat/` with care: merged code runs on the host.

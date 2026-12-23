@@ -65,9 +65,13 @@ export function Projects() {
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   return (
     <div className="space-y-4">
-      <div className="flex items-center">
-        <h1 className="text-lg font-semibold">Projects</h1>
-        <Link href="/projects/new" className="btn ml-auto">
+      <div className="flex items-center gap-2">
+        <h1 className="mr-auto text-lg font-semibold">Projects</h1>
+        {/* The phone's tab bar has no room for it. */}
+        <Link href="/insights" className="btn sm:hidden">
+          Insights
+        </Link>
+        <Link href="/projects/new" className="btn">
           New project
         </Link>
       </div>
