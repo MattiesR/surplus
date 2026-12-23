@@ -35,6 +35,8 @@ telegram_app = typer.Typer(help="Telegram bot for your phone (Phase 6, ADR 0026)
 app.add_typer(telegram_app, name="telegram")
 ntfy_app = typer.Typer(help="ntfy pushes to your phone (Phase 6, ADR 0032).", no_args_is_help=True)
 app.add_typer(ntfy_app, name="ntfy")
+email_app = typer.Typer(help="The daily digest by e-mail (Phase 6, ADR 0043).", no_args_is_help=True)
+app.add_typer(email_app, name="email")
 phone_app = typer.Typer(help="The dashboard on your phone, over Tailscale (ADR 0034).", no_args_is_help=True)
 app.add_typer(phone_app, name="phone")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -850,6 +852,111 @@ def ntfy_status() -> None:
 
     stored = has_secret(Paths.from_env().secrets_file, NTFY_URL)
     typer.echo("ntfy: on (URL stored)" if stored else "ntfy: off (surplus ntfy url)")
+
+
+@email_app.command("setup")
+def email_setup() -> None:
+    """Store your mail server and login in secrets.env (the password is typed hidden, never printed)."""
+    import getpass
+
+    from surplus.notify import email
+    from surplus.secrets import SMTP_KEYS, replace_secrets
+
+    paths = Paths.from_env()
+    paths.ensure()
+    values = {"SMTP_HOST": typer.prompt("SMTP server, e.g. smtp.gmail.com").strip()}
+    values["SMTP_PORT"] = typer.prompt(
+        "Port (587 STARTTLS, 465 TLS)", default=str(email.DEFAULT_PORT)
+    ).strip()
+    if values["SMTP_HOST"].lower() in email.LOOPBACK:
+        values["SMTP_SECURITY"] = typer.prompt("Security (starttls, tls or none)", default="none").strip()
+    values["SMTP_USER"] = typer.prompt("User name (empty: no login)", default="", show_default=False).strip()
+    if values["SMTP_USER"]:
+        values["SMTP_PASSWORD"] = getpass.getpass("Password, or app password (hidden): ").strip()
+    if "@" not in values["SMTP_USER"]:
+        values["SMTP_FROM"] = typer.prompt("Send from (e-mail address)").strip()
+    sender = values.get("SMTP_FROM") or values["SMTP_USER"]
+    values["SMTP_TO"] = typer.prompt("Send the digest to", default=sender).strip()
+    try:
+        email.parse_settings(values)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    replace_secrets(paths.secrets_file, SMTP_KEYS, {k: v for k, v in values.items() if v})
+    typer.echo(
+        f"Saved in {paths.secrets_file} (0600). `surplus email test` sends a test e-mail;"
+        " `surplus email digest 08:00` turns the daily digest on."
+    )
+
+
+@email_app.command("digest")
+def email_digest(
+    at: Annotated[str | None, typer.Argument(help="HH:MM local time, or off; omit to show it")] = None,
+) -> None:
+    """A daily digest by e-mail: yesterday's agent work, the week, what waits for you (opt-in)."""
+    from surplus.notify import email, schedule
+    from surplus.secrets import has_secret
+
+    if at is None:
+        value = _with_session(email.digest_at)
+    else:
+        try:
+            value = None if at == "off" else schedule.parse_time(at).strftime("%H:%M")
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+        _with_session(lambda s: email.set_digest_at(s, value))
+    typer.echo(f"Daily e-mail digest at {value} (local time)." if value else "Daily e-mail digest off.")
+    if value and not has_secret(Paths.from_env().secrets_file, "SMTP_HOST"):
+        typer.echo("No mail server is stored yet, so nothing is sent: run `surplus email setup`.")
+
+
+@email_app.command("test")
+def email_test() -> None:
+    """Send one test e-mail, or say why not. Works while the server is down."""
+    from surplus.clock import SystemClock
+    from surplus.notify import email
+    from surplus.secrets import SMTP_KEYS, read_secrets
+
+    try:
+        cfg = email.parse_settings(read_secrets(Paths.from_env().secrets_file, SMTP_KEYS))
+        if cfg is None:
+            raise ValueError("no mail server is stored (surplus email setup)")
+        body = "This is a test e-mail from Surplus. The daily digest arrives at this address.\n"
+        email.send(cfg, email.compose(cfg, "Surplus: test e-mail", body, SystemClock().now()))
+    except (ValueError, email.EmailError) as exc:
+        typer.secho(f"Not sent: {exc}", fg="red", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"Sent a test e-mail to {cfg.to}.")
+
+
+@email_app.command("status")
+def email_status() -> None:
+    """Which mail server is stored, and when does the digest go out? (The password is never shown.)"""
+    from surplus.notify import email
+    from surplus.secrets import SMTP_KEYS, read_secrets
+
+    at, last = _with_session(lambda s: (email.digest_at(s), email.last_sent(s)))
+    try:
+        cfg = email.parse_settings(read_secrets(Paths.from_env().secrets_file, SMTP_KEYS))
+        server = (
+            f"{cfg.host}:{cfg.port} ({cfg.security}), to {cfg.to}" if cfg else "not set (surplus email setup)"
+        )
+    except ValueError as exc:
+        server = f"not usable: {exc}"
+    typer.echo(f"Mail server: {server}")
+    typer.echo(f"Daily digest: {f'at {at} (local time)' if at else 'off (surplus email digest 08:00)'}")
+    if last:
+        typer.echo(f"Last sent: {last.isoformat()}")
+
+
+@email_app.command("off")
+def email_off() -> None:
+    """Turn the digest off and remove the mail server, login included, from secrets.env."""
+    from surplus.notify import email
+    from surplus.secrets import SMTP_KEYS, remove_secrets
+
+    _with_session(lambda s: email.set_digest_at(s, None))
+    had = remove_secrets(Paths.from_env().secrets_file, SMTP_KEYS)
+    typer.echo("E-mail digest off" + (", mail settings removed." if had else ". No mail server was stored."))
 
 
 @app.command()
