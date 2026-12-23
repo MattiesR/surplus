@@ -28,8 +28,8 @@ typecheck:
 
 test: test-backend test-frontend
 
-test-backend:
-	$(UV) run pytest
+test-backend:  ## One worker per usable CPU (`uv run pytest` runs them one by one)
+	OPENBLAS_NUM_THREADS=1 $(UV) run pytest -n auto --dist worksteal
 
 test-frontend:
 	$(NPM) run -s test

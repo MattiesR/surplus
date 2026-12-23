@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +16,24 @@ from surplus.db.session import make_engine, make_sessionmaker, migrate
 
 FIXTURES = Path(__file__).parent / "fixtures"
 T0 = datetime(2026, 11, 25, 20, 0, tzinfo=UTC)
+MAX_WORKERS = 8  # more gains nothing: the longest single tests decide the time from there
+
+
+def worker_count(cpus: int, cpu_max: str | None) -> int:
+    """Workers for `pytest -n auto`: the usable CPUs, at most the container's quota (cgroup v2 `cpu.max`)."""
+    quota, _, period = (cpu_max or "max").strip().partition(" ")
+    if quota != "max":
+        cpus = min(cpus, int(quota) // int(period or 100_000))
+    return max(1, min(cpus, MAX_WORKERS))
+
+
+def pytest_xdist_auto_num_workers() -> int:
+    """xdist counts the host's CPUs, but an agent container may only use a few of them."""
+    try:
+        cpu_max = Path("/sys/fs/cgroup/cpu.max").read_text()
+    except OSError:
+        cpu_max = None
+    return worker_count(len(os.sched_getaffinity(0)), cpu_max)
 
 
 @pytest.fixture

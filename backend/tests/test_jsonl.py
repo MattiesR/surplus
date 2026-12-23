@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -146,6 +147,7 @@ def test_ingest_scale(paths: Paths, sm: sessionmaker[Session], clock: FakeClock)
         if i % 3 == 0:
             lines.append(other_line())
     _write_session(paths, "p", "big.jsonl", lines)
+    start = time.process_time()  # CPU time: other tests run at the same time
     s = ingest_logs(sm, paths.log_roots, clock)
     assert s.events_inserted == 10_000
-    assert s.seconds < 10
+    assert time.process_time() - start < 10
