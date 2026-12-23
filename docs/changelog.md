@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — newer git in the agent container · 2026-12-23
+
+**Fixed**
+- The runner image is now based on Debian trixie (git 2.47), so the merge tests pass inside agent runs too. Rebuild it with
+  `make runner-image`.
+
 ## Unreleased — the chat can list new tasks (T-078) · 2026-12-22
 
 **Added**
