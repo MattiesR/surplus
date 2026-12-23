@@ -62,7 +62,7 @@ function HistoryChart({ weeks }: { weeks: HistoryWeek[] }) {
   return (
     <div className="h-56">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={weeks} margin={{ top: 16, right: 4, bottom: 0, left: -12 }} barCategoryGap={2}>
+        <BarChart data={weeks} margin={{ top: 16, right: 4, bottom: 0, left: -12 }} barCategoryGap="10%">
           <CartesianGrid vertical={false} stroke="var(--grid)" />
           <XAxis
             dataKey="start"
@@ -80,7 +80,7 @@ function HistoryChart({ weeks }: { weeks: HistoryWeek[] }) {
             axisLine={false}
             tickLine={false}
           />
-          <Tooltip content={<UtilisationTooltip />} cursor={{ fill: "var(--surface-2)" }} />
+          <Tooltip content={<UtilisationTooltip />} cursor={{ fill: "var(--surface-2)", stroke: "none" }} />
           <BarStack stackId="who" radius={[4, 4, 0, 0]}>
             {series.map((s, i) => (
               <Bar

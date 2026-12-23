@@ -41,7 +41,7 @@ describe("historyWeeks", () => {
 describe("texts", () => {
   it("says what is known about a week", () => {
     expect(usedText(A)).toBe("60%");
-    expect(usedText({ ...A, may_be_higher: true })).toBe("≥ 60%");
+    expect(usedText({ ...A, may_be_higher: true })).toBe("≥60%");
     expect(usedText(null)).toBe("no readings");
     expect(weekSpan({ ...A, week: A }, "en-US")).toBe("Nov 6 – Nov 13");
     expect(weekSpan({ ...A, week: { ...A, current: true } }, "en-US")).toBe("Nov 6 – Nov 13 (so far)");

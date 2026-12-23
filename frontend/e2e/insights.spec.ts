@@ -37,13 +37,24 @@ test("insights show agent work per project and week, with a table view", async (
   await expect(card.getByRole("row", { name: /^Demo 4 2 \(67%\) 1 \(33%\) 30\.0 pp 15\.0 pp 1 open/ })).toHaveCount(2);
 });
 
-test("insights show how full each week got, from the real readings", async ({ page }) => {
+test("insights show how full each week got, with a table view", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   await page.goto("/insights");
-  // The fake CLI answers the first probe, so the current week is there.
   const card = page.getByRole("region", { name: /Weekly limit used/ });
-  await expect(card.getByText("No week has finished yet.")).toBeVisible();
-  await expect(card.locator(".recharts-bar-rectangle path").first()).toBeVisible();
+  // The real server: the recorded reading's reset has long passed, so it belongs to no week.
+  await expect(card.getByText("No reading of the weekly limit in this period yet.")).toBeVisible();
+  const week = (start: string, end: string, current: boolean, used_pct: number, split: object) => ({
+    start, end, current, used_pct, split, last_reading_at: end, may_be_higher: false,
+  });
+  const weeks = [
+    week("2026-11-06T09:00:00Z", "2026-11-13T09:00:00Z", false, 80, { manual: 30, agent: 40, invisible: 10 }),
+    week("2026-11-13T09:00:00Z", "2026-11-20T09:00:00Z", true, 20, { manual: 20, agent: 0, invisible: 0 }),
+  ];
+  await page.route("**/api/insights/utilisation?*", (route) => route.fulfill({ json: { weeks, average_used_pct: 80 } }));
+  await page.reload();
+  await expect(card.getByText("The finished week ended at 80%.")).toBeVisible();
+  await expect(card.locator(".recharts-bar-rectangle path")).toHaveCount(4);
+  await expect(card.locator(".recharts-label-list").getByText("80%")).toBeVisible();
   await card.getByRole("button", { name: "Table" }).click();
-  await expect(card.getByRole("row", { name: /\(so far\) \d+%/ })).toHaveCount(1);
+  await expect(card.getByRole("row", { name: /\(so far\) 20% 20\.0% 0\.0% 0\.0%$/ })).toHaveCount(1);
 });

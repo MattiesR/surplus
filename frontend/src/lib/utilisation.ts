@@ -54,10 +54,10 @@ export function weekSpan(w: { start: string; end: string; week: WeekUse | null }
   return `${shortDay(w.start, locale)} – ${shortDay(w.end, locale)}${w.week?.current ? " (so far)" : ""}`;
 }
 
-/** "72%", or "≥ 72%" when nobody looked near the end of the week. */
+/** "72%", or "≥72%" when nobody looked near the end of the week. */
 export function usedText(week: WeekUse | null): string {
   if (!week) return "no readings";
-  return `${week.may_be_higher ? "≥ " : ""}${pct(week.used_pct)}`;
+  return `${week.may_be_higher ? "≥" : ""}${pct(week.used_pct)}`;
 }
 
 export function averageText(weeks: WeekUse[], average: number | null): string {
