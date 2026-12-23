@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Phase 6: the daily digest by e-mail (T-047) · 2026-12-23
+
+**Added**
+- A daily digest by e-mail (ADR 0041), with the same text as Telegram's. It is off until you run `surplus email setup` (mail
+  server and login, kept in `secrets.env`) and `surplus email digest 08:00`.
+  - Always encrypted, except to a mail server on this computer. The password is never logged or shown.
+  - Sent once a day. Temporary failures are retried for 2 hours; a refused login is not retried until the next day or until
+    you change the settings.
+  - Outbound only: replies are not read.
+- `surplus email setup|digest|test|status|off`.
+
 ## Unreleased — newer git in the agent container · 2026-12-23
 
 **Fixed**
