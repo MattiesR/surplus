@@ -13,6 +13,7 @@ from surplus.predictor.backtest import (
     V1,
     V1_STORED,
     V2,
+    V2_STORED,
     BacktestReport,
     ModelScore,
     backtest,
@@ -142,9 +143,13 @@ def test_stored_loss_scores_completed_slots_in_range() -> None:
     s = stored_loss(forecasts, obs, NOW + timedelta(minutes=7))
     assert s.model == V1_STORED and s.points == 1
     assert s.p50_loss == pytest.approx(0.5) and s.p90_loss == pytest.approx(0.1)
+    v2 = stored_loss(forecasts, obs, NOW, model=V2_STORED)
+    assert v2.model == V2_STORED and v2.points == 1 and v2.score == s.score
 
 
 def test_v2_better_needs_enough_points() -> None:
     few = BacktestReport("five_hour", NOW, NOW, 4, (ModelScore(V1, 1, 1, 10, 1), ModelScore(V2, 0, 0, 10, 1)))
     assert not few.v2_better
+    # A good live stretch of v2 never counts towards its promotion.
+    assert not with_stored(few, ModelScore(V2_STORED, 0, 0, 5000, 0)).v2_better
     assert with_stored(few, ModelScore(V1_STORED, None, None, 0, 0)).score(V1_STORED) is not None

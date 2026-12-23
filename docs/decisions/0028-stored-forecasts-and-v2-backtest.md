@@ -71,3 +71,15 @@ the plan had actually used.
   agents' hard stops, and this is bookkeeping.
 - No migration: `forecast_fit` already has the `model` column. The 8-week retention covers v2 too. `v1_stored`
   still reads only v1's rows; nothing scores the stored v2 rows yet.
+
+## Amendment (2026-12-23, T-090): the stored v2 forecasts are scored
+The daily backtest also scores the stored v2 rows, as `v2_stored`, the same way as `v1_stored`: the latest stored
+forecast per slot against the completed, observed slots of the last 4 weeks. The dashboard card shows it as "v2 as stored".
+- **Only when there is something to score.** A bucket without stored v2 forecasts in those 4 weeks gets no `v2_stored`
+  row, so the card does not change for a user who never promoted v2.
+- **It decides nothing.** The promotion gate (ADR 0029) and `v2_better` still read only `v1` and `v2`, which are
+  scored on the same slots. `v2_stored` covers only the time v2 was live and `v1_stored` all of it, so their
+  losses are not comparable. The card says so.
+- After v2 is demoted or held back, its last stored forecast still covers up to 5 hours that the plan forecast with v1.
+  Those slots are scored too: they measure v2's forecast, not what the plan used.
+- No migration: `forecast_backtest.model` is free text. A bucket with such rows stores one more row a day.

@@ -10,7 +10,8 @@ Protocol, the same for both models:
   sum. Lower is better. v2 "beats" v1 only with a lower sum over at least MIN_POINTS points.
 
 `stored_loss` scores the forecasts Surplus actually made and stored (the latest stored forecast per slot),
-so the live v1 can be checked without refitting.
+so the live models can be checked without refitting: `v1_stored`, and `v2_stored` for the time v2 was live.
+They cover different slots, so their losses do not compare v1 with v2, and `v2_better` ignores them.
 """
 
 from __future__ import annotations
@@ -48,7 +49,8 @@ V1_REFIT = timedelta(days=1)
 V2_REFIT = timedelta(weeks=1)
 MIN_POINTS = 500  # below this the comparison says nothing
 
-V1, V2, V1_STORED = "v1", "v2", "v1_stored"
+V1, V2 = "v1", "v2"
+V1_STORED, V2_STORED = "v1_stored", "v2_stored"
 
 
 def pinball(actual: float, predicted: float, q: float) -> float:
@@ -185,9 +187,10 @@ def stored_loss(
     observations: Iterable[SlotObservation],
     now: datetime,
     weeks: int = BACKTEST_WEEKS,
+    model: str = V1_STORED,
 ) -> ModelScore:
     """Pinball loss of stored forecasts `{slot_start: (p50, p90)}` against the observed slots of the last
-    `weeks` weeks before `now` (completed slots only)."""
+    `weeks` weeks before `now` (completed slots only). `model` names the score."""
     end = slot_floor(now)
     start = end - timedelta(weeks=weeks)
     actual: dict[datetime, float] = {}
@@ -200,7 +203,7 @@ def stored_loss(
         f = forecasts.get(s)
         if f is not None:
             losses.add(value, f[0], f[1])
-    return losses.score(V1_STORED, 0)
+    return losses.score(model, 0)
 
 
 def with_stored(report: BacktestReport, stored: ModelScore) -> BacktestReport:
