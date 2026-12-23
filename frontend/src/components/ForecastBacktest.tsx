@@ -6,6 +6,7 @@ import { bucketLabel, countdown, since } from "../lib/format";
 const NAMES: Record<string, string> = {
   v1: "v1 seasonal",
   v2: "v2 contextual",
+  v2_calendar: "v2 + calendar",
   v1_stored: "v1 as stored",
   v2_stored: "v2 as stored",
 };
@@ -19,15 +20,20 @@ export function loss(value: number | null | undefined): string {
 /** One line on what the backtest means for the forecast the plan uses (plan §6.2). */
 export function verdict(report: BucketBacktest, minPoints: number): string {
   const v1 = report.scores.find((s) => s.model === "v1");
-  const v2 = report.scores.find((s) => s.model === "v2");
+  const plain = report.scores.find((s) => s.model === "v2");
+  const busy = report.scores.find((s) => s.model === "v2_calendar");
+  // The better of the two is the v2 that may be live (ADR 0047).
+  const withCalendar = busy?.score != null && plain?.score != null && busy.score < plain.score;
+  const v2 = withCalendar ? busy : plain;
+  const name = withCalendar ? "v2 with your calendar" : "v2";
   if (!v1 || !v2 || v1.score == null || v2.score == null || v2.points < minPoints) {
     return `Not enough history to compare yet (${v2?.points ?? 0} of ${minPoints} points).`;
   }
   const change = ((v1.score - v2.score) / v1.score) * 100;
   if (report.v2_better) {
-    return `v2 beats v1 by ${change.toFixed(0)}%. The plan still uses v1 until v2 is promoted.`;
+    return `${name} beats v1 by ${change.toFixed(0)}%. The plan still uses v1 until v2 is promoted.`;
   }
-  return `v1 is as good or better (v2 ${change <= 0 ? "+" : "−"}${Math.abs(change).toFixed(0)}% loss). The plan keeps v1.`;
+  return `v1 is as good or better (${name} ${change <= 0 ? "+" : "−"}${Math.abs(change).toFixed(0)}% loss). The plan keeps v1.`;
 }
 
 /** How to read "v2 as stored", when there is one: it covers other slots than the rows above it. */
@@ -37,6 +43,22 @@ export function storedNote(report: BucketBacktest): string | null {
     "“v2 as stored” is what v2 really forecast while it was live. It covers only that time, " +
     "so compare v1 and v2 by the first two rows."
   );
+}
+
+/** What the calendar does for the forecast, or why it does nothing right now; null without a calendar. */
+export function calendarNote(data: Backtest): string | null {
+  const { configured, usable, error } = data.calendar;
+  if (!configured) return null;
+  if (error) {
+    return usable
+      ? `Your calendar could not be read just now: ${error}. Surplus uses what it read before.`
+      : `Your calendar is not used: ${error}.`;
+  }
+  if (!usable) return "Your calendar has not been read yet.";
+  if (!data.reports.some((r) => r.scores.some((s) => s.model === "v2_calendar"))) {
+    return "Your calendar is read. The next backtest shows whether it helps.";
+  }
+  return "“v2 + calendar” also knows when your calendar is busy. It replaces v2 only where its sum is lower.";
 }
 
 /** Whether "Run now" may be pressed, and why not: one backtest at a time, a few minutes apart. */
@@ -111,6 +133,7 @@ export function ForecastBacktestCard() {
           <span aria-hidden>▲</span> {(run.error ?? q.error)?.message}
         </p>
       )}
+      {data && calendarNote(data) && <p className="mb-3 text-xs muted">{calendarNote(data)}</p>}
       {data && data.reports.length === 0 && (
         <p className="text-sm muted">
           No backtest yet: it runs in the background shortly after Surplus starts, or press Run now.
