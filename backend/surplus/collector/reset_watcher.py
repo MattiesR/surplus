@@ -129,21 +129,20 @@ def reset_message_due(
     latest: Iterable[LimitReading],
     probed_at: datetime | None,
     last_message_at: datetime | None,
-    weekly_target: float,
     every: timedelta = RESET_MESSAGE_EVERY,
 ) -> tuple[str, ...]:
     """The buckets one short message should make Claude report a reset time for; empty = send nothing.
 
-    Nothing is sent within `every` of the previous message, or when the current week is already as full as
-    the user wants it: no agent could use the new window, and the message could spend paid extra usage.
+    Nothing is sent within `every` of the previous message, or while one of the plan's limits is used up:
+    Claude would refuse the message or bill it as paid extra usage. A limit whose window is over is not used
+    up any more, whatever its last reading says.
     """
     readings = list(latest)
     missing = unreported_resets(readings, probed_at)
     if not missing or (last_message_at is not None and now - last_message_at < every):
         return ()
-    week = next((r for r in readings if r.bucket == SEVEN_DAY), None)
-    if week is not None and week.used_pct >= weekly_target:
-        week_is_over = week.resets_at is not None and week.resets_at <= now
-        if not week_is_over:
-            return ()
-    return missing
+    used_up = any(
+        r.bucket in PLAN_BUCKETS and r.used_pct >= 100 and (r.resets_at is None or r.resets_at > now)
+        for r in readings
+    )
+    return () if used_up else missing

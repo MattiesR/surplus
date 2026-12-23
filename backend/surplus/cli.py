@@ -541,11 +541,12 @@ def reset_message(
     else:
         raise typer.BadParameter("use on or off")
     typer.echo(
-        "When Claude reports no reset time after a reset, Surplus sends one short Haiku message so that"
-        " automatic runs can go on: at most one an hour, and only when a task is ready to start."
+        "When Claude reports no reset time after a reset, Surplus sends one short Haiku message to get it,"
+        " also when automatic runs are off: at most one an hour. It costs a little quota and starts the"
+        " 5-hour window."
         if on
-        else "Surplus never sends a message of its own. After a reset, automatic runs may have to wait"
-        " until you use Claude."
+        else "Surplus never sends a message of its own. After a reset, the reset time may stay unknown and"
+        " automatic runs may have to wait until you use Claude."
     )
 
 

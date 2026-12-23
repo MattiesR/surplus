@@ -56,8 +56,8 @@ export function controlHeadline(c: ControlState, now: Date = new Date()): { tone
 /** What the "Ask Claude for the reset time" switch does, and how the last message went (ADR 0040). */
 export function resetMessageText(c: ControlState, now: Date = new Date()): string {
   const what = c.reset_message
-    ? "After a reset Claude may report no new reset time until it gets a message. Surplus then sends one short Haiku message, only when automatic runs are on and a task is ready, at most once an hour."
-    : "Off: after a reset, automatic runs may have to wait until you use Claude yourself.";
+    ? "After a reset Claude may report no new reset time until it gets a message. Surplus then sends one short Haiku message, also when automatic runs are off, at most once an hour. It costs a little quota and starts the 5-hour window."
+    : "Off: after a reset, the reset time may stay unknown and automatic runs may have to wait until you use Claude yourself.";
   if (!c.reset_message_at) return what;
   const failed = c.reset_message_error ? `, without success: ${c.reset_message_error}` : "";
   return `${what} Last sent ${since(c.reset_message_at, now)}${failed}.`;

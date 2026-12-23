@@ -95,8 +95,8 @@ from surplus.predictor.template import WorkingHours, template_for
 from surplus.preferences import (
     get_working_hours,
     last_reset_message,
+    reset_message_enabled,
     set_last_reset_message,
-    weekly_target,
 )
 
 log = structlog.get_logger(__name__)
@@ -228,15 +228,20 @@ class Collector:
             return snap
 
     def resets_to_ask(self) -> tuple[str, ...]:
-        """The buckets worth one message, because Claude reports no reset time for them (ADR 0040)."""
+        """The buckets worth one message, because Claude reports no reset time for them (ADR 0040).
+
+        Empty while the user has the message switched off. Nothing else about the user's settings matters:
+        automatic runs, a pause, quiet hours and the backlog do not hold it back.
+        """
         with self.sm() as session:
+            if not reset_message_enabled(session):
+                return ()
             probe = session.get(SourceStatusRow, "probe")
             return reset_watcher.reset_message_due(
                 self.clock.now(),
                 latest_readings(session),
                 probe.last_ok_at if probe else None,
                 last_reset_message(session)[0],
-                weekly_target(session),
             )
 
     async def ask_reset_time(self) -> bool:
@@ -259,7 +264,7 @@ class Collector:
             return False
         buckets = self.resets_to_ask()
         if not buckets:
-            return True  # the user's own message was first
+            return True  # the probe brought the answer, or the user just switched this off
         with self.sm.begin() as session:
             set_last_reset_message(session, now)
         log.info("reset_message.sending", buckets=list(buckets))
