@@ -1,5 +1,5 @@
 /**
- * The last few conversations with the chat (ADR 0040), kept in this browser. Each one has its own storage key, so
+ * The last few conversations with the chat (ADR 0041), kept in this browser. Each one has its own storage key, so
  * two open tabs never overwrite each other's conversations.
  */
 import { type ChatMessage, type ChatModel, finishAnswer } from "./chat";

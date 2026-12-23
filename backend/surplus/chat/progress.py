@@ -1,4 +1,4 @@
-"""How far a project is, in lines Claude can answer from (ADR 0040) — pure.
+"""How far a project is, in lines Claude can answer from (ADR 0041) — pure.
 
 The project the conversation is about gets the full picture with every question: goals, tasks, runs with what
 they reported, and what waits for the user. The wording keeps "an agent finished it" apart from "it is

@@ -202,7 +202,7 @@ def test_system_prompt_names_the_proposal_blocks() -> None:
     assert "```surplus-tasks:<project-id>" in SYSTEM_PROMPT
 
 
-# ---------------------------------------------------------------- progress of a project (ADR 0040)
+# ---------------------------------------------------------------- progress of a project (ADR 0041)
 
 
 @pytest.mark.parametrize(

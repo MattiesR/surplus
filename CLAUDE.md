@@ -58,7 +58,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   finished tasks out of the file, `next_id` counts on them.
 - Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals
-  (description, goals, and new backlog tasks: ADR 0039). Project progress (ADR 0040, `chat/progress.py`, pure) travels in the
+  (description, goals, and new backlog tasks: ADR 0039). Project progress (ADR 0041, `chat/progress.py`, pure) travels in the
   `<surplus_state>` block; chat history lives in the browser (`frontend/src/lib/chatHistory.ts`). The panel never opens by itself.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of

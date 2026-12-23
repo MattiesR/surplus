@@ -5,7 +5,7 @@
 **Added**
 - The chat can be about one project. Choose it at the top of the panel, or open the chat on the project's page. Claude then knows its
   goals, tasks, latest runs and their reports, what waits for your review and which questions are open, so you can ask "What is the
-  progress so far?" (ADR 0040). Without a project it knows how each of them is doing.
+  progress so far?" (ADR 0041). Without a project it knows how each of them is doing.
 - *History* lists your last 15 chats, to read or continue. They are kept in this browser only, and you can delete them.
 - Answers link to the runs, reviews and backlogs they mention.
 

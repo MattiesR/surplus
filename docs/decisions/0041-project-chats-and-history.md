@@ -1,4 +1,4 @@
-# 0040 — Chats about a project, and a short history
+# 0041 — Chats about a project, and a short history
 
 - Status: accepted · Date: 2026-12-23 · Extends ADR 0023, 0035 and 0039
 
