@@ -24,12 +24,20 @@ from sqlalchemy.orm import Session, sessionmaker
 from surplus import preferences
 from surplus.clock import Clock
 from surplus.collector.jsonl import UsageTag
-from surplus.collector.store import ingest_logs, insert_readings, latest_readings
+from surplus.collector.store import (
+    ingest_logs,
+    insert_readings,
+    latest_cost_model,
+    latest_readings,
+    other_usage,
+    run_usage,
+)
 from surplus.config import Paths, Settings
 from surplus.db.models import RunRow
 from surplus.domain.events import Event, EventBus
 from surplus.domain.models import FIVE_HOUR
 from surplus.optimizer import control
+from surplus.predictor.spend import run_spend
 from surplus.projects import repo
 from surplus.projects.backlog import Backlog, BacklogItem, Size
 from surplus.projects.registry import ProjectRegistry
@@ -38,7 +46,7 @@ from surplus.runner import gitops, prompt, report
 from surplus.runner.container import TOKEN_ENV, ContainerRuntime, RunContainerSpec, instance_id
 from surplus.runner.guard import Limits, budget_pct, over_limit
 from surplus.runner.state import ACTIVE, ExitReason, Rating, RunState, recover, transition
-from surplus.runner.stream import LogEntry, StreamState, handle_line, spent_pct
+from surplus.runner.stream import LogEntry, Rise, StreamState, handle_line, reading_rise
 
 log = structlog.get_logger(__name__)
 
@@ -1012,7 +1020,7 @@ class RunService:
             raise PreflightError([f"stopped before start: {live.stop_detail or live.stop_reason.value}"])
 
         # ---- running
-        before = {r.bucket: r.used_pct for r in self.latest_readings()}
+        before = {r.bucket: r for r in self.latest_readings()}
         self._update(run_id, state=S.RUNNING, started_at=self.clock.now())
         argv = [
             "claude",
@@ -1060,7 +1068,8 @@ class RunService:
             if (st.is_error or not st.finished)
             else ExitReason.COMPLETED
         )
-        spent = spent_pct(st, FIVE_HOUR, before.get(FIVE_HOUR))
+        rise = reading_rise(st, FIVE_HOUR, before.get(FIVE_HOUR))
+        spent = await asyncio.to_thread(self._spend, run_id, rise)
 
         # ---- wrapping up
         self._update(
@@ -1280,17 +1289,47 @@ class RunService:
         except (repo.ConflictError, InvalidDocumentError, ValueError) as exc:
             log.warning("run.backlog_update_failed", project=project_id, task=task.id, error=str(exc))
 
-    def _ingest_run_logs(self, run_id: int) -> None:
+    def _spend(self, run_id: int, rise: Rise | None) -> float | None:
+        """Estimated spend in points of the 5-hour window, from the run's own tokens (ADR 0045)."""
+        name = run_name(run_id)
+        try:
+            complete = self._ingest_run_logs(run_id)
+        except Exception:
+            log.exception("run.spend_ingest_failed", run=run_id)
+            complete = False
+        fit, own, others = None, [], []
+        if complete:  # missing tokens would make the run look cheaper than it was
+            with self.sm() as session:
+                fit = latest_cost_model(session, FIVE_HOUR)
+                own = run_usage(session, name)
+                others = other_usage(session, name, rise.start, rise.end) if rise else []
+        spend = run_spend(fit, own, others, rise.pct if rise else None)
+        log.info(
+            "run.spend_estimated",
+            run=run_id,
+            spent_pct=None if spend is None else round(spend.pct, 3),
+            source=None if spend is None else spend.source.value,
+            reading_rise=None if rise is None else rise.pct,
+            low_confidence=None if fit is None else fit.low_confidence,
+            events=len(own),
+            other_events=len(others),
+        )
+        return None if spend is None else spend.pct
+
+    def _ingest_run_logs(self, run_id: int) -> bool:
+        """Store the run's new usage events; False if a log could not be read."""
         row = self.get(run_id)
         root = self.run_dir(run_id) / "claude" / "projects"
         if root.is_dir():
-            ingest_logs(
+            stats = ingest_logs(
                 self.sm,
                 (root,),
                 self.clock,
                 UsageTag(run_id=run_name(run_id), project_id=row.project_id),
                 source_name="agent_log",
             )
+            return not stats.errors
+        return True
 
 
 def _recent_runs(runs_dir: Path) -> list[tuple[str, str]]:

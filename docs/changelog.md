@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — run spend and the manual/agent split use the fitted cost model (T-010) · 2026-12-23
+
+**Changed**
+- A run's spend is estimated from the run's own tokens with the fitted 5-hour cost model. While that fit is low-confidence, the
+  run gets its price-weighted share of how far the 5-hour reading rose. Your own Claude Code use and other runs at the same time
+  no longer count as its spend (ADR 0045).
+- "This week, by who used it" weighs tokens with the fitted weekly cost model once both the 5-hour and the weekly fit are
+  trustworthy. Until then it uses price ratios for the whole week, as before.
+
 ## Unreleased — the plan knows your quiet hours (T-035) · 2026-12-23
 
 **Changed**
