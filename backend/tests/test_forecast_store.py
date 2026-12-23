@@ -26,7 +26,7 @@ from surplus.config import Paths, Settings
 from surplus.db.models import ForecastFitRow, ForecastRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
-from surplus.predictor.backtest import BACKTEST_WEEKS, V1, V1_STORED, V2
+from surplus.predictor.backtest import BACKTEST_WEEKS, V1, V1_STORED, V2, V2_STORED
 from surplus.predictor.baseline import SLOT, SlotBasis, SlotForecast, SlotObservation
 from surplus.predictor.contextual import BoostConfig
 
@@ -124,6 +124,11 @@ def test_v2_forecasts_stay_apart_from_v1_and_are_pruned_too(
     score = report.score(V1_STORED) if report else None
     assert score is not None and score.points == 20
     assert score.p50_loss is not None and score.p50_loss < 1.0  # v2's 40% would lose about 20
+    live = report.score(V2_STORED) if report else None
+    assert live is not None and live.points == 20 and live.fits == 0
+    assert live.p50_loss is not None and live.p50_loss > 19.0
+    weekly = collector.backtest_report(SEVEN_DAY)  # v2 was never live there: no row
+    assert weekly is not None and weekly.score(V2_STORED) is None
 
     clock.advance(FORECAST_RETENTION)
     assert collector.prune_stored_forecasts() == 40
@@ -142,6 +147,19 @@ def test_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.M
         collector.backtest_boost = FAST
         collector.run_backtests()
         body = c.get("/api/forecast/backtest", headers=h).json()
+        # v2 goes live for a while: its stored forecasts get their own row.
+        used = [
+            SlotForecast(T0 + i * SLOT, FIVE_HOUR, 1.0, 2.0, SlotBasis.CONTEXTUAL)
+            for i in range(FORECAST_STORE_HORIZON // SLOT)
+        ]
+        assert collector.store_contextual_forecast(FIVE_HOUR, used) == 20
+        clock.advance(timedelta(hours=2))
+        history.extend(_obs(T0, T0 + timedelta(hours=2)))
+        collector.run_backtests()
+        later = c.get("/api/forecast/backtest", headers=h).json()
+    stored_v2 = later["reports"][0]["scores"][-1]
+    assert stored_v2["model"] == "v2_stored" and stored_v2["points"] == 8  # completed slots only
+    assert "live" in stored_v2["description"] and stored_v2["score"] is not None
     five = body["reports"][0]
     assert five["bucket"] == FIVE_HOUR and five["weeks"] == 4
     assert [s["model"] for s in five["scores"]] == ["v1", "v2", "v1_stored"]

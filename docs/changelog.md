@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — the backtest scores v2's live forecasts (T-090) · 2026-12-23
+
+**Added**
+- The Forecast backtest card has a "v2 as stored" row: how good the v2 forecasts were that Surplus made while v2 was live, over
+  the last 4 weeks (ADR 0028). It appears after the first daily backtest (or *Run now*) once v2 has been live. It covers only that
+  time, so whether v2 may be live is still decided by comparing v1 and v2 on the same slots.
+
 ## Unreleased — backend tests run in parallel (T-089) · 2026-12-23
 
 **Changed**

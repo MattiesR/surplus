@@ -23,7 +23,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   the last 48 h, and the simulator must stay at 0 incidents for target 100.
 - Forecast backtest (ADR 0028): v1 fits store their next 5 h (`forecast` table, kept 8 weeks); a daily backtest scores v1
   against the numpy v2 booster (`predictor/contextual.py`) by pinball loss over 4 weeks. While v2 is live, the plan stores
-  its next 5 h too (`model='v2'`, at most hourly; not scored yet).
+  its next 5 h too (`model='v2'`, at most hourly), scored as `v2_stored` (only the time v2 was live, so the gate ignores it).
 - v2 promotion path (ADR 0029): `ContextualForecaster` seam; a promoted v2 forecasts only the next 5 h, and only
   while it wins a fresh 4-week backtest (≥ 500 slots). Promotion is by hand (dashboard/API); `surplus forecast-model v1` demotes.
   ADR 0031: `collector/contextual.py` (`CollectorContextual`) connects r14's booster; backtests store the slots they

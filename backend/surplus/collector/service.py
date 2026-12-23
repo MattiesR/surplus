@@ -74,7 +74,15 @@ from surplus.domain.models import (
 )
 from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR, Conversion, weekly_per_five_measured
 from surplus.predictor.activity import RECENT_JUMP, Activity, ReadingRise, user_activity
-from surplus.predictor.backtest import BACKTEST_WEEKS, BacktestReport, backtest, stored_loss, with_stored
+from surplus.predictor.backtest import (
+    BACKTEST_WEEKS,
+    V2,
+    V2_STORED,
+    BacktestReport,
+    backtest,
+    stored_loss,
+    with_stored,
+)
 from surplus.predictor.baseline import SeasonalBaseline, SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.contextual import DEFAULT_BOOST, BoostConfig
 from surplus.predictor.cost_model import (
@@ -578,7 +586,8 @@ class Collector:
         return self.run_backtests()
 
     def run_backtests(self) -> list[BacktestReport]:
-        """Backtest v1 against v2 over the last 4 weeks, score the stored v1 forecasts, store the scores.
+        """Backtest v1 against v2 over the last 4 weeks, score the stored forecasts of both, store the
+        scores. v2 has stored forecasts only from when it was live; without any there is no `v2_stored` score.
 
         Raises `BacktestBusyError` if another backtest is running (one at a time, whoever started it)."""
         if not self._backtest_lock.acquire(blocking=False):
@@ -597,8 +606,12 @@ class Collector:
             _, template = self._template(bucket)
             report = backtest(bucket, obs, now, self.settings.tz(), template, boost=self.backtest_boost)
             with self.sm.begin() as session:
-                stored = stored_forecasts(session, bucket, now - timedelta(weeks=BACKTEST_WEEKS), now)
+                since = now - timedelta(weeks=BACKTEST_WEEKS)
+                stored = stored_forecasts(session, bucket, since, now)
                 report = with_stored(report, stored_loss(stored, obs, now))
+                stored_v2 = stored_forecasts(session, bucket, since, now, model=V2)
+                if stored_v2:
+                    report = with_stored(report, stored_loss(stored_v2, obs, now, model=V2_STORED))
                 save_backtest(session, report)
             log.info(
                 "forecast.backtest",

@@ -19,7 +19,7 @@ from surplus.collector.service import (
 )
 from surplus.domain.models import FIVE_HOUR
 from surplus.planning import PlanService
-from surplus.predictor.backtest import MIN_POINTS, V1, V1_STORED, V2
+from surplus.predictor.backtest import MIN_POINTS, V1, V1_STORED, V2, V2_STORED
 from surplus.predictor.promotion import ForecastModel
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
@@ -27,7 +27,8 @@ router = APIRouter(prefix="/api/forecast", tags=["forecast"])
 DESCRIPTIONS = {
     V1: "Seasonal baseline, refitted daily in the backtest",
     V2: "Contextual gradient-boosted model, refitted weekly in the backtest",
-    V1_STORED: "The forecasts Surplus actually made and stored",
+    V1_STORED: "The v1 forecasts Surplus actually made and stored",
+    V2_STORED: "The v2 forecasts Surplus actually made and stored, only from when v2 was live",
 }
 
 
