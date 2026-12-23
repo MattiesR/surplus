@@ -3460,6 +3460,19 @@
             "pattern": "^/[^\\s]*$",
             "title": "Page",
             "default": "/"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,99}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project",
+            "description": "The project this question is about; empty = the project of the page, if any"
           }
         },
         "type": "object",
