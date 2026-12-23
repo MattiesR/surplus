@@ -82,6 +82,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 
 ## Commands
 - `make install` · `make check` (ruff, ruff format, mypy --strict, tsc --strict, pytest, vitest) · `make e2e`
+- `make test-backend` runs pytest in parallel (xdist, one worker per usable CPU, max 8), so tests must not share ports, files or
+  order. `uv run pytest` runs them one by one; `make redteam` always does.
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.

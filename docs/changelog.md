@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — backend tests run in parallel (T-089) · 2026-12-23
+
+**Changed**
+- `make check` runs the backend tests with one worker per usable CPU (`pytest-xdist`), at most 8. In an agent container
+  with 2 CPUs they take about 2.5 minutes instead of 4.7. No test was removed. The worker count follows the container's
+  CPU limit, not the host's CPU count. `uv run pytest` and `make redteam` still run the tests one by one. Run
+  `make install` once to get the new package.
+- The log ingest speed test limits CPU time instead of elapsed time, so a busy computer cannot fail it.
+
 ## Unreleased — agents can run the browser tests · 2026-12-23
 
 **Added**
