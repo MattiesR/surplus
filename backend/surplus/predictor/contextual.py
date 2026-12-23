@@ -6,9 +6,12 @@ It forecasts the user's usage of one bucket per 15-min slot over the next few ho
 - the target slot's time of day and weekday (local time), how many slots ahead of the origin it is, and the
   origin's time of day;
 - the user's usage in the last 1 h, 4 h and 24 h before the origin;
-- this week's usage so far (since Monday 00:00 local) minus the average of past weeks at the same point.
+- this week's usage so far (since Monday 00:00 local) minus the average of past weeks at the same point;
+- whether the target's local date is a day off the user entered (`context.py`, ADR 0047).
 
-Not included yet: a holiday flag and a calendar busy/free signal (no data source for either).
+**Calendar.** With busy times from the user's calendar, a second P90 booster also sees whether the target slot
+is busy. The P90 is the higher of the two boosters, so a calendar only ever raises it (owner decision T-033
+Q3): neither a busy nor a free slot can fall below the forecast made without a calendar. The P50 ignores it.
 
 The booster is a small numpy implementation (no new dependency): depth-limited regression trees on binned
 features, fitted to the pinball-loss gradient, with each leaf set to the q-quantile of its residuals. It is
@@ -37,6 +40,7 @@ from surplus.predictor.baseline import (
     SlotObservation,
     slot_floor,
 )
+from surplus.predictor.context import NO_CONTEXT, ForecastContext
 
 FloatArray = npt.NDArray[np.float64]
 IntArray = npt.NDArray[np.int64]
@@ -51,7 +55,10 @@ FEATURES = (
     "last_4h",
     "last_24h",
     "week_vs_normal",
+    "day_off",
+    "calendar_busy",  # last: only the calendar booster sees it
 )
+N_BASE = len(FEATURES) - 1  # the features of the boosters that ignore the calendar
 SLOTS_PER_WEEK = 7 * SLOTS_PER_DAY
 PAST_WEEKS = 4  # weeks averaged for "normal" week-so-far usage
 
@@ -83,9 +90,16 @@ class UsageSeries:
     values: FloatArray
     observed: npt.NDArray[np.bool_]
     tz: tzinfo
+    context: ForecastContext = NO_CONTEXT  # days off and calendar, known for past and coming slots
 
     @classmethod
-    def build(cls, observations: Iterable[SlotObservation], end: datetime, tz: tzinfo = UTC) -> UsageSeries:
+    def build(
+        cls,
+        observations: Iterable[SlotObservation],
+        end: datetime,
+        tz: tzinfo = UTC,
+        context: ForecastContext = NO_CONTEXT,
+    ) -> UsageSeries:
         """Completed slots before `end` only; several observations of one slot are summed."""
         stop = slot_floor(end)
         by_slot: dict[datetime, float] = {}
@@ -101,7 +115,7 @@ class UsageSeries:
             i = int((s - first) / SLOT)
             values[i] = pct
             observed[i] = True
-        return cls(first, values, observed, tz)
+        return cls(first, values, observed, tz, context)
 
     def __len__(self) -> int:
         return len(self.values)
@@ -149,7 +163,9 @@ def feature_row(
     tod = local.hour * 4 + local.minute // 15
     # The origin's time of day lets one split read the lags in context ("nothing by 12:00" means a day off).
     origin_tod = (tod - lead) % SLOTS_PER_DAY
-    return [float(tod), float(local.weekday()), float(lead), float(origin_tod), *lags]
+    day_off = float(local.date() in series.context.days_off)
+    busy = float(slot_floor(target) in series.context.busy)
+    return [float(tod), float(local.weekday()), float(lead), float(origin_tod), *lags, day_off, busy]
 
 
 def training_set(
@@ -292,17 +308,23 @@ def fit_quantile_booster(
 
 @dataclass(frozen=True)
 class ContextualModel:
-    """Fitted v2 model for one bucket: P50 and P90 boosters over the same features."""
+    """Fitted v2 model for one bucket: P50 and P90 boosters over the same features, and with a calendar a P90
+    booster that also sees the busy times."""
 
     bucket: str
     fitted_at: datetime
     n_samples: int
     p50: QuantileBooster
     p90: QuantileBooster
+    p90_calendar: QuantileBooster | None = None
 
     def predict(self, x: FloatArray) -> tuple[FloatArray, FloatArray]:
-        lo, hi = self.p50.predict(x), self.p90.predict(x)
-        return np.minimum(lo, hi), hi
+        base = x[:, :N_BASE]
+        lo, hi = self.p50.predict(base), self.p90.predict(base)
+        lo = np.minimum(lo, hi)
+        if self.p90_calendar is not None:
+            hi = np.maximum(hi, self.p90_calendar.predict(x))  # the calendar only raises the P90
+        return lo, hi
 
 
 def fit_contextual(
@@ -311,12 +333,16 @@ def fit_contextual(
     """Fit on the targets before `until` (the fit time); the series may extend past it."""
     end = min(series.index(until), len(series))
     x, y = training_set(series, end, config)
+    base = x[:, :N_BASE]
+    # Without a busy slot among the samples there is nothing to learn from the calendar.
+    learn_calendar = len(y) > 0 and bool(x[:, N_BASE].any())
     return ContextualModel(
         bucket,
         ensure_utc(until),
         len(y),
-        fit_quantile_booster(x, y, P50, config),
-        fit_quantile_booster(x, y, P90, config),
+        fit_quantile_booster(base, y, P50, config),
+        fit_quantile_booster(base, y, P90, config),
+        fit_quantile_booster(x, y, P90, config) if learn_calendar else None,
     )
 
 
@@ -336,6 +362,7 @@ def forecast_slots(
             np.concatenate((series.values, np.zeros(oi - len(series)))),
             np.concatenate((series.observed, np.zeros(oi - len(series), dtype=np.bool_))),
             series.tz,
+            series.context,
         )
     cum = series.cumulative()
     lags = origin_features(series, cum, oi) if oi >= 0 else (0.0, 0.0, 0.0, 0.0)

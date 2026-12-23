@@ -2509,6 +2509,149 @@
         }
       }
     },
+    "/api/forecast/context": {
+      "get": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Get Context",
+        "description": "What v2 knows about your days: days off and calendar busy times.",
+        "operationId": "get_context_api_forecast_context_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastContextOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/forecast/days-off": {
+      "post": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Add Days Off",
+        "description": "Tell v2 about days off, past or coming. They do not start or stop agents: that is holiday mode.",
+        "operationId": "add_days_off_api_forecast_days_off_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayRangeModel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastContextOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Remove Days Off",
+        "operationId": "remove_days_off_api_forecast_days_off_delete",
+        "parameters": [
+          {
+            "name": "first_day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "First Day"
+            }
+          },
+          {
+            "name": "last_day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Last Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastContextOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/forecast/calendar/refresh": {
+      "post": {
+        "tags": [
+          "forecast"
+        ],
+        "summary": "Refresh Calendar",
+        "description": "Fetch your calendar now and keep only its busy times. Surplus never fetches it by itself. After a\nfailed fetch the busy times of the last one stay.",
+        "operationId": "refresh_calendar_api_forecast_calendar_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForecastContextOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "no calendar link stored"
+          },
+          "502": {
+            "description": "the fetch failed"
+          }
+        }
+      }
+    },
     "/api/export": {
       "get": {
         "tags": [
@@ -3624,6 +3767,61 @@
         ],
         "title": "BucketVerdictOut"
       },
+      "CalendarOut": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "description": "a calendar link is stored; the link itself is never returned"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At",
+            "description": "when you last fetched it; it never updates by itself"
+          },
+          "covers_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Covers Until",
+            "description": "busy times are known up to here"
+          },
+          "busy_hours_next_week": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Busy Hours Next Week",
+            "description": "busy hours in the coming 7 days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "fetched_at",
+          "covers_until",
+          "busy_hours_next_week"
+        ],
+        "title": "CalendarOut"
+      },
       "ChatIn": {
         "properties": {
           "message": {
@@ -4300,6 +4498,28 @@
         ],
         "title": "CreateProjectIn"
       },
+      "DayRangeModel": {
+        "properties": {
+          "first_day": {
+            "type": "string",
+            "format": "date",
+            "title": "First Day",
+            "description": "local date, included"
+          },
+          "last_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Day",
+            "description": "local date, included"
+          }
+        },
+        "type": "object",
+        "required": [
+          "first_day",
+          "last_day"
+        ],
+        "title": "DayRangeModel"
+      },
       "DecisionOut": {
         "properties": {
           "heading": {
@@ -4435,6 +4655,31 @@
           "json"
         ],
         "title": "ExportFormat"
+      },
+      "ForecastContextOut": {
+        "properties": {
+          "days_off": {
+            "items": {
+              "$ref": "#/components/schemas/DayRangeModel"
+            },
+            "type": "array",
+            "title": "Days Off"
+          },
+          "calendar": {
+            "$ref": "#/components/schemas/CalendarOut"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days_off",
+          "calendar",
+          "timezone"
+        ],
+        "title": "ForecastContextOut"
       },
       "ForecastModelIn": {
         "properties": {

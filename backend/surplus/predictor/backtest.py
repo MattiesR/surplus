@@ -5,7 +5,8 @@ Protocol, the same for both models:
   whose forecast sets agents' hard stops. Every observed target slot before `now` counts once per origin.
 - **No look-ahead**: v1 (seasonal baseline) is refitted at the start of every day on the observations before
   it; v2 (contextual booster) at the start of every week, because fitting it costs more. v2's lag features
-  are taken at the origin, which is known when the forecast is made.
+  are taken at the origin, which is known when the forecast is made. Exception: days off and calendar are
+  used as they are known today, also for past origins (ADR 0047).
 - **Score**: the mean pinball loss at q = 0.5 and q = 0.9 (in percentage points of the bucket), and their
   sum. Lower is better. v2 "beats" v1 only with a lower sum over at least MIN_POINTS points.
 
@@ -32,6 +33,7 @@ from surplus.predictor.baseline import (
     fit_baseline,
     slot_floor,
 )
+from surplus.predictor.context import NO_CONTEXT, ForecastContext
 from surplus.predictor.contextual import (
     DEFAULT_BOOST,
     HORIZON_SLOTS,
@@ -121,12 +123,14 @@ def backtest(
     template: Sequence[float] | None = None,
     weeks: int = BACKTEST_WEEKS,
     boost: BoostConfig = DEFAULT_BOOST,
+    context: ForecastContext = NO_CONTEXT,
 ) -> BacktestReport:
-    """v1 against v2 on the observations, with origins over the `weeks` weeks before `now`."""
+    """v1 against v2 on the observations, with origins over the `weeks` weeks before `now`. v2 also sees the
+    user's days off and calendar, as the live model does."""
     now = ensure_utc(now)
     end = slot_floor(now)
     start = end - timedelta(weeks=weeks)
-    series = UsageSeries.build(observations, end, tz)
+    series = UsageSeries.build(observations, end, tz, context)
     cum = series.cumulative()
 
     v1_models: dict[datetime, SeasonalBaseline] = {}

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from collections.abc import Collection
+from datetime import date, datetime, timedelta
 from typing import Literal, get_args
 
 from sqlalchemy.orm import Session
@@ -13,6 +14,13 @@ from surplus.db.models import SettingRow
 from surplus.optimizer.budget import DEFAULT_WEEKLY_TARGET, MIN_WEEKLY_TARGET
 from surplus.optimizer.quiet import Holiday
 from surplus.phone import valid_host
+from surplus.predictor.context import (
+    MAX_DAYS_OFF,
+    BusySpan,
+    Calendar,
+    day_ranges,
+    merge_spans,
+)
 from surplus.predictor.promotion import ForecastModel
 from surplus.predictor.template import WorkingHours, parse_working_hours
 
@@ -323,4 +331,73 @@ def clear_phone_host(session: Session) -> bool:
     if row is None:
         return False
     session.delete(row)
+    return True
+
+
+DAYS_OFF_KEY = "days_off"
+
+
+def get_days_off(session: Session) -> frozenset[date]:
+    """The local dates the user marked as days off for the v2 forecast (ADR 0047), past ones included."""
+    row = session.get(SettingRow, DAYS_OFF_KEY)
+    if row is None:
+        return frozenset()
+    try:
+        ranges = [(date.fromisoformat(a), date.fromisoformat(b)) for a, b in json.loads(row.value_json)]
+        # Neighbouring days are stored as one range, which may be longer than one the user may enter.
+        return frozenset(a + timedelta(days=i) for a, b in ranges for i in range((b - a).days + 1))
+    except (TypeError, ValueError, OverflowError):
+        return frozenset()  # hand-edited and unreadable: no days off, the forecast without them
+
+
+def set_days_off(session: Session, days: Collection[date]) -> frozenset[date]:
+    """Replace the whole list."""
+    if len(days) > MAX_DAYS_OFF:
+        raise ValueError(f"at most {MAX_DAYS_OFF} days off")
+    value = json.dumps([[r.first.isoformat(), r.last.isoformat()] for r in day_ranges(days)])
+    session.merge(SettingRow(key=DAYS_OFF_KEY, value_json=value))
+    return frozenset(days)
+
+
+CALENDAR_KEY = "calendar_busy"
+
+
+def get_calendar(session: Session) -> Calendar | None:
+    """The busy times of the last calendar fetch (ADR 0047); None before the first one."""
+    row = session.get(SettingRow, CALENDAR_KEY)
+    if row is None:
+        return None
+    try:
+        data = json.loads(row.value_json)
+        fetched_at, start, end = (_utc(data[k]) for k in ("fetched_at", "start", "end"))
+        spans = tuple(BusySpan(_utc(a), _utc(b)) for a, b in data["spans"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return Calendar(fetched_at, start, end, merge_spans(spans, start, end))
+
+
+def _utc(iso: str) -> datetime:
+    return ensure_utc(datetime.fromisoformat(iso))
+
+
+def set_calendar(session: Session, calendar: Calendar) -> Calendar:
+    """Only times are stored: nothing else from the calendar reaches the database."""
+    value = json.dumps(
+        {
+            "fetched_at": calendar.fetched_at.isoformat(),
+            "start": calendar.start.isoformat(),
+            "end": calendar.end.isoformat(),
+            "spans": [[s.start.isoformat(), s.end.isoformat()] for s in calendar.spans],
+        }
+    )
+    session.merge(SettingRow(key=CALENDAR_KEY, value_json=value))
+    return calendar
+
+
+def clear_calendar(session: Session) -> bool:
+    row = session.get(SettingRow, CALENDAR_KEY)
+    if row is None:
+        return False
+    session.delete(row)
+    session.flush()
     return True
