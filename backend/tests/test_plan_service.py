@@ -208,7 +208,7 @@ def test_the_sweep_start_does_not_move_while_the_week_runs_out(
     with sm.begin() as s:
         preferences.set_quiet_hours(s, "thu 0-24; fri 0-24")  # 45 of the last 48 h
     early = svc.current().plan
-    assert early is not None and early.sweep == timedelta(hours=69) and early.weekly.cap == 100
+    assert early is not None and early.sweep == timedelta(hours=65) and early.weekly.cap == 100
     clock.advance(timedelta(hours=30))
     later = svc.current().plan
     assert later is not None and later.sweep == early.sweep

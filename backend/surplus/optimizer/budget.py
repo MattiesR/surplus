@@ -32,7 +32,7 @@ WEEKLY_PER_FIVE_PRIOR = 0.2  # a full 5-h window = 20% of the week: assumes a sm
 SWEEP = timedelta(hours=48)  # the end-of-week sweep (plan §7.2.3)
 # When quiet hours or holiday mode close most of those 48 h, the sweep starts early enough to have SWEEP_OPEN
 # of open time in it, but never more than MAX_SWEEP before the reset (ADR 0047).
-SWEEP_OPEN = timedelta(hours=24)
+SWEEP_OPEN = timedelta(hours=20)
 MAX_SWEEP = timedelta(hours=96)
 SWEEP_FLOOR = 0.25  # the weekly reserve never shrinks below a quarter of itself
 BACKLOAD = 1.0  # the window just before the weekly reset weighs (1 + BACKLOAD) x the current one

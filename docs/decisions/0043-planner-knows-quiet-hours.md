@@ -51,5 +51,6 @@ Try it: `surplus simulate --target 100 --weeks 2 --quiet-hours 'mon-sun 18-24; m
 - Work moves to earlier windows when the end of the week is closed, so agents are busier in the open hours.
 - The weekly cap still only rises above 90 in the last 48 h (ADR 0021). When most of those are closed, the
   week can end below a target of 100; the plan then says how much will go unused.
+  ADR 0047 lets the sweep start earlier in that case.
 - The open share assumes agents spend evenly over a window. The plan is recomputed all the time, so an error
   only shifts work between windows; the window's own limits always hold.

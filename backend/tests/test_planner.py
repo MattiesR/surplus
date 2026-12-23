@@ -259,18 +259,18 @@ def closed(*spans: tuple[float, float]) -> list[BlockedSpan]:
     [
         ([], 48),
         ([(30, 10)], 48),  # 28 of the last 48 h are open: enough
-        ([(40, 16)], 48),  # exactly half is open
-        ([(40, 10)], 54),  # 10 h open after it, so 14 more before it
-        ([(44, 0)], 68),
-        ([(60, 50), (44, 0)], 78),  # an earlier closed stretch does not count as open time either
-        ([(72, 0)], 96),
+        ([(40, 12)], 48),  # exactly 20 h are open
+        ([(40, 10)], 50),  # 18 h are open: 10 after it and 8 before it, so 2 more
+        ([(44, 0)], 64),
+        ([(60, 50), (44, 0)], 74),  # an earlier closed stretch does not count as open time either
+        ([(72, 0)], 92),
         ([(80, 0)], 96),  # never more than 96 h
         ([(120, 0)], 96),
         ([(130, -10)], 96),  # goes on past the reset
         ([(120, 100)], 48),  # closed long before the end of the week: no reason to start early
     ],
 )
-def test_the_sweep_starts_early_enough_for_24_open_hours(
+def test_the_sweep_starts_early_enough_for_20_open_hours(
     spans: list[tuple[float, float]], hours: float
 ) -> None:
     assert sweep_length(RESET, closed(*spans), BudgetConfig()) == timedelta(hours=hours)
@@ -278,7 +278,7 @@ def test_the_sweep_starts_early_enough_for_24_open_hours(
 
 def test_an_early_sweep_raises_the_cap_and_shrinks_the_reserve_step_by_step() -> None:
     cfg = BudgetConfig.for_target(100)
-    blocked = closed((44, 0))  # the sweep starts 68 h before the reset
+    blocked = closed((44, 0))  # the sweep starts 64 h before the reset
 
     def at(hours: float, spans: list[BlockedSpan] = blocked) -> WeeklyBudget:
         now = RESET - timedelta(hours=hours)
@@ -295,12 +295,12 @@ def test_an_early_sweep_raises_the_cap_and_shrinks_the_reserve_step_by_step() ->
             )
         ).weekly
 
-    before, early, usual = at(69), at(51), at(51, [])
+    before, early, usual = at(65), at(51), at(51, [])
     assert before.cap == usual.cap == 90 and before.reserve == usual.reserve == 10
-    assert early.cap == 100 and early.reserve == pytest.approx(10 * 51 / 68)
+    assert early.cap == 100 and early.reserve == pytest.approx(10 * 51 / 64)
     assert early.surplus > usual.surplus
     said = (
-        "sweep started 68 h before the reset instead of 48 h: most of the last 48 h are closed (quiet hours)"
+        "sweep started 64 h before the reset instead of 48 h: most of the last 48 h are closed (quiet hours)"
     )
     assert any(said in r for r in early.reasons)
     assert not any("instead of" in r for r in (*before.reasons, *usual.reasons))

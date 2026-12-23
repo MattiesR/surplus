@@ -20,7 +20,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Plan §16 answered (ADR 0015): project model for auto runs, working hours mon-fri 09-18 (`surplus hours`),
   Telegram for Phase 6, no apt in agent containers.
 - Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
-  the last 48 h, and the simulator must stay at 0 incidents for target 100.
+  the last 48 h, and the simulator must stay at 0 incidents for target 100. When quiet hours or a holiday close most of
+  those, the sweep starts earlier, at most 96 h before the reset (ADR 0047, `planner.sweep_length`).
 - Forecast backtest (ADR 0028): v1 fits store their next 5 h (`forecast` table, kept 8 weeks); a daily backtest scores v1
   against the numpy v2 booster (`predictor/contextual.py`) by pinball loss over 4 weeks. While v2 is live, the plan stores
   its next 5 h too (`model='v2'`, at most hourly), scored as `v2_stored` (only the time v2 was live, so the gate ignores it).
