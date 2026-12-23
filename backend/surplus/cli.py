@@ -991,7 +991,8 @@ def target(
         float | None, typer.Argument(help="50-100; omit to show the current target", min=50, max=100)
     ] = None,
 ) -> None:
-    """How full your week may end (default 90). Above 90 applies only in the last 48 h before the reset."""
+    """How full your week may end (default 90). Above 90 applies only in the last 48 h before the reset
+    (from up to 96 h before it when quiet hours or holiday mode close most of those)."""
     from surplus import preferences
 
     if pct is None:
@@ -999,7 +1000,8 @@ def target(
     else:
         value = _with_session(lambda s: preferences.set_weekly_target(s, pct))
     extra = (
-        f" Agents may fill the week up to 90% until 48 h before the reset, then up to {value:.0f}%,"
+        f" Agents may fill the week up to 90% until 48 h before the reset (earlier, at most 96 h, when quiet"
+        f" hours or holiday mode close most of those 48 h), then up to {value:.0f}%,"
         " always after what Surplus expects you to use and a small reserve."
         if value > 90
         else " This is the weekly hard stop for agent runs all week."

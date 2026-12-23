@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -125,6 +125,24 @@ def test_planning_around_quiet_hours_fills_the_week_without_incidents(name: str)
     assert aware.utilisation > unaware.utilisation + 0.03, (aware.summary(), unaware.summary())
     busy = simulate(PROFILES[name], replace(cfg, parallel=4, while_active=True))
     assert busy.incidents == [], busy.summary()
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_an_early_sweep_fills_a_week_that_ends_closed(name: str) -> None:
+    """ADR 0047: agents may not work in the last 48 h before the Wednesday reset. A sweep that starts earlier
+    still gets the week fuller than one that waits for those 48 h, and nobody is blocked. With 4 runs at once
+    the irregular user is blocked for one slot on a Friday, five days before the reset, with either sweep (the
+    known gap in ADR 0043): there the early sweep must not add anything."""
+    t100 = BudgetConfig.for_target(100)
+    waits = replace(t100, sweep_open=timedelta(0))
+    cfg = SimConfig(weeks=2, budget=t100, quiet_hours="mon 20-24; tue 0-24; wed 0-24")
+    early, late = simulate(PROFILES[name], cfg), simulate(PROFILES[name], replace(cfg, budget=waits))
+    assert early.incidents == [], early.summary()
+    assert early.utilisation > late.utilisation + 0.01, (early.summary(), late.summary())
+    four = replace(cfg, parallel=4, while_active=True)
+    busy, busy_late = simulate(PROFILES[name], four), simulate(PROFILES[name], replace(four, budget=waits))
+    assert busy.incidents == busy_late.incidents, busy.summary()
+    assert all(i.bucket == "five_hour" for i in busy.incidents)
 
 
 def test_no_agent_work_when_every_hour_is_quiet() -> None:

@@ -80,7 +80,7 @@ Useful commands:
 | `surplus status` | Current usage and reset times |
 | `surplus hours "mon-fri 09:00-18:00"` | Your usual working hours, a starting point until Surplus has history |
 | `surplus auto on\|off` | Turn automatic agent runs on or off |
-| `surplus target 100` | How full the week may end (default 90; above 90 only in the last 48 h) |
+| `surplus target 100` | How full the week may end (default 90; above 90 only in the last 48 h, or from up to 96 h before the reset when quiet hours close most of those) |
 | `surplus pause 4h` / `surplus resume` | Pause and resume all agent runs |
 | `surplus export my-folder` | Write your limit readings, the hourly usage split and your runs as CSV (`--format json` for JSON) |
 | `surplus link` | Print a sign-in link for a normal browser tab |

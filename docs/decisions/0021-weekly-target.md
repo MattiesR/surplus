@@ -1,6 +1,6 @@
 # 0021 — Weekly target: let agents fill the week up to 100%
 
-- Status: accepted · Date: 2026-11-26
+- Status: accepted · Date: 2026-11-26 · Extended by ADR 0047 (an earlier sweep when the last 48 h are mostly closed)
 
 ## Context
 The planner stopped agents at 90% of the weekly limit (ADR 0012), and in the last hours the reserve never went

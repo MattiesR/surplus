@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — the end-of-week sweep can start earlier (T-102) · 2026-12-23
+
+**Changed**
+- When quiet hours or holiday mode leave agents less than 20 of the last 48 h before the weekly reset, they may start filling
+  the week up to your target earlier: from the moment that gives them 20 open hours, at most 96 h before the reset (ADR 0047).
+  Otherwise nothing changes. In simulations such weeks end 0.5 to 3 points fuller. The plan says when the sweep started early, and why.
+
 ## Unreleased — the backtest scores v2's live forecasts (T-090) · 2026-12-23
 
 **Added**

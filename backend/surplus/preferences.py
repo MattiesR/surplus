@@ -69,7 +69,8 @@ WEEKLY_TARGET_KEY = "weekly_target"
 
 
 def weekly_target(session: Session) -> float:
-    """How full the week may end, in % (ADR 0021): 90 by default; above 90 only in the last 48 hours."""
+    """How full the week may end, in % (ADR 0021): 90 by default; above 90 only in the end-of-week sweep
+    (the last 48 hours, or earlier when most of those are closed: ADR 0047)."""
     row = session.get(SettingRow, WEEKLY_TARGET_KEY)
     if row is None:
         return DEFAULT_WEEKLY_TARGET

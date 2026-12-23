@@ -25,15 +25,15 @@ from __future__ import annotations
 
 import bisect
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 from surplus.clock import FakeClock
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.optimizer.budget import BudgetConfig, usage_trend, weekly_cap
 from surplus.optimizer.guard_rails import PLAN_EMPTY_PCT
-from surplus.optimizer.planner import PlanInputs, plan
-from surplus.optimizer.quiet import blocked_spans
+from surplus.optimizer.planner import PlanInputs, plan, sweep_length
+from surplus.optimizer.quiet import BlockedSpan, blocked_spans
 from surplus.predictor.baseline import SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.confidence import ConfidenceInputs, confidence
 from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
@@ -149,7 +149,10 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
     # Agents only plan next to an active user when they may work: runs already going, or while-active.
     budget = cfg.budget.sharing_while_active()
     quiet = parse_working_hours(cfg.quiet_hours) if cfg.quiet_hours else None
-    blocked = blocked_spans(start, end, UTC, quiet, None)
+    closed = blocked_spans(start, end, UTC, quiet, None)  # the whole simulation
+    planned_closed: list[BlockedSpan] = []  # what the planner knows of the current week
+    sweep = budget.sweep
+    closed_i = 0
 
     for i in range(n):
         t = start + i * SLOT
@@ -159,6 +162,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
         if t >= next_five:
             five_used = agent_window = 0.0
             next_five += timedelta(hours=5)
+        new_week = i == 0 or t >= next_week
         if t >= next_week:
             if next_week > eval_start:
                 result.weeks.append(WeekStats(next_week - timedelta(weeks=1), user_week, agent_week_total))
@@ -175,8 +179,14 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
             history_days = b5.history_days
             history = UsageHistory.build(obsw)
         # ---- dispatcher (agents only after the warm-up)
-        blocked = blocked[1:] if blocked and blocked[0].end <= t else blocked
-        quiet_now = bool(blocked) and blocked[0].start <= t
+        if new_week:
+            week_start = next_week - timedelta(weeks=1)
+            if cfg.plan_quiet:
+                planned_closed = [b for b in closed if b.end > week_start and b.start < next_week]
+            sweep = sweep_length(next_week, planned_closed, budget)
+        while closed_i < len(closed) and closed[closed_i].end <= t:
+            closed_i += 1
+        quiet_now = closed_i < len(closed) and closed[closed_i].start <= t
         if quiet_now:
             result.quiet_stops += len(runs)
             runs = []
@@ -218,7 +228,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                     )
                     if cfg.span_need
                     else None,
-                    blocked=[b for b in blocked if b.start < next_week] if cfg.plan_quiet else (),
+                    blocked=planned_closed,
                 )
             )
             if runs and p.allowed_now < PLAN_EMPTY_PCT:
@@ -236,7 +246,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                 run.shared = True
                 result.runs_through_activity += 1
         # ---- guard rails: hard stops (the kill switch only blocks starts: the dispatcher above)
-        week_cap = weekly_cap(next_week - t, cfg.budget)
+        week_cap = weekly_cap(next_week - t, replace(cfg.budget, sweep=sweep))
         if runs and (five_used >= cfg.budget.max_five_hour_pct or weekly_used >= week_cap):
             result.hard_stops += len(runs)
             runs = []

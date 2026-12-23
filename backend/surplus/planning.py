@@ -19,7 +19,13 @@ from surplus.collector.reset_watcher import project_reset
 from surplus.collector.service import Collector
 from surplus.collector.store import latest_readings
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
-from surplus.optimizer.budget import BudgetConfig, Conversion, usage_trend, weekly_per_five_from_fits
+from surplus.optimizer.budget import (
+    MAX_SWEEP,
+    BudgetConfig,
+    Conversion,
+    usage_trend,
+    weekly_per_five_from_fits,
+)
 from surplus.optimizer.planner import Plan, PlanInputs, anchor_drift, plan
 from surplus.optimizer.quiet import blocked_spans
 from surplus.predictor.baseline import SlotBasis, SlotForecast
@@ -232,6 +238,8 @@ class PlanService:
         trend = self._trend(weekly_reset, history, quantile)
         activity = self.collector.activity()
         budget = BudgetConfig.for_target(target)
+        # From before the earliest sweep start, so the sweep does not move while the week runs out (ADR 0047).
+        closed_from = min(now, weekly_reset - MAX_SWEEP)
         p = plan(
             PlanInputs(
                 now=now,
@@ -247,7 +255,9 @@ class PlanService:
                 weekly_trend=trend,
                 config=budget.sharing_while_active() if while_active or agents_running else budget,
                 weekly_need=need,
-                blocked=blocked_spans(now, weekly_reset, self.collector.settings.tz(), quiet, holiday),
+                blocked=blocked_spans(
+                    closed_from, weekly_reset, self.collector.settings.tz(), quiet, holiday
+                ),
             )
         )
         drift = anchor_drift(self._previous, five.resets_at)
@@ -272,6 +282,7 @@ class PlanService:
             forecast_risk=risk,
             weekly_need=None if need is None else round(need, 2),
             weekly_cap=p.weekly.cap,
+            sweep_hours=round(p.sweep / HOUR, 1),
             blocked_now=p.blocked_now,
             open_hours=round(sum((w.end - w.start) / HOUR * w.open_share for w in p.windows), 1),
             near_term={c.bucket: c.live.value for c in (near5, nearw)},
