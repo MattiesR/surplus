@@ -440,6 +440,7 @@ def test_a_question_about_a_project_brings_its_progress(make_client: MakeClient,
 
     assert "about project other" in ask(page="/projects/other")  # else the page decides
     assert "This conversation is about" not in ask(page="/")
+    assert "This conversation is about" not in ask(project="", page="/projects/other")
     assert "project gone, which is not in Surplus any more" in ask(project="gone")
     assert client.post("/api/chat", json={"message": "x", "project": "../etc"}).status_code == 422
 

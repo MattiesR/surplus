@@ -33,8 +33,11 @@ test("help chat: ask on a project page, apply the drafted goals, undo", async ({
   await expect(chat.getByRole("button", { name: "Apply to goals.md" })).toBeVisible();
   expect(readFileSync(goalsFile, "utf8")).toBe(before);
 
-  // The conversation survives a reload; the panel stays open.
+  // The conversation survives a reload, but the panel waits until it is asked for.
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Chat Target" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Ask about Surplus" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByRole("region", { name: "Ask about Surplus" }).getByText("Here is a draft.")).toBeVisible();
 });
 
@@ -62,5 +65,36 @@ test("help chat: add drafted tasks to the backlog, once", async ({ page }) => {
   expect(backlog()).not.toContain("PNG");
 
   await page.reload();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: /Read a CSV file/ })).toBeDisabled();
+});
+
+test("chat about a project from any page, find it back in the history, follow a link", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const csrf = (await page.context().cookies()).find((c) => c.name === "surplus_csrf")!.value;
+  const created = await page.request.post("/api/projects", {
+    headers: { "x-csrf-token": csrf },
+    data: { name: "Progress Target", description: "Plots things." },
+  });
+  expect(created.status()).toBe(201);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const chat = page.getByRole("region", { name: "Ask about Surplus" });
+  await chat.getByLabel("What the chat is about").selectOption({ label: "Progress Target" });
+  await chat.getByRole("button", { name: "What is the progress so far?" }).click();
+  await expect(chat.getByText("Nothing is merged yet.")).toBeVisible();
+
+  await chat.getByRole("button", { name: "New chat" }).click();
+  await expect(chat.getByText("Nothing is merged yet.")).toHaveCount(0);
+  await chat.getByRole("button", { name: "History" }).click();
+  await chat.getByRole("button", { name: /^What is the progress so far\? Progress Target/ }).click();
+  await chat.getByRole("link", { name: "backlog" }).click();
+  await expect(page).toHaveURL(/\/projects\/progress-target\/backlog$/);
+  await expect(chat).toBeVisible();
+
+  // On a phone the chat covers the page, so a link uncovers it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await chat.getByRole("link", { name: "backlog" }).click();
+  await expect(chat).toHaveCount(0);
 });

@@ -1284,7 +1284,7 @@ export interface components {
             page: string;
             /**
              * Project
-             * @description The project this question is about; empty = the project of the page, if any
+             * @description The project this question is about; empty = no project, null = the project of the page
              */
             project?: string | null;
         };

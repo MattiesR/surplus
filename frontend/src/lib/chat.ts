@@ -158,15 +158,22 @@ export function diffLines(before: string, after: string): DiffLine[] {
 }
 
 export const SUGGESTIONS = [
-  "How does Surplus decide how much an agent may use right now?",
-  "What exactly happens when I press Pause?",
+  "How are my projects doing?",
+  "What is waiting for me?",
   "Why is no automatic run starting?",
+  "How does Surplus decide how much an agent may use right now?",
 ];
 
-export function projectSuggestions(projectId: string): string[] {
-  return [
-    `Improve the description of project ${projectId}`,
-    `Write goals with acceptance criteria for project ${projectId}`,
-    `Suggest the next tasks for project ${projectId}`,
-  ];
+export const PROJECT_SUGGESTIONS = [
+  "What is the progress so far?",
+  "What did the last runs do, and what should I review?",
+  "What is still needed to reach the goals?",
+  "Suggest the next tasks",
+  "Improve the description and goals",
+];
+
+/** A link in an answer: a page of this app, a website, or neither (such as a source file). */
+export function linkKind(href: string | undefined): "app" | "web" | null {
+  if (/^\/(?![/\\])/.test(href ?? "")) return "app";
+  return /^https?:\/\//i.test(href ?? "") ? "web" : null;
 }

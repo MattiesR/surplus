@@ -205,6 +205,45 @@ a {
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
+.chat-question {
+  max-width: 85%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px 12px 3px 12px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-1));
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-row {
+  display: flex;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.chat-row:hover,
+.chat-row[aria-current] {
+  background: var(--surface-2);
+}
+.chat-row[aria-current] {
+  border-color: var(--border);
+}
+.chat-working {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.4rem;
+  border-radius: 999px;
+  background: var(--focus);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-working {
+    animation: chat-working 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes chat-working {
+  to {
+    opacity: 0.2;
+  }
+}
 /* Phones zoom in on a focused field with a font below 16px; fingers need larger buttons. */
 @media (pointer: coarse) {
   .field.field {

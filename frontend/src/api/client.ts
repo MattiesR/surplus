@@ -92,7 +92,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-export type ChatTurn = { message: string; model: ChatModel; session_id: string | null; page: string };
+export type ChatTurn = { message: string; model: ChatModel; session_id: string | null; page: string; project: string };
 
 /**
  * Ask a question, or follow a running answer again by its id (ADR 0035): calls `onEvent` for each NDJSON event

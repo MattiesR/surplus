@@ -3465,14 +3465,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^[a-z0-9][a-z0-9_-]{0,99}$"
+                "pattern": "^([a-z0-9][a-z0-9_-]{0,99})?$"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Project",
-            "description": "The project this question is about; empty = the project of the page, if any"
+            "description": "The project this question is about; empty = no project, null = the project of the page"
           }
         },
         "type": "object",

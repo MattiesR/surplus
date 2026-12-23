@@ -66,8 +66,8 @@ class ChatIn(BaseModel):
     page: str = Field(default="/", max_length=300, pattern=r"^/[^\s]*$")
     project: str | None = Field(
         default=None,
-        pattern=r"^[a-z0-9][a-z0-9_-]{0,99}$",
-        description="The project this question is about; empty = the project of the page, if any",
+        pattern=r"^([a-z0-9][a-z0-9_-]{0,99})?$",
+        description="The project this question is about; empty = no project, null = the project of the page",
     )
 
 
@@ -239,7 +239,7 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
         log.warning("chat.state_failed", part="projects", error=str(exc))
 
     focus: ProjectProgress | None = None
-    if about := project or page_project(page):
+    if about := page_project(page) if project is None else project:
         try:
             focus = build_progress(request, about)
         except NotFoundError:
