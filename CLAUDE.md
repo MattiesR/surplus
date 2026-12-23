@@ -76,6 +76,9 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 
 - Spend and split (ADR 0045, `predictor/spend.py`, pure): a run's spend = the trusted 5-hour fit on its own tokens, else its
   price-weighted share of the reading's rise. The manual/agent split uses the weekly fit only if both fits are trusted.
+- Calendar (ADR 0047, opt-in): `CALENDAR_ICS_URL` (`surplus calendar url`) gives v2 a busy/free feature. `collector/sources/ics.py`
+  keeps only times; `collector/calendar_feed.py` has its own loop, in memory. The backtest scores `v2_calendar` next to `v2`, and
+  the live v2 uses the calendar only if that same calendar (fingerprint in `calendar_scored`) scored better. Never log the URL.
 - Reset message (ADR 0040): after a reset with no reported reset time, the dispatcher's loop has the collector send one
   Haiku message (`collector/sources/message.py`), only if that is all that blocks an automatic run, at most hourly
   (`surplus reset-message off`). Never save its session: it would look like the user and trip the kill switch.
@@ -87,7 +90,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|reset-message|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|ntfy|email|phone|runs|export …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|reset-message|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|ntfy|email|calendar|phone|runs|export …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 

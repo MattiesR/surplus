@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — the forecast can use your calendar (T-042) · 2026-12-23
+
+**Added**
+- `surplus calendar url|test|status|off`: an optional ICS link (Google, Outlook, Nextcloud, …) that tells the v2 forecast when
+  you are busy (ADR 0047). It is off until you set it, and Surplus only reads it.
+  - The Forecast backtest card gets a "v2 + calendar" row. Surplus uses the calendar only where that row beats plain v2, and
+    only while v2 is promoted and beats v1, as before. The first score comes a few minutes after you set the link.
+  - Only busy times are kept, in memory. Titles, places and people are dropped, and the link is never logged or shown.
+  - If the calendar cannot be read for a day, v2 does without it, and the card says why.
+- Two new Python packages (`icalendar`, `recurring-ical-events`): run `make install` once.
+
 ## Unreleased — the backtest scores v2's live forecasts (T-090) · 2026-12-23
 
 **Added**
