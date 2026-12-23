@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api/client";
-import { controlHeadline, modesSummary, PAUSE_CHOICES, type Tone } from "../lib/control";
+import { controlHeadline, modesSummary, PAUSE_CHOICES, resetMessageText, type Tone } from "../lib/control";
 import { since } from "../lib/format";
 
 const TONE: Record<Tone, { icon: string; color: string }> = {
@@ -47,6 +47,11 @@ export function ControlCard({ now }: { now: Date }) {
       void qc.invalidateQueries({ queryKey: ["plan"] });
     },
   });
+  const resetMessage = useMutation({
+    mutationFn: api.setResetMessage,
+    onSuccess: (data) => qc.setQueryData(["control"], data),
+    onSettled: onDone,
+  });
   const parallel = useMutation({
     mutationFn: api.setParallel,
     onSuccess: (data) => qc.setQueryData(["control"], data),
@@ -56,7 +61,7 @@ export function ControlCard({ now }: { now: Date }) {
   const c = control.data;
   const head = c ? controlHeadline(c, now) : null;
   const error =
-    pause.error ?? resume.error ?? auto.error ?? whileActive.error ?? parallel.error ?? control.error;
+    pause.error ?? resume.error ?? auto.error ?? whileActive.error ?? resetMessage.error ?? parallel.error ?? control.error;
   return (
     <section className="card p-4" aria-labelledby="control-title">
       <h2 id="control-title" className="mb-2 text-sm font-medium muted">
@@ -126,6 +131,19 @@ export function ControlCard({ now }: { now: Date }) {
                   ? "Automatic runs go on when you use Claude yourself. The plan still sets aside what you are expected to use plus a reserve, and your own use counts against every run's hard stop."
                   : "Off: no new automatic runs start until you have been idle for 10 minutes. Runs already going keep to their hard stops, and your own use counts against them."}
               </span>
+            </span>
+          </label>
+          <label className="mt-3 flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={c.reset_message}
+              disabled={resetMessage.isPending}
+              onChange={(e) => resetMessage.mutate(e.target.checked)}
+            />
+            <span>
+              Ask Claude for the reset time
+              <span className="block text-xs muted">{resetMessageText(c, now)}</span>
             </span>
           </label>
           <label className="mt-3 flex flex-wrap items-center gap-2">

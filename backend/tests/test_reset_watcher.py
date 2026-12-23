@@ -9,7 +9,9 @@ from surplus.collector.reset_watcher import (
     detect_shifts,
     next_probe_at,
     project_reset,
+    reset_message_due,
     reset_times_fresh,
+    unreported_resets,
 )
 from surplus.domain.models import LimitReading, ReadingSource
 
@@ -89,3 +91,39 @@ def test_reset_freshness() -> None:
     assert not reset_times_fresh(None, T0)
     assert reset_times_fresh(T0 - timedelta(minutes=59), T0)
     assert not reset_times_fresh(T0 - timedelta(minutes=61), T0)
+
+
+# ------------------------------------------------------------ the message after a reset (ADR 0040)
+
+
+def test_no_reset_time_is_unreported_but_a_manual_reading_proves_nothing() -> None:
+    week = reading("seven_day", WEEK_RESET)
+    assert unreported_resets([reading("five_hour", None), week], T0) == ("five_hour",)
+    assert unreported_resets([reading("five_hour", FIVE_RESET), week], T0) == ()
+    assert unreported_resets([reading("weekly_model:opus", None), week], T0) == ()  # the plan ignores it
+    manual = LimitReading(ts=T0, bucket="five_hour", used_pct=5, resets_at=None, source=ReadingSource.MANUAL)
+    assert unreported_resets([manual, week], T0) == ()
+
+
+def test_a_passed_reset_is_unreported_only_after_a_later_probe() -> None:
+    """The probe can leave a bucket without an open window out: its last reading then stays the old one."""
+    old = [reading("five_hour", FIVE_RESET)]
+    assert unreported_resets(old, None) == ()
+    assert unreported_resets(old, FIVE_RESET - timedelta(minutes=5)) == ()
+    assert unreported_resets(old, FIVE_RESET + timedelta(minutes=2)) == ()  # the servers may lag a little
+    assert unreported_resets(old, FIVE_RESET + timedelta(minutes=3)) == ("five_hour",)
+
+
+def test_reset_message_at_most_once_an_hour() -> None:
+    latest = [reading("five_hour", None), reading("seven_day", WEEK_RESET)]
+    assert reset_message_due(T0, latest, T0, None, 90) == ("five_hour",)
+    assert reset_message_due(T0, latest, T0, T0 - timedelta(minutes=59), 90) == ()
+    assert reset_message_due(T0, latest, T0, T0 - timedelta(minutes=60), 90) == ("five_hour",)
+
+
+def test_no_reset_message_when_the_week_is_full() -> None:
+    latest = [reading("five_hour", None), reading("seven_day", WEEK_RESET)]  # the week is at 10%
+    assert reset_message_due(T0, latest, T0, None, 10) == ()
+    # The full week is over: that percentage says nothing about the new one.
+    after = WEEK_RESET + timedelta(minutes=5)
+    assert reset_message_due(after, latest, after, None, 10) == ("five_hour", "seven_day")

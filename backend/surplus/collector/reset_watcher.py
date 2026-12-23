@@ -11,12 +11,15 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from surplus.domain.models import LimitReading, bucket_period_hours
+from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, LimitReading, ReadingSource, bucket_period_hours
 
 PROBE_INTERVAL = timedelta(minutes=15)
 AFTER_RESET_DELAY = timedelta(minutes=3)
 SHIFT_TOLERANCE = timedelta(minutes=5)
 MAX_RESET_AGE = timedelta(hours=1)
+# At most one message per hour, whatever happens to it (ADR 0040): it costs a little quota.
+RESET_MESSAGE_EVERY = timedelta(hours=1)
+PLAN_BUCKETS = (FIVE_HOUR, SEVEN_DAY)  # the plan needs both reset times
 
 
 def project_reset(resets_at: datetime, bucket: str, now: datetime) -> datetime:
@@ -82,3 +85,45 @@ def expectations(latest: Iterable[LimitReading]) -> dict[str, datetime]:
 def reset_times_fresh(last_reset_reading_at: datetime | None, now: datetime) -> bool:
     """False means agent runs must pause until a fresh reading arrives (plan §5.1)."""
     return last_reset_reading_at is not None and now - last_reset_reading_at <= MAX_RESET_AGE
+
+
+def unreported_resets(latest: Iterable[LimitReading], probed_at: datetime | None) -> tuple[str, ...]:
+    """The plan's buckets whose window ended without Claude reporting the next reset time (ADR 0040).
+
+    After a reset (on schedule, or early because Claude reset the limits) no window is open until the next
+    message, and the zero-quota probe can then report no reset time for the bucket, or leave the bucket out.
+    `probed_at` is the last successful probe: an old reset time only counts as unreported when a probe a few
+    minutes after it brought nothing newer. A manual reading never carries a reset time, so it proves nothing.
+    """
+    out = []
+    for r in latest:
+        if r.bucket not in PLAN_BUCKETS or r.source is ReadingSource.MANUAL:
+            continue
+        if r.resets_at is None or (probed_at is not None and r.resets_at + AFTER_RESET_DELAY <= probed_at):
+            out.append(r.bucket)
+    return tuple(sorted(out))
+
+
+def reset_message_due(
+    now: datetime,
+    latest: Iterable[LimitReading],
+    probed_at: datetime | None,
+    last_message_at: datetime | None,
+    weekly_target: float,
+    every: timedelta = RESET_MESSAGE_EVERY,
+) -> tuple[str, ...]:
+    """The buckets one short message should make Claude report a reset time for; empty = send nothing.
+
+    Nothing is sent within `every` of the previous message, or when the current week is already as full as
+    the user wants it: no agent could use the new window, and the message could spend paid extra usage.
+    """
+    readings = list(latest)
+    missing = unreported_resets(readings, probed_at)
+    if not missing or (last_message_at is not None and now - last_message_at < every):
+        return ()
+    week = next((r for r in readings if r.bucket == SEVEN_DAY), None)
+    if week is not None and week.used_pct >= weekly_target:
+        week_is_over = week.resets_at is not None and week.resets_at <= now
+        if not week_is_over:
+            return ()
+    return missing

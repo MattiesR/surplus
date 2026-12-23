@@ -99,6 +99,15 @@ class SurfaceShare(BaseModel):
     pct_of_limit: float
 
 
+class ResetMessage(BaseModel):
+    """What the one message that makes Claude report its reset times brought back (ADR 0040)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    readings: list[LimitReading] = Field(default_factory=list)
+    usage: list[UsageEvent] = Field(default_factory=list)
+
+
 class UsageSnapshot(BaseModel):
     """Everything one probe call returns that Surplus uses."""
 
@@ -109,3 +118,4 @@ class UsageSnapshot(BaseModel):
     readings: list[LimitReading]
     weekly_breakdown: list[SurfaceShare] = Field(default_factory=list)
     weekly_window_started_at: datetime | None = None
+    limits_available: bool = True  # False: this login has no subscription limits (e.g. an API key)

@@ -27,6 +27,7 @@ from surplus.collector.forecast_store import (
     save_forecast,
     stored_forecasts,
 )
+from surplus.collector.sources.message import MessageError, send_message
 from surplus.collector.sources.probe import ProbeError, run_probe
 from surplus.collector.sources.statusline import ingest_spool
 from surplus.collector.split import (
@@ -45,6 +46,7 @@ from surplus.collector.store import (
     cost_model_history,
     cost_model_inputs,
     ingest_logs,
+    insert_events,
     insert_readings,
     insert_snapshot,
     last_manual_event_at,
@@ -64,6 +66,7 @@ from surplus.domain.models import (
     SEVEN_DAY,
     LimitReading,
     ReadingSource,
+    ResetMessage,
     SurfaceShare,
     TokenCounts,
     UsageSnapshot,
@@ -88,11 +91,21 @@ from surplus.predictor.observations import (
 )
 from surplus.predictor.span import UsageHistory
 from surplus.predictor.template import WorkingHours, template_for
-from surplus.preferences import get_working_hours
+from surplus.preferences import (
+    get_working_hours,
+    last_reset_message,
+    set_last_reset_message,
+    weekly_target,
+)
 
 log = structlog.get_logger(__name__)
 
 ProbeFn = Callable[[], Awaitable[UsageSnapshot]]
+MessageFn = Callable[[], Awaitable[ResetMessage]]
+
+# Before a reset message a zero-quota probe confirms that it is needed; a check that ends without a message
+# (the probe failed, or this login has no subscription limits) is not repeated before this.
+RESET_CHECK_EVERY = timedelta(minutes=5)
 
 # Cost model (plan §5.3): refit nightly on the last four weeks of windows.
 COST_MODEL_REFIT_EVERY = timedelta(hours=24)
@@ -138,11 +151,18 @@ class Collector:
         clock: Clock,
         bus: EventBus,
         probe: ProbeFn | None = None,
+        message: MessageFn | None = None,
     ) -> None:
         self.sm, self.paths, self.settings, self.clock, self.bus = sm, paths, settings, clock, bus
         self._probe: ProbeFn = probe or (
             lambda: run_probe(settings.claude_bin, clock, settings.probe_timeout_seconds)
         )
+        self._message: MessageFn = message or (
+            lambda: send_message(
+                settings.claude_bin, paths.data_dir / "message", clock, settings.probe_timeout_seconds
+            )
+        )
+        self._reset_check_at: datetime | None = None
         self.last_probe_at: datetime | None = None
         self._probe_lock = asyncio.Lock()
         # A fit without coefficients stores nothing; remember the attempt so it is not retried every tick.
@@ -205,6 +225,81 @@ class Collector:
                 )
             self.bus.publish(Event("limits.updated", {"source": "probe"}))
             return snap
+
+    def resets_to_ask(self) -> tuple[str, ...]:
+        """The buckets worth one message, because Claude reports no reset time for them (ADR 0040)."""
+        with self.sm() as session:
+            probe = session.get(SourceStatusRow, "probe")
+            return reset_watcher.reset_message_due(
+                self.clock.now(),
+                latest_readings(session),
+                probe.last_ok_at if probe else None,
+                last_reset_message(session)[0],
+                weekly_target(session),
+            )
+
+    async def ask_reset_time(self) -> bool:
+        """Send Claude one short message when that is what it takes to learn the reset times (ADR 0040).
+
+        True when the readings may have changed. Costs a little quota, so a free probe first confirms that
+        it is needed, and the attempt is stored before it is made: a crash or restart never repeats it.
+        """
+        now = self.clock.now()
+        if not self.resets_to_ask():
+            return False
+        if self._reset_check_at is not None and now - self._reset_check_at < RESET_CHECK_EVERY:
+            return False
+        self._reset_check_at = now
+        snap = await self.probe_once()
+        if snap is None:
+            return False
+        if not snap.limits_available or snap.subscription_type is None:
+            log.info("reset_message.skipped", reason="this login reports no subscription limits")
+            return False
+        buckets = self.resets_to_ask()
+        if not buckets:
+            return True  # the user's own message was first
+        with self.sm.begin() as session:
+            set_last_reset_message(session, now)
+        log.info("reset_message.sending", buckets=list(buckets))
+        try:
+            answer = await self._message()
+        except (MessageError, OSError) as exc:
+            log.warning("reset_message.failed", buckets=list(buckets), error=str(exc))
+            with self.sm.begin() as session:
+                set_last_reset_message(session, now, str(exc)[:300])
+            self.bus.publish(Event("limits.updated", {"source": "message"}))
+            return False
+        with self.sm.begin() as session:
+            insert_events(session, answer.usage)  # Surplus's own spend, never the user's
+        await self.probe_once()
+        with self.sm() as session:
+            probe = session.get(SourceStatusRow, "probe")
+            missing = reset_watcher.unreported_resets(
+                latest_readings(session), probe.last_ok_at if probe else None
+            )
+        # The probe has the exact percentages; the answer itself fills in what the probe does not report yet.
+        extra = [
+            r.model_copy(update={"ts": self.clock.now()})
+            for r in answer.readings
+            if r.bucket in missing and r.resets_at is not None
+        ]
+        still = sorted(set(missing) - {r.bucket for r in extra})
+        with self.sm.begin() as session:
+            insert_readings(session, extra)
+            if still:
+                set_last_reset_message(
+                    session, now, f"Claude still reports no reset time for {', '.join(still)}"
+                )
+        log.info(
+            "reset_message.sent",
+            buckets=list(buckets),
+            from_answer=[r.bucket for r in extra],
+            still_missing=still,
+            tokens=sum(e.tokens.total for e in answer.usage),
+        )
+        self.bus.publish(Event("limits.updated", {"source": "message"}))
+        return True
 
     def add_manual_reading(self, bucket: str, used_pct: float) -> LimitReading:
         """Manual calibration (source D). Never carries a reset time: those are only read from Claude."""

@@ -3,6 +3,9 @@
 Mode via FAKE_CLAUDE_MODE: ok | exit (dies without answering) | hang | error | prompt_guard.
 In every mode, receiving a user message is a hard failure: the probe must never send one.
 
+Called like the reset message (`--system-prompt`, ADR 0040), it replays a recorded one-turn Haiku stream;
+modes: ok | exit | hang | refused (an error result). FAKE_CLAUDE_ARGS names a file to dump the call to.
+
 Called like the help chat (`--restricted`), it instead answers the question on stdin with a goals proposal
 (or drafted tasks, when the question asks for tasks) for the project on the page named in the <surplus_state> block (e2e).
 """
@@ -61,6 +64,25 @@ def chat() -> None:
     sys.exit(0)
 
 
+def reset_message() -> None:
+    prompt = sys.stdin.read()
+    if dump := os.environ.get("FAKE_CLAUDE_ARGS"):
+        keys = [k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_OAUTH"))]
+        Path(dump).write_text(json.dumps({"argv": sys.argv[1:], "prompt": prompt, "keys": keys}))
+    if mode == "hang":
+        time.sleep(30)
+    if mode == "exit":
+        sys.stderr.write("Please run /login\n")
+        sys.exit(1)
+    if mode == "refused":
+        print(json.dumps({"type": "result", "is_error": True, "result": "You have hit your limit"}))
+        sys.exit(1)
+    sys.stdout.write((FIXTURE.parent / "run_stream.jsonl").read_text())
+    sys.exit(0)
+
+
+if "--system-prompt" in sys.argv:
+    reset_message()
 if "--restricted" in sys.argv:
     chat()
 

@@ -151,6 +151,17 @@ def test_run_while_active_and_parallel_runs_via_api(authed: TestClient) -> None:
         assert authed.post("/api/control/parallel", json={"runs": bad}, headers=h).status_code == 422
 
 
+def test_reset_message_switch_via_api(authed: TestClient) -> None:
+    """ADR 0040: on by default (it only acts for automatic runs, which are opt-in), CSRF-protected."""
+    h = {CSRF_HEADER: authed.cookies[CSRF_COOKIE]}
+    st = authed.get("/api/control").json()
+    assert st["reset_message"] is True and st["reset_message_at"] is None
+    assert authed.post("/api/control/reset-message", json={"enabled": False}).status_code == 403
+    r = authed.post("/api/control/reset-message", json={"enabled": False}, headers=h)
+    assert r.status_code == 200 and r.json()["reset_message"] is False
+    assert authed.get("/api/control").json()["reset_message"] is False
+
+
 def test_forecast_risk_preference(authed: TestClient) -> None:
     assert authed.get("/api/preferences").json()["forecast_risk"] == "cautious"
     h = {CSRF_HEADER: authed.cookies[CSRF_COOKIE]}
