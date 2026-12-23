@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import stat
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import structlog
 from fixtures.fake_smtp import FakeSmtp
 from structlog.testing import capture_logs
 from test_runner_service import (  # noqa: F401 - fixtures
@@ -300,6 +302,25 @@ async def test_a_failed_save_does_not_send_twice(
     await d.tick()
     await d.tick()
     assert len(smtp.mails) == 1
+
+
+async def test_a_traceback_with_local_variables_hides_the_password(
+    env: Env, paths: Paths, smtp: FakeSmtp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """structlog's development output prints every frame's variables, so the settings must hide it themselves."""
+    d = make(env, paths, smtp, values_for(smtp))
+    turn_on(env)
+    at_tomorrow(env, 7, 30)
+
+    def broken(*_: object) -> None:
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(em.digest, "build", broken)
+    with pytest.raises(RuntimeError) as info:
+        await d._check_digest()
+    out = io.StringIO()
+    structlog.dev.rich_traceback(out, (info.type, info.value, info.tb))
+    assert "SmtpSettings(" in out.getvalue() and PASSWORD not in out.getvalue()
 
 
 def test_digest_text_is_the_telegram_one() -> None:
