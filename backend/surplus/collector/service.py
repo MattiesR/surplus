@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import itertools
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timedelta
 
 import structlog
@@ -24,6 +24,7 @@ from surplus.collector.forecast_store import (
     latest_backtest_at,
     prune_forecasts,
     save_backtest,
+    save_contextual,
     save_forecast,
     stored_forecasts,
 )
@@ -75,7 +76,7 @@ from surplus.domain.models import (
 from surplus.optimizer.budget import WEEKLY_PER_FIVE_PRIOR, Conversion, weekly_per_five_measured
 from surplus.predictor.activity import RECENT_JUMP, Activity, ReadingRise, user_activity
 from surplus.predictor.backtest import BACKTEST_WEEKS, BacktestReport, backtest, stored_loss, with_stored
-from surplus.predictor.baseline import SeasonalBaseline, SlotObservation, fit_baseline
+from surplus.predictor.baseline import SeasonalBaseline, SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.contextual import DEFAULT_BOOST, BoostConfig
 from surplus.predictor.cost_model import (
     CostModelFit,
@@ -118,6 +119,9 @@ CONVERSION_HISTORY = timedelta(weeks=4)  # recent enough for today's plan and mo
 CONVERSION_REFRESH = timedelta(hours=1)
 # Every fit stores what it forecast for the next 5 hours, the backtest horizon (ADR 0028).
 FORECAST_STORE_HORIZON = timedelta(hours=5)
+# A live v2 forecasts anew on every plan. One an hour is stored, as often as v1, so that both models' stored
+# forecasts were made equally long before the slots they are scored on.
+CONTEXTUAL_STORE_EVERY = FORECAST_REFIT_EVERY
 # Stored forecasts are deleted after 8 weeks: twice what the backtest reads, and as long as the history the
 # models are fitted on (ADR 0028). Must stay longer than BACKTEST_WEEKS plus FORECAST_STORE_HORIZON.
 FORECAST_RETENTION = timedelta(weeks=8)
@@ -174,6 +178,7 @@ class Collector:
         self.last_prune_at: datetime | None = None
         self.backtest_boost: BoostConfig = DEFAULT_BOOST
         self._backtest_lock = threading.Lock()  # the daily job and the dashboard button never overlap
+        self._contextual_store_lock = threading.Lock()  # plans run in worker threads; check, then insert
         self._baselines: dict[str, SeasonalBaseline] = {}
         self._histories: dict[str, UsageHistory] = {}
         self._conversion: tuple[datetime, Conversion | None] | None = None
@@ -505,6 +510,18 @@ class Collector:
             stored_slots=stored,
         )
         return model
+
+    def store_contextual_forecast(self, bucket: str, slots: Sequence[SlotForecast]) -> int:
+        """Store the near-term forecast of v2 that the live plan uses, at most once per
+        CONTEXTUAL_STORE_EVERY and bucket (plans run every tick and on every page load). The stored times
+        decide, so a restart does not store early. Returns the number of slot rows stored."""
+        history_days = self.forecast_model(bucket).history_days  # v2 reads the same observations
+        with self._contextual_store_lock, self.sm.begin() as session:
+            now = self.clock.now()
+            stored = save_contextual(session, bucket, now, history_days, slots, CONTEXTUAL_STORE_EVERY)
+        if stored:
+            log.info("forecast.v2_stored", bucket=bucket, stored_slots=stored)
+        return stored
 
     def usage_history(self, bucket: str) -> UsageHistory:
         """The observations behind the current forecast, for whole-week stretches (ADR 0022)."""

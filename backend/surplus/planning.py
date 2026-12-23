@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import structlog
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from surplus import preferences
@@ -21,7 +22,7 @@ from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.optimizer.budget import BudgetConfig, Conversion, usage_trend, weekly_per_five_from_fits
 from surplus.optimizer.planner import Plan, PlanInputs, anchor_drift, plan
 from surplus.optimizer.quiet import blocked_spans
-from surplus.predictor.baseline import SlotForecast
+from surplus.predictor.baseline import SlotBasis, SlotForecast
 from surplus.predictor.confidence import Confidence, ConfidenceInputs, confidence
 from surplus.predictor.cost_model import CoefficientSource, CostModelFit
 from surplus.predictor.promotion import (
@@ -171,7 +172,18 @@ class PlanService:
             live=choice.live.value,
             reasons=list(choice.reasons),
         )
+        if choice.live is ForecastModel.V2:
+            self._store_v2(choice)
         return choice
+
+    def _store_v2(self, choice: NearTerm) -> None:
+        """Keep what the live v2 forecast, so that it can be scored later. The plan sets agents' hard stops,
+        so a database error here is logged and never costs the plan."""
+        used = [f for f in choice.forecast if f.basis is SlotBasis.CONTEXTUAL]
+        try:
+            self.collector.store_contextual_forecast(choice.bucket, used)
+        except SQLAlchemyError as exc:
+            log.warning("plan.v2_store_failed", bucket=choice.bucket, error=str(exc))
 
     def current(self, agents_running: bool = False) -> LivePlan:
         """`agents_running`: plan for automatic runs that go on next to an active user (ADR 0038): the current
