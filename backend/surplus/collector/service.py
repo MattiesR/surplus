@@ -37,7 +37,6 @@ from surplus.collector.split import (
     WeightedEvent,
     hourly_series,
     weekly_split,
-    weighted_tokens,
 )
 from surplus.collector.store import (
     IngestStats,
@@ -91,6 +90,7 @@ from surplus.predictor.observations import (
     user_slot_observations,
 )
 from surplus.predictor.span import UsageHistory
+from surplus.predictor.spend import SpendSource, split_weights
 from surplus.predictor.template import WorkingHours, template_for
 from surplus.preferences import (
     get_working_hours,
@@ -169,6 +169,7 @@ class Collector:
         # A fit without coefficients stores nothing; remember the attempt so it is not retried every tick.
         self.last_cost_fit_at: datetime | None = None
         self.last_backtest_at: datetime | None = None
+        self._split_source: SpendSource | None = None  # logged when it changes
         # Goes up after every stored backtest run, so cached v2 backtest scores know to refresh (T-039).
         self.backtest_version = 0
         self.last_prune_at: datetime | None = None
@@ -673,6 +674,17 @@ class Collector:
         return None
 
     def _weighted_events(self, session: Session, start: datetime, end: datetime) -> list[WeightedEvent]:
+        """Usage events weighed by the fitted cost model if it is trustworthy, else by price (ADR 0043)."""
+        five, weekly = latest_cost_model(session, FIVE_HOUR), latest_cost_model(session, SEVEN_DAY)
+        weigh, source = split_weights(five, weekly)
+        if source is not self._split_source:
+            self._split_source = source
+            log.info(
+                "split.weights",
+                source=source.value,
+                five_low_confidence=five.low_confidence if five else None,
+                weekly_low_confidence=weekly.low_confidence if weekly else None,
+            )
         stmt = select(
             UsageEventRow.ts,
             UsageEventRow.model,
@@ -685,7 +697,7 @@ class Collector:
         return [
             WeightedEvent(
                 ts=ts,
-                weight=weighted_tokens(model, TokenCounts(input=i, output=o, cache_create=cc, cache_read=cr)),
+                weight=weigh(model, TokenCounts(input=i, output=o, cache_create=cc, cache_read=cr)),
                 is_agent=agent,
             )
             for ts, model, i, o, cc, cr, agent in session.execute(stmt)
