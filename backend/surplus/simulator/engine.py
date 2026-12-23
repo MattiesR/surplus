@@ -36,6 +36,7 @@ from surplus.optimizer.planner import PlanInputs, plan
 from surplus.optimizer.quiet import blocked_spans
 from surplus.predictor.baseline import SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.confidence import ConfidenceInputs, confidence
+from surplus.predictor.session import session_pace
 from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
 from surplus.predictor.template import parse_working_hours, template_for
 from surplus.simulator.profiles import SLOT, Profile
@@ -63,6 +64,7 @@ class SimConfig:
     need_quantile: float | None = None  # span_need's quantile (None: its default rule)
     quiet_hours: str | None = None  # no automatic runs then, UTC (ADR 0030)
     plan_quiet: bool = True  # the planner knows the quiet hours (ADR 0043); False: only the dispatcher does
+    session_pace: bool = True  # an active user's pace is assumed to go on (ADR 0046); False: forecast only
 
 
 @dataclass(frozen=True)
@@ -218,6 +220,7 @@ def simulate(profile: Profile, cfg: SimConfig = SimConfig()) -> SimResult:
                     )
                     if cfg.span_need
                     else None,
+                    session_pace=session_pace(obs5[-4:], t) if cfg.session_pace else 0.0,
                     blocked=[b for b in blocked if b.start < next_week] if cfg.plan_quiet else (),
                 )
             )

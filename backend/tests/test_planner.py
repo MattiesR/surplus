@@ -247,6 +247,56 @@ pct = st.floats(min_value=0, max_value=100, allow_nan=False)
 small = st.floats(min_value=0, max_value=3, allow_nan=False)
 
 
+def test_a_session_in_progress_keeps_its_pace_free() -> None:
+    """ADR 0046: 2 h before the weekly reset, a user nobody expected works at 4 pp per 15 min."""
+    cfg = BudgetConfig.for_target(100).sharing_while_active()
+    base = inputs(
+        weekly_reset=NOW + timedelta(hours=2),
+        weekly_used=94.0,
+        five_used=30.0,
+        weekly_per_five=0.1,
+        config=cfg,
+        user_active=True,
+    )
+    blind, aware = plan(base), plan(replace(base, session_pace=4.0))
+    assert blind.weekly.surplus == pytest.approx(4.0)  # 6 free - 2 reserve: all of it for agents
+    assert aware.weekly.manual_future == pytest.approx(9 * 0.4)  # the 9 slots that touch the 2 h
+    assert aware.weekly.surplus == pytest.approx(0.4)
+    assert aware.windows[0].manual_p90 == pytest.approx(9 * 4.0)
+    assert any("your pace of 4.0 pp" in r for r in aware.weekly.reasons)
+    # A pace from before the user left says nothing about now.
+    gone = replace(base, user_active=False)
+    assert plan(replace(gone, session_pace=4.0)) == plan(gone)
+
+
+@given(
+    pace=st.floats(0, 25),
+    p90=st.floats(0, 5),
+    need=st.none() | st.floats(0, 60),
+    used=st.floats(0, 100),
+    hours=st.integers(1, 7 * 24),
+)
+@settings(max_examples=60, deadline=None)
+def test_a_session_never_adds_room_for_agents(
+    pace: float, p90: float, need: float | None, used: float, hours: int
+) -> None:
+    reset = NOW + timedelta(hours=hours)
+    base = inputs(
+        weekly_reset=reset,
+        weekly_used=used,
+        five_forecast=flat("five_hour", NOW, reset, p90),
+        weekly_forecast=flat("seven_day", NOW, reset, p90 * 0.2),
+        weekly_need=need,
+        user_active=True,
+        config=BudgetConfig.for_target(100).sharing_while_active(),
+    )
+    blind, aware = plan(base), plan(replace(base, session_pace=pace))
+    assert aware.weekly.surplus <= blind.weekly.surplus + EPS
+    assert aware.planned_weekly <= blind.planned_weekly + EPS
+    for b, a in zip(blind.windows, aware.windows, strict=True):
+        assert a.capacity <= b.capacity + EPS
+
+
 @settings(max_examples=150, deadline=None)
 @given(
     five_used=pct,

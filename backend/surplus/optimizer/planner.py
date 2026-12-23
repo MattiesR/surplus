@@ -13,7 +13,9 @@ Plans per subscription window, until the weekly reset:
    nothing and a later window that is partly closed offers its open share of the room. Every window keeps what
    step 3 gave it, as far as that fits; what does not fit moves to the windows with room left. The
    user's own forecast, the reserves and the hard stops do not change.
-5. `allowed_now` is the current window's allocation, in pp of the 5-hour window; 0 while it is closed now.
+5. While the user is active, their pace of the last hour is assumed to go on for 3 h (`predictor.session`,
+   ADR 0046): it is a floor under both forecasts, so an unexpected session keeps the room it is about to need.
+6. `allowed_now` is the current window's allocation, in pp of the 5-hour window; 0 while it is closed now.
 
 Property (tested with hypothesis): under P90 user usage no window exceeds 100 - reserve or the hard stop, and
 the week never exceeds 100 - weekly reserve or the weekly hard stop.
@@ -38,6 +40,7 @@ from surplus.optimizer.budget import (
 )
 from surplus.optimizer.quiet import BlockedSpan
 from surplus.predictor.baseline import SlotForecast, slot_floor
+from surplus.predictor.session import SESSION_HORIZON, with_session
 from surplus.predictor.span import NEAR_TERM
 
 FIVE_HOURS = timedelta(hours=5)
@@ -62,6 +65,9 @@ class PlanInputs:
     # ADR 0022), in ppw; the near term keeps its per-slot P90s. None: not enough observed weeks, so the sum
     # of the per-slot P90s is used for the whole stretch (the cautious cold start).
     weekly_need: float | None = None
+    # The user's pace in the session in progress (`predictor.session.session_pace`), pp5 per 15-min slot. Only
+    # used while `user_active`; 0: unknown, the forecast stands alone.
+    session_pace: float = 0.0
     # When automatic runs are blocked from `now` on, ordered and not overlapping (`quiet.blocked_spans`).
     blocked: Sequence[BlockedSpan] = ()
 
@@ -162,7 +168,9 @@ def plan(inputs: PlanInputs) -> Plan:
     now = ensure_utc(inputs.now)
     weekly_reset = project_reset(ensure_utc(inputs.weekly_reset), "seven_day", now)
     bounds = window_bounds(now, inputs.five_reset, weekly_reset)
-    five_cum, weekly_cum = _Cumulative(inputs.five_forecast), _Cumulative(inputs.weekly_forecast)
+    pace = inputs.session_pace if inputs.user_active else 0.0
+    five_cum = _Cumulative(with_session(inputs.five_forecast, now, pace))
+    weekly_cum = _Cumulative(with_session(inputs.weekly_forecast, now, pace * inputs.weekly_per_five))
     slot_sum = weekly_cum.total(now, weekly_reset)
     manual_future = slot_sum
     if inputs.weekly_need is not None:
@@ -176,6 +184,15 @@ def plan(inputs: PlanInputs) -> Plan:
         cfg,
         inputs.weekly_trend,
     )
+    if pace > 0:
+        weekly = replace(
+            weekly,
+            reasons=(
+                *weekly.reasons,
+                f"you are working now: your pace of {pace:.1f} pp per 15 min is kept free for the next"
+                f" {_hours(SESSION_HORIZON)} h",
+            ),
+        )
     manual = [five_cum.total(s, e) for s, e in bounds]
     capacity = [
         window_capacity(inputs.five_used if i == 0 else 0.0, m, inputs.user_active and i == 0, cfg)

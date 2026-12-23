@@ -34,6 +34,7 @@ from surplus.predictor.promotion import (
     evaluate,
     near_term,
 )
+from surplus.predictor.session import PACE_WINDOW, session_pace
 from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
 
 log = structlog.get_logger(__name__)
@@ -219,6 +220,7 @@ class PlanService:
         )
         trend = self._trend(weekly_reset, history, quantile)
         activity = self.collector.activity()
+        pace = self._session_pace(now) if activity.active else 0.0
         budget = BudgetConfig.for_target(target)
         p = plan(
             PlanInputs(
@@ -235,6 +237,7 @@ class PlanService:
                 weekly_trend=trend,
                 config=budget.sharing_while_active() if while_active or agents_running else budget,
                 weekly_need=need,
+                session_pace=pace,
                 blocked=blocked_spans(now, weekly_reset, self.collector.settings.tz(), quiet, holiday),
             )
         )
@@ -252,6 +255,7 @@ class PlanService:
             conversion=conversion.source,
             trend=round(trend, 2),
             user_active=activity.active,
+            session_pace=round(pace, 2),
             run_while_active=while_active,
             agents_running=agents_running,
             five_used=five.used_pct,
@@ -265,6 +269,12 @@ class PlanService:
             near_term={c.bucket: c.live.value for c in (near5, nearw)},
         )
         return LivePlan(p, None, conf, conversion, trend, activity.active, tuple(f5), drift, (near5, nearw))
+
+    def _session_pace(self, now: datetime) -> float:
+        """The active user's pace in pp5 per slot (ADR 0046), from fresh observations: the ones behind the
+        forecast are up to an hour old. An extra hour covers the reading before the first slot."""
+        recent = self.collector.user_observations(FIVE_HOUR, PACE_WINDOW + HOUR)
+        return session_pace(recent, now)
 
     def _trend(self, weekly_reset: datetime, history: UsageHistory, quantile: float | None = None) -> float:
         """This week's user usage so far against the forecast made at the week's start, or against the most

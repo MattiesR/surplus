@@ -168,6 +168,33 @@ def test_an_active_user_leaves_the_window_plan_to_running_agents(
     assert running.allowed_now == pytest.approx(idle.allowed_now) and running.allowed_now > 0
 
 
+def test_the_pace_of_a_session_reaches_the_planner(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR 0046: the readings of the last hour show 3 pp per 15 min that no agent explains. That pace is used
+    while the user is active, and forgotten once they are not."""
+    rows = [
+        LimitReading(
+            ts=clock.now() - timedelta(minutes=15 * k),
+            bucket=FIVE_HOUR,
+            used_pct=20.0 - 3.0 * k,
+            resets_at=clock.now() + timedelta(hours=3),
+            source=ReadingSource.PROBE,
+        )
+        for k in range(1, 5)
+    ]
+    with sm.begin() as s:
+        insert_readings(s, rows)
+    _readings(sm, clock)
+    svc = _service(sm, paths, clock)
+    active = svc.current(agents_running=True)
+    assert active.user_active and active.plan is not None
+    assert any("your pace of 3.0 pp" in r for r in active.plan.weekly.reasons)
+    monkeypatch.setattr(svc.collector, "activity", lambda: Activity(False, None, None))
+    idle = svc.current().plan
+    assert idle is not None and not any("your pace" in r for r in idle.weekly.reasons)
+
+
 def test_the_plan_reads_quiet_hours_and_holidays(
     sm: sessionmaker[Session], paths: Paths, clock: FakeClock
 ) -> None:
