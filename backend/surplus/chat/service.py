@@ -3,8 +3,9 @@
 The read-only guarantee is structural, not a prompt instruction:
 - `--tools Read,Glob,Grep`: no Bash, Edit, Write, WebFetch, agents or MCP tools exist in the session;
 - `--restricted`: the file tools are confined to the working directory (the Surplus repo) and the `--add-dir`
-  folders (each project's `.surplus/`), and user, project and local settings files (allow rules, hooks) are
-  ignored;
+  folders (each project's `.surplus/`, and the source code of the project the chat is about), and user,
+  project and local settings files (allow rules, hooks) are ignored;
+- `--settings` denies secret files such as `.env`, keys and `.git` in all of them (`source.py`, ADR 0046);
 - `--permission-prompts none`: anything that would need approval is refused;
 - the prompt goes in on stdin, so the question can never be read as a CLI flag.
 
@@ -26,6 +27,7 @@ from typing import Literal
 import structlog
 
 from surplus.chat.prompt import SYSTEM_PROMPT
+from surplus.chat.source import deny_settings
 from surplus.chat.stream import ChatEvent, ChatStreamState, handle_line
 
 ChatModel = Literal["haiku", "sonnet", "opus"]
@@ -72,6 +74,8 @@ def chat_argv(
         CHAT_TOOLS,
         "--permission-prompts",
         "none",
+        "--settings",
+        deny_settings(),
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--model",
@@ -157,13 +161,13 @@ class ChatService:
         message: str,
         model: ChatModel,
         session_id: uuid.UUID | None,
-        meta_dirs: Sequence[Path] = (),
+        folders: Sequence[Path] = (),
     ) -> ChatTurn:
         """Answer in the background: the turn outlives the request (ADR 0035). `stop` ends it early."""
         if self.busy:
             raise ChatBusyError("Claude is still answering the previous question")
         turn = self.current = ChatTurn()
-        self._task = asyncio.create_task(self._drive(turn, self.turn(message, model, session_id, meta_dirs)))
+        self._task = asyncio.create_task(self._drive(turn, self.turn(message, model, session_id, folders)))
         return turn
 
     async def _drive(self, turn: ChatTurn, events: AsyncGenerator[ChatEvent]) -> None:
@@ -194,12 +198,12 @@ class ChatService:
             if self.current is not None and not self.current.done:  # cancelled before it began
                 self.current.finish()
 
-    def read_dirs(self, meta_dirs: Sequence[Path]) -> list[Path]:
-        """Project `.surplus/` folders to add, minus duplicates and folders inside the repo."""
+    def read_dirs(self, folders: Sequence[Path]) -> list[Path]:
+        """Folders to add to the working directory, minus duplicates and folders inside the repo."""
         repo = self.repo.resolve()
         seen: set[Path] = set()
         out: list[Path] = []
-        for d in meta_dirs:
+        for d in folders:
             r = d.resolve()
             if r in seen or r.is_relative_to(repo) or not r.is_dir():
                 continue
@@ -212,13 +216,13 @@ class ChatService:
         message: str,
         model: ChatModel,
         session_id: uuid.UUID | None,
-        meta_dirs: Sequence[Path] = (),
+        folders: Sequence[Path] = (),
     ) -> AsyncGenerator[ChatEvent]:
         """Stream one turn's events. Raises ChatBusyError before starting when another turn is running."""
         if self._lock.locked():
             raise ChatBusyError("Claude is still answering the previous question")
         async with self._lock:
-            async for ev in self._run(message, model, session_id, self.read_dirs(meta_dirs)):
+            async for ev in self._run(message, model, session_id, self.read_dirs(folders)):
                 yield ev
 
     async def _run(

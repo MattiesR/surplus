@@ -1,6 +1,6 @@
 # 0023 — A help chat about Surplus, read-only by construction
 
-- Status: accepted · Date: 2026-11-28
+- Status: accepted · Date: 2026-11-28 · Amended by ADR 0046
 
 ## Context
 The user asked for a Claude chat on the right of the dashboard to ask how Surplus works. It should see the
