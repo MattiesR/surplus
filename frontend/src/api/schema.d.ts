@@ -1803,6 +1803,11 @@ export interface components {
              * @default 0
              */
             allowed_now: number;
+            /**
+             * Blocked Now
+             * @description 'quiet hours' or 'holiday mode' while they block automatic runs
+             */
+            blocked_now?: string | null;
             /** Confidence */
             confidence?: number | null;
             /**
@@ -2707,6 +2712,11 @@ export interface components {
             allocation: number;
             /** Reason */
             reason: string;
+            /**
+             * Open Share
+             * @description 0-1: the part of the window in which quiet hours and holidays allow automatic runs
+             */
+            open_share: number;
         };
         /** WriteDocIn */
         WriteDocIn: {

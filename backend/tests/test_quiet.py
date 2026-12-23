@@ -23,7 +23,14 @@ from surplus.collector.service import Collector
 from surplus.config import Paths, Settings
 from surplus.dispatcher import Dispatcher
 from surplus.optimizer.guard_rails import ActiveRun, guard
-from surplus.optimizer.quiet import Holiday, check_modes, holiday_from_dates, quiet_until
+from surplus.optimizer.quiet import (
+    BlockedSpan,
+    Holiday,
+    blocked_spans,
+    check_modes,
+    holiday_from_dates,
+    quiet_until,
+)
 from surplus.predictor.activity import Activity
 from surplus.predictor.template import parse_working_hours
 from surplus.runner.state import ExitReason
@@ -91,6 +98,43 @@ def test_holiday_from_dates() -> None:
         holiday_from_dates(date(2026, 12, 20), date(2027, 6, 1), False, UTC, MON_12)
     with pytest.raises(ValueError, match="already over"):
         holiday_from_dates(date(2026, 11, 1), date(2026, 11, 2), False, UTC, MON_12)
+
+
+def test_blocked_spans_merge_slots_and_start_now() -> None:
+    """ADR 0041: what the planner gets. From Monday 23:10 the first stretch starts now and spans midnight."""
+    spans = blocked_spans(MON_23, MON_23 + timedelta(days=1), UTC, NIGHTS, None)
+    assert spans == (
+        BlockedSpan(MON_23, TUE_07, "quiet hours"),
+        BlockedSpan(datetime(2026, 12, 1, 22, tzinfo=UTC), MON_23 + timedelta(days=1), "quiet hours"),
+    )
+    assert blocked_spans(MON_23, TUE_07, UTC, None, None) == ()
+    assert blocked_spans(TUE_07, MON_23, UTC, NIGHTS, None) == ()
+
+
+def test_blocked_spans_follow_holidays() -> None:
+    start, end = datetime(2026, 12, 6, 12, tzinfo=UTC), datetime(2026, 12, 7, 12, tzinfo=UTC)
+    over = holiday(True).end  # Monday 00:00
+    assert blocked_spans(start, end, UTC, NIGHTS, holiday(True)) == (
+        BlockedSpan(over, over + timedelta(hours=7), "quiet hours"),  # quiet hours apply again after it
+    )
+    assert blocked_spans(start, end, UTC, NIGHTS, holiday(False)) == (
+        BlockedSpan(start, over, "holiday mode"),
+        BlockedSpan(over, over + timedelta(hours=7), "quiet hours"),
+    )
+
+
+@pytest.mark.parametrize("day", [date(2026, 3, 28), date(2026, 10, 24), date(2026, 11, 30)])
+@pytest.mark.parametrize("away", [None, True, False])
+def test_blocked_spans_agree_with_the_dispatcher(day: date, away: bool | None) -> None:
+    """The plan and the guard rails must never disagree about a moment, also when the clocks change."""
+    berlin = ZoneInfo("Europe/Berlin")
+    start = datetime(day.year, day.month, day.day, 9, 7, tzinfo=UTC)
+    h = None if away is None else holiday_from_dates(day, day + timedelta(days=1), away, berlin, start)
+    spans = blocked_spans(start, start + timedelta(days=3), berlin, NIGHTS, h)
+    for k in range(3 * 24 * 12):
+        t = start + k * timedelta(minutes=5)
+        planned = any(s.start <= t < s.end for s in spans)
+        assert planned == (check_modes(t, berlin, NIGHTS, h).blocked is not None), t
 
 
 # ------------------------------------------------------------------ guard rails

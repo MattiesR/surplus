@@ -9,7 +9,10 @@ Plans per subscription window, until the weekly reset:
 3. The weekly surplus is spread over the windows in proportion to capacity x a back-loading weight that grows
    towards the weekly reset (capacity unused at a reset is lost, and uncertainty shrinks as it approaches),
    filled greedily up to each window's capacity; what one window cannot take goes to the others.
-4. `allowed_now` is the current window's allocation, in pp of the 5-hour window.
+4. Quiet hours and holiday mode (ADR 0041) close time to automatic runs: a window without open time gets
+   nothing, a later window that is partly closed offers its open share of the room, and what they cannot take
+   goes to the open windows. The user's own forecast, the reserves and the hard stops do not change.
+5. `allowed_now` is the current window's allocation, in pp of the 5-hour window; 0 while it is closed now.
 
 Property (tested with hypothesis): under P90 user usage no window exceeds 100 - reserve or the hard stop, and
 the week never exceeds 100 - weekly reserve or the weekly hard stop.
@@ -32,6 +35,7 @@ from surplus.optimizer.budget import (
     weekly_budget,
     window_capacity,
 )
+from surplus.optimizer.quiet import BlockedSpan
 from surplus.predictor.baseline import SlotForecast, slot_floor
 from surplus.predictor.span import NEAR_TERM
 
@@ -57,6 +61,8 @@ class PlanInputs:
     # ADR 0022), in ppw; the near term keeps its per-slot P90s. None: not enough observed weeks, so the sum
     # of the per-slot P90s is used for the whole stretch (the cautious cold start).
     weekly_need: float | None = None
+    # When automatic runs are blocked from `now` on, ordered and not overlapping (`quiet.blocked_spans`).
+    blocked: Sequence[BlockedSpan] = ()
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,7 @@ class PlannedWindow:
     capacity: float  # pp5 an agent could use here
     allocation: float  # pp5 planned for agents
     reason: str
+    open_share: float = 1.0  # the part of [start, end) in which automatic runs may work (ADR 0041)
 
 
 @dataclass(frozen=True)
@@ -78,9 +85,12 @@ class Plan:
     weekly: WeeklyBudget
     windows: tuple[PlannedWindow, ...]
     weekly_per_five: float
+    blocked_now: str | None = None  # "quiet hours" or "holiday mode" while they block automatic runs
 
     @property
     def allowed_now(self) -> float:
+        if self.blocked_now is not None:
+            return 0.0  # the current window's allocation is for later in the window
         return self.windows[0].allocation if self.windows else 0.0
 
     @property
@@ -113,6 +123,18 @@ def window_bounds(
         out.append((end, min(end + FIVE_HOURS, weekly_reset)))
         end += FIVE_HOURS
     return out
+
+
+def _blocked_time(start: datetime, end: datetime, blocked: Sequence[BlockedSpan]) -> timedelta:
+    return sum((max(timedelta(0), min(end, b.end) - max(start, b.start)) for b in blocked), timedelta(0))
+
+
+def _why(start: datetime, end: datetime, blocked: Sequence[BlockedSpan]) -> str:
+    return " and ".join(dict.fromkeys(b.why for b in blocked if b.start < end and b.end > start))
+
+
+def _hours(d: timedelta) -> str:
+    return f"{d / timedelta(hours=1):.1f}".removesuffix(".0")
 
 
 def _distribute(capacity: list[float], weights: list[float], total: float) -> list[float]:
@@ -158,13 +180,21 @@ def plan(inputs: PlanInputs) -> Plan:
         window_capacity(inputs.five_used if i == 0 else 0.0, m, inputs.user_active and i == 0, cfg)
         for i, m in enumerate(manual)
     ]
+    blocked_now = next((b.why for b in inputs.blocked if b.start <= now < b.end), None)
+    closed = [_blocked_time(s, e, inputs.blocked) for s, e in bounds]
+    share = [1 - c / (e - s) for c, (s, e) in zip(closed, bounds, strict=True)]
+    # The current window keeps all its room while it is open: what is left is used now or not at all, and
+    # its time to the reset is not discounted either.
+    capacity = [c if i == 0 and blocked_now is None else c * share[i] for i, c in enumerate(capacity)]
     n = len(bounds)
     weights = [c * (1 + cfg.backload * (i / (n - 1) if n > 1 else 1.0)) for i, c in enumerate(capacity)]
     r = max(inputs.weekly_per_five, 1e-9)
     alloc = _distribute(capacity, weights, weekly.surplus / r)
     windows = []
     for i, (s, e) in enumerate(bounds):
-        if i == 0 and inputs.user_active and cfg.active_window_reserve >= 100:
+        if share[i] <= 0:
+            reason = f"{_why(s, e, inputs.blocked)}: no automatic runs in this window"
+        elif i == 0 and inputs.user_active and cfg.active_window_reserve >= 100:
             reason = "you are active: no agent work in this window"
         elif capacity[i] <= 0:
             reason = f"predicted busy: {manual[i]:.1f} pp for you (P90) + reserve leave no room"
@@ -174,7 +204,19 @@ def plan(inputs: PlanInputs) -> Plan:
             reason = f"{alloc[i]:.1f} of {capacity[i]:.1f} pp: weekly surplus, weighted towards the reset"
             if i == 0 and inputs.user_active:
                 reason += " (you are active: agents share the window)"
-        windows.append(PlannedWindow(s, e, i == 0, manual[i], capacity[i], alloc[i], reason))
+        if 0 < share[i] < 1:
+            reason += f"; {_why(s, e, inputs.blocked)} for {_hours(closed[i])} of its {_hours(e - s)} h"
+        windows.append(PlannedWindow(s, e, i == 0, manual[i], capacity[i], alloc[i], reason, share[i]))
+    if any(closed):
+        left = weekly_reset - now
+        weekly = replace(
+            weekly,
+            reasons=(
+                *weekly.reasons,
+                f"{_why(now, weekly_reset, inputs.blocked)}: automatic runs may work"
+                f" {_hours(left - sum(closed, timedelta(0)))} of the {_hours(left)} h until the weekly reset",
+            ),
+        )
     lost = weekly.surplus - sum(alloc) * r
     if lost > 0.5:
         # The 5-hour windows left cannot take the week's room: say so, it is lost at the reset (ADR 0025).
@@ -187,7 +229,13 @@ def plan(inputs: PlanInputs) -> Plan:
             ),
         )
     return Plan(
-        now, ensure_utc(inputs.five_reset), weekly_reset, weekly, tuple(windows), inputs.weekly_per_five
+        now,
+        ensure_utc(inputs.five_reset),
+        weekly_reset,
+        weekly,
+        tuple(windows),
+        inputs.weekly_per_five,
+        blocked_now,
     )
 
 

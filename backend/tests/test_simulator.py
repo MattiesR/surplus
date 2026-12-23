@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -110,6 +111,27 @@ def test_balanced_forecast_stays_clean(name: str) -> None:
     assert res.runs > 0
 
 
+CLOSED_EVENINGS = "mon-sun 18:00-24:00; mon-sun 00:00-08:00"
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_planning_around_quiet_hours_fills_the_week_without_incidents(name: str) -> None:
+    """ADR 0041: 14 h a day closed. A planner that knows it uses the open hours; one that does not keeps
+    planning work into the closed ones and loses it."""
+    t100 = BudgetConfig.for_target(100)
+    cfg = SimConfig(weeks=2, budget=t100, quiet_hours=CLOSED_EVENINGS)
+    aware, unaware = simulate(PROFILES[name], cfg), simulate(PROFILES[name], replace(cfg, plan_quiet=False))
+    assert aware.incidents == [], aware.summary()
+    assert aware.utilisation > unaware.utilisation + 0.03, (aware.summary(), unaware.summary())
+    busy = simulate(PROFILES[name], replace(cfg, parallel=4, while_active=True))
+    assert busy.incidents == [], busy.summary()
+
+
+def test_no_agent_work_when_every_hour_is_quiet() -> None:
+    res = simulate(PROFILES["light"], SimConfig(weeks=1, quiet_hours="mon-sun 0-24"))
+    assert res.runs == 0 and sum(w.agent_pct for w in res.weeks) == 0
+
+
 def test_usage_trend() -> None:
     assert usage_trend(0, 0) == 1
     assert usage_trend(5, 10) == 1  # quieter than forecast: never lowers the forecast
@@ -127,6 +149,7 @@ def test_cli_simulate_exit_code(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "0 user-blocked incidents" in out.output and "week of" in out.output
     bad = CliRunner().invoke(app, ["simulate", "--profile", "nope"])
     assert bad.exit_code != 0
+    assert CliRunner().invoke(app, ["simulate", "--quiet-hours", "nights"]).exit_code != 0
 
 
 @pytest.mark.parametrize("name", ["light", "irregular"])

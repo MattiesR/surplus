@@ -18,6 +18,7 @@ from surplus.optimizer.budget import (
     window_reserve,
 )
 from surplus.optimizer.planner import PlanInputs, anchor_drift, plan, window_bounds
+from surplus.optimizer.quiet import BlockedSpan
 from surplus.predictor.baseline import SLOT, SlotBasis, SlotForecast, slot_floor
 
 NOW = datetime(2026, 11, 26, 9, 7, tzinfo=UTC)
@@ -180,6 +181,56 @@ def test_the_plan_says_when_the_windows_left_cannot_take_the_week() -> None:
     assert all(w.allocation == pytest.approx(w.capacity) for w in p.windows)  # every window is full
 
 
+def quiet(start_h: float, end_h: float, why: str = "quiet hours") -> BlockedSpan:
+    return BlockedSpan(NOW + timedelta(hours=start_h), NOW + timedelta(hours=end_h), why)
+
+
+def test_a_closed_window_gets_nothing_and_its_room_goes_to_the_open_ones() -> None:
+    """ADR 0041. Windows from NOW: 0-2 h, 2-7 h, 7-12 h; the middle one lies inside quiet hours."""
+    reset = NOW + timedelta(hours=12)
+    kw = {"weekly_reset": reset, "weekly_used": 72.0}  # a small surplus: the windows could take more
+    base, p = plan(inputs(**kw)), plan(inputs(**kw, blocked=[quiet(2, 7)]))
+    assert [w.open_share for w in p.windows] == [1, 0, 1]
+    assert p.windows[1].capacity == 0 and p.windows[1].allocation == 0
+    assert p.windows[1].reason == "quiet hours: no automatic runs in this window"
+    assert p.allowed_now > base.allowed_now > 0  # shifted, not lost
+    assert p.windows[2].allocation > base.windows[2].allocation
+    assert p.weekly.surplus == base.weekly.surplus  # the week's budget and the user's forecast do not change
+    assert base.planned_weekly == pytest.approx(base.weekly.surplus)
+    assert p.planned_weekly == pytest.approx(p.weekly.surplus)
+    assert p.windows[1].manual_p90 == base.windows[1].manual_p90
+    assert any("may work 7 of the 12 h until the weekly reset" in r for r in p.weekly.reasons)
+
+
+def test_a_later_window_that_is_partly_closed_offers_its_open_share() -> None:
+    base = plan(inputs(weekly_reset=NOW + timedelta(hours=12)))
+    p = plan(inputs(weekly_reset=NOW + timedelta(hours=12), blocked=[quiet(6, 7), quiet(7, 11)]))
+    assert p.windows[1].capacity == pytest.approx(base.windows[1].capacity * 4 / 5)
+    assert p.windows[2].capacity == pytest.approx(base.windows[2].capacity / 5)
+    assert "quiet hours for 1 of its 5 h" in p.windows[1].reason
+
+
+def test_the_current_window_keeps_its_room_until_quiet_hours_begin() -> None:
+    reset = NOW + timedelta(hours=2)
+    base = plan(inputs(weekly_reset=reset))
+    assert base.allowed_now > 0
+    before = plan(inputs(weekly_reset=reset, blocked=[quiet(0.5, 2)]))
+    assert before.blocked_now is None and before.allowed_now == pytest.approx(base.allowed_now)
+    # Closed now, open for the window's last hour: the room is planned for then, and nothing is allowed now.
+    during = plan(inputs(weekly_reset=reset, blocked=[quiet(0, 1)]))
+    assert during.blocked_now == "quiet hours" and during.allowed_now == 0
+    assert during.windows[0].capacity == pytest.approx(base.windows[0].capacity / 2)
+    assert during.windows[0].allocation > 0
+
+
+def test_a_holiday_until_the_reset_plans_nothing_and_says_so() -> None:
+    p = plan(inputs(blocked=[quiet(0, 24 * 3, "holiday mode")]))
+    assert p.allowed_now == p.planned_weekly == 0 and p.weekly.surplus > 0
+    assert all(w.reason.startswith("holiday mode") for w in p.windows)
+    assert any("may work 0 of the 72 h" in r for r in p.weekly.reasons)
+    assert any("will go unused" in r for r in p.weekly.reasons)
+
+
 def test_anchor_drift() -> None:
     p = plan(inputs())
     assert anchor_drift(p, p.anchor + timedelta(hours=5, minutes=3)) is None
@@ -210,6 +261,7 @@ small = st.floats(min_value=0, max_value=3, allow_nan=False)
     capw=st.floats(50, 95),
     reserve5=st.floats(0, 50),
     reservew=st.floats(0, 30),
+    closed=st.lists(st.tuples(st.integers(0, 200), st.integers(1, 40)), max_size=6),
 )
 def test_no_plan_exceeds_a_limit_under_p90_usage(
     five_used: float,
@@ -225,6 +277,7 @@ def test_no_plan_exceeds_a_limit_under_p90_usage(
     capw: float,
     reserve5: float,
     reservew: float,
+    closed: list[tuple[int, int]],
 ) -> None:
     weekly_reset = NOW + timedelta(hours=weekly_hours)
 
@@ -241,6 +294,11 @@ def test_no_plan_exceeds_a_limit_under_p90_usage(
         max_five_hour_pct=cap5,
         max_weekly_pct=capw,
     )
+    blocked, at = [], NOW  # closed stretches in quarter hours: (gap before, length)
+    for gap, length in closed:
+        start = at + gap * SLOT
+        at = start + length * SLOT
+        blocked.append(BlockedSpan(start, at, "quiet hours"))
     p = plan(
         PlanInputs(
             now=NOW,
@@ -254,17 +312,23 @@ def test_no_plan_exceeds_a_limit_under_p90_usage(
             user_active=active,
             weekly_per_five=r,
             config=cfg,
+            blocked=blocked,
         )
     )
     for i, w in enumerate(p.windows):
         used = five_used if i == 0 else 0.0
         assert w.allocation >= 0
         assert w.allocation <= w.capacity + EPS
+        assert 0 <= w.open_share <= 1
+        if any(b.start <= w.start and w.end <= b.end for b in blocked):
+            assert w.allocation == 0  # no agent work is planned where none may run
         if w.allocation > 0:
             reserve = 100.0 if (active and i == 0) else reserve5
             assert used + w.manual_p90 + w.allocation <= 100 - reserve + EPS
             assert used + w.manual_p90 + w.allocation <= cap5 + EPS
     if active:
+        assert p.allowed_now == 0
+    if any(b.start <= NOW < b.end for b in blocked):
         assert p.allowed_now == 0
     total_weekly = p.planned_weekly
     assert total_weekly <= p.weekly.surplus + EPS

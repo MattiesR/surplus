@@ -111,7 +111,8 @@ def build_context(request: Request, page: str) -> tuple[ChatContext, list[Path]]
         w = p.weekly
         conf = f" · confidence {live.confidence.value:.2f}" if live.confidence else ""
         out = [
-            f"Plan: agents may use {p.allowed_now:.1f} pp of the current 5-hour window{conf} · week: "
+            f"Plan: agents may use {p.allowed_now:.1f} pp of the current 5-hour window now"
+            f"{f' ({p.blocked_now})' if p.blocked_now else ''}{conf} · week: "
             f"free {w.free:.1f} pp, your forecast need {w.manual_future:.1f}, reserve {w.reserve:.1f}, "
             f"surplus {w.surplus:.1f}, planned {p.planned_weekly:.1f}"
         ]

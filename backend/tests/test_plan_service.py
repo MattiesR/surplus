@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
+from surplus import preferences
 from surplus.api.app import create_app
 from surplus.api.auth import load_or_create_token
 from surplus.clock import FakeClock
@@ -23,6 +25,7 @@ from surplus.optimizer.budget import (
     weekly_per_five_from_fits,
     weekly_per_five_measured,
 )
+from surplus.optimizer.quiet import Holiday
 from surplus.planning import PlanService
 from surplus.predictor.activity import Activity
 
@@ -165,6 +168,33 @@ def test_an_active_user_leaves_the_window_plan_to_running_agents(
     assert running.allowed_now == pytest.approx(idle.allowed_now) and running.allowed_now > 0
 
 
+def test_the_plan_reads_quiet_hours_and_holidays(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    """ADR 0041: the stored modes reach the planner, in the user's time zone; a holiday that allows runs
+    lifts quiet hours, one that blocks them closes every window."""
+    _readings(sm, clock)
+    svc = PlanService(sm, clock, Collector(sm, paths, Settings(timezone="Asia/Tokyo"), clock, EventBus()))
+    base = svc.current().plan
+    assert base is not None and all(w.open_share == 1 for w in base.windows)
+    local = clock.now().astimezone(ZoneInfo("Asia/Tokyo"))
+    with sm.begin() as s:
+        preferences.set_quiet_hours(s, f"mon-sun {local.hour}:00-{local.hour + 1}:00")
+    quiet = svc.current().plan
+    assert quiet is not None and quiet.blocked_now == "quiet hours" and quiet.allowed_now == 0
+    assert 0 < quiet.windows[0].open_share < 1
+    span = timedelta(days=9)
+    with sm.begin() as s:
+        preferences.set_holiday(s, Holiday(clock.now() - span, clock.now() + span, allow_runs=True))
+    allowed = svc.current().plan
+    assert allowed is not None and allowed.blocked_now is None
+    assert allowed.allowed_now == pytest.approx(base.allowed_now)
+    with sm.begin() as s:
+        preferences.set_holiday(s, Holiday(clock.now() - span, clock.now() + span, allow_runs=False))
+    away = svc.current().plan
+    assert away is not None and away.blocked_now == "holiday mode" and away.planned_weekly == 0
+
+
 def test_plan_resyncs_when_claude_moves_the_reset(
     sm: sessionmaker[Session], paths: Paths, clock: FakeClock
 ) -> None:
@@ -199,5 +229,10 @@ def test_plan_endpoint(paths: Paths, clock: FakeClock) -> None:
         assert empty["available"] is False and empty["windows"] == []
         _readings(app.state.collector.sm, clock)
         body = c.get("/api/plan", headers=h).json()
+        c.put("/api/control/quiet-hours", json={"spec": "mon-sun 0-24"}, headers=h)
+        closed = c.get("/api/plan", headers=h).json()
     assert body["available"] and body["windows"][0]["current"] and body["weekly"]["reasons"]
     assert body["conversion_source"] == "prior" and len(body["forecast"]) > 0
+    assert body["blocked_now"] is None and body["windows"][0]["open_share"] == 1
+    assert closed["blocked_now"] == "quiet hours" and closed["allowed_now"] == 0
+    assert all(w["open_share"] == 0 and w["allocation"] == 0 for w in closed["windows"])
