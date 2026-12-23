@@ -41,6 +41,7 @@ from surplus.api.auth import (
 )
 from surplus.chat.service import ChatService, ChatTurn, default_repo
 from surplus.clock import Clock, SystemClock
+from surplus.collector.calendar_feed import CalendarFeed
 from surplus.collector.contextual import CollectorContextual
 from surplus.collector.reset_watcher import project_reset
 from surplus.collector.service import Collector, ProbeFn
@@ -61,7 +62,15 @@ from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
 from surplus.runner.container import ContainerRuntime, PodmanRuntime
 from surplus.runner.service import RunService
-from surplus.secrets import CLAUDE_TOKEN, NTFY_URL, SMTP_KEYS, TELEGRAM_TOKEN, read_secret, read_secrets
+from surplus.secrets import (
+    CALENDAR_URL,
+    CLAUDE_TOKEN,
+    NTFY_URL,
+    SMTP_KEYS,
+    TELEGRAM_TOKEN,
+    read_secret,
+    read_secrets,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ICON = Path(__file__).resolve().parent.parent / "icon.svg"
@@ -141,7 +150,8 @@ def create_app(
     engine = make_engine(paths.db_url)
     sm = make_sessionmaker(engine)
     bus = EventBus()
-    collector = Collector(sm, paths, settings, clock, bus, probe)
+    calendar = CalendarFeed(clock, lambda: read_secret(paths.secrets_file, CALENDAR_URL), settings.tz())
+    collector = Collector(sm, paths, settings, clock, bus, probe, calendar=calendar)
     token = load_or_create_token(paths.api_token_file)
     registry = ProjectRegistry(sm, paths.projects_root, clock, bus)
     watcher = ProjectWatcher(registry)
@@ -232,6 +242,7 @@ def create_app(
                 asyncio.create_task(ntfy.run_forever()),
                 asyncio.create_task(push.run_forever()),
                 asyncio.create_task(email.run_forever()),
+                asyncio.create_task(calendar.run_forever()),
             ]
             if background
             else []

@@ -37,6 +37,10 @@ ntfy_app = typer.Typer(help="ntfy pushes to your phone (Phase 6, ADR 0032).", no
 app.add_typer(ntfy_app, name="ntfy")
 email_app = typer.Typer(help="The daily digest by e-mail (Phase 6, ADR 0044).", no_args_is_help=True)
 app.add_typer(email_app, name="email")
+calendar_app = typer.Typer(
+    help="Your calendar's busy times for the forecast (ADR 0047).", no_args_is_help=True
+)
+app.add_typer(calendar_app, name="calendar")
 phone_app = typer.Typer(help="The dashboard on your phone, over Tailscale (ADR 0034).", no_args_is_help=True)
 app.add_typer(phone_app, name="phone")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -852,6 +856,68 @@ def ntfy_status() -> None:
 
     stored = has_secret(Paths.from_env().secrets_file, NTFY_URL)
     typer.echo("ntfy: on (URL stored)" if stored else "ntfy: off (surplus ntfy url)")
+
+
+@calendar_app.command("url")
+def calendar_url() -> None:
+    """Store your calendar's private ICS link in secrets.env (typed hidden; never printed or logged)."""
+    import getpass
+
+    from surplus.collector.sources.ics import normalise_url
+    from surplus.secrets import CALENDAR_URL, write_secret
+
+    paths = Paths.from_env()
+    paths.ensure()
+    value = getpass.getpass("Private ICS link of your calendar, https:// or webcal:// (hidden): ").strip()
+    try:
+        value = normalise_url(value)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    write_secret(paths.secrets_file, CALENDAR_URL, value)
+    typer.echo(
+        f"Saved {CALENDAR_URL} in {paths.secrets_file} (0600). Surplus only reads it, and keeps only the"
+        " times you are busy.\n`surplus calendar test` checks the link. The running server scores the"
+        " forecast with it within a few minutes; the Forecast backtest card shows whether it helps."
+    )
+
+
+@calendar_app.command("test")
+def calendar_test() -> None:
+    """Read the stored calendar once and say how much of the next 7 days is busy."""
+    from surplus.clock import SystemClock
+    from surplus.collector.sources.ics import CalendarError, fetch_ics, parse_busy
+    from surplus.secrets import CALENDAR_URL, read_secret
+
+    url = read_secret(Paths.from_env().secrets_file, CALENDAR_URL)
+    if not url:
+        typer.echo("No calendar link stored (surplus calendar url).", err=True)
+        raise typer.Exit(1)
+    now = SystemClock().now()
+    try:
+        busy = parse_busy(fetch_ics(url), now, now + timedelta(days=7), Settings.from_env().tz())
+    except CalendarError as exc:
+        typer.echo(f"Failed: {exc}", err=True)
+        raise typer.Exit(1) from None
+    hours_busy = sum((b - a).total_seconds() for a, b in busy.spans) / 3600
+    typer.echo(f"The calendar works: {hours_busy:.1f} of the next 168 hours are busy.")
+
+
+@calendar_app.command("status")
+def calendar_status() -> None:
+    """Is a calendar link stored? (The link itself is never shown.)"""
+    from surplus.secrets import CALENDAR_URL, has_secret
+
+    stored = has_secret(Paths.from_env().secrets_file, CALENDAR_URL)
+    typer.echo("calendar: on (link stored)" if stored else "calendar: off (surplus calendar url)")
+
+
+@calendar_app.command("off")
+def calendar_off() -> None:
+    """Remove the calendar link from secrets.env: the forecast does without it within a minute."""
+    from surplus.secrets import CALENDAR_URL, remove_secret
+
+    had = remove_secret(Paths.from_env().secrets_file, CALENDAR_URL)
+    typer.echo("Calendar off." if had else "No calendar link was stored.")
 
 
 @email_app.command("setup")

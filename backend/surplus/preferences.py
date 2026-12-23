@@ -302,6 +302,20 @@ def clear_holiday(session: Session) -> bool:
     return True
 
 
+CALENDAR_SCORED_KEY = "calendar_scored"
+
+
+def calendar_scored(session: Session) -> str | None:
+    """The fingerprint of the calendar the latest backtest scored v2 with (ADR 0047); None = without one."""
+    row = session.get(SettingRow, CALENDAR_SCORED_KEY)
+    value = json.loads(row.value_json) if row is not None else None
+    return value if isinstance(value, str) else None
+
+
+def set_calendar_scored(session: Session, fingerprint: str | None) -> None:
+    session.merge(SettingRow(key=CALENDAR_SCORED_KEY, value_json=json.dumps(fingerprint)))
+
+
 PHONE_HOST_KEY = "phone_host"
 
 

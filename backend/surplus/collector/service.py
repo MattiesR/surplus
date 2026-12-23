@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from surplus.clock import Clock, FakeClock
 from surplus.collector import reset_watcher
+from surplus.collector.calendar_feed import CalendarFeed
 from surplus.collector.forecast_store import (
     latest_backtest,
     latest_backtest_at,
@@ -84,6 +85,7 @@ from surplus.predictor.backtest import (
     with_stored,
 )
 from surplus.predictor.baseline import SeasonalBaseline, SlotForecast, SlotObservation, fit_baseline
+from surplus.predictor.busy import BusyTimes
 from surplus.predictor.contextual import DEFAULT_BOOST, BoostConfig
 from surplus.predictor.cost_model import (
     CostModelFit,
@@ -102,8 +104,10 @@ from surplus.predictor.span import UsageHistory
 from surplus.predictor.spend import SpendSource, split_weights
 from surplus.predictor.template import WorkingHours, template_for
 from surplus.preferences import (
+    calendar_scored,
     get_working_hours,
     last_reset_message,
+    set_calendar_scored,
     set_last_reset_message,
     weekly_target,
 )
@@ -165,8 +169,11 @@ class Collector:
         bus: EventBus,
         probe: ProbeFn | None = None,
         message: MessageFn | None = None,
+        calendar: CalendarFeed | None = None,
     ) -> None:
         self.sm, self.paths, self.settings, self.clock, self.bus = sm, paths, settings, clock, bus
+        self.calendar = calendar  # busy times for v2 (ADR 0047); runs in its own loop
+        self._calendar_tried: str | None = None  # the calendar the last backtest attempt used
         self._probe: ProbeFn = probe or (
             lambda: run_probe(settings.claude_bin, clock, settings.probe_timeout_seconds)
         )
@@ -561,8 +568,23 @@ class Collector:
         return max(attempts, default=None)
 
     def backtest_due(self) -> bool:
+        """Daily, and once as soon as a calendar can be used that v2 was not scored with yet."""
         last = self._last_backtest_attempt()
-        return last is None or self.clock.now() - last >= BACKTEST_EVERY
+        if last is None or self.clock.now() - last >= BACKTEST_EVERY:
+            return True
+        calendar = self.calendar.current() if self.calendar else None
+        if calendar is None or calendar[0] == self._calendar_tried:
+            return False
+        with self.sm() as session:
+            return calendar_scored(session) != calendar[0]
+
+    def scored_calendar(self) -> tuple[str, BusyTimes] | None:
+        """The user's calendar, if it can be used now and the latest backtest scored v2 with this one."""
+        calendar = self.calendar.current() if self.calendar else None
+        if calendar is None:
+            return None
+        with self.sm() as session:
+            return calendar if calendar_scored(session) == calendar[0] else None
 
     @property
     def backtest_running(self) -> bool:
@@ -600,11 +622,16 @@ class Collector:
     def _run_backtests(self) -> list[BacktestReport]:
         now = self.clock.now()
         self.last_backtest_at = now
+        calendar = self.calendar.current() if self.calendar else None
+        scored, busy = calendar or (None, None)
+        self._calendar_tried = scored  # before the work: a failure waits for the next daily run
         reports: list[BacktestReport] = []
         for bucket in BACKTEST_BUCKETS:
             obs = self.user_observations(bucket)
             _, template = self._template(bucket)
-            report = backtest(bucket, obs, now, self.settings.tz(), template, boost=self.backtest_boost)
+            report = backtest(
+                bucket, obs, now, self.settings.tz(), template, boost=self.backtest_boost, busy=busy
+            )
             with self.sm.begin() as session:
                 since = now - timedelta(weeks=BACKTEST_WEEKS)
                 stored = stored_forecasts(session, bucket, since, now)
@@ -618,11 +645,14 @@ class Collector:
                 bucket=bucket,
                 observations=len(obs),
                 v2_better=report.v2_better,
+                calendar=busy is not None,
                 scores={
                     s.model: {"p50": s.p50_loss, "p90": s.p90_loss, "points": s.points} for s in report.scores
                 },
             )
             reports.append(report)
+        with self.sm.begin() as session:
+            set_calendar_scored(session, scored)
         self.backtest_version += 1
         self.bus.publish(Event("forecast.backtested", {"buckets": [r.bucket for r in reports]}))
         return reports

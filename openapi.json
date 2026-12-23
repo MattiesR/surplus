@@ -3445,6 +3445,9 @@
           "cooldown_minutes": {
             "type": "number",
             "title": "Cooldown Minutes"
+          },
+          "calendar": {
+            "$ref": "#/components/schemas/CalendarOut"
           }
         },
         "type": "object",
@@ -3456,7 +3459,8 @@
           "next_run_at",
           "running",
           "run_now_at",
-          "cooldown_minutes"
+          "cooldown_minutes",
+          "calendar"
         ],
         "title": "BacktestOut"
       },
@@ -3623,6 +3627,53 @@
           "backtest"
         ],
         "title": "BucketVerdictOut"
+      },
+      "CalendarOut": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "usable": {
+            "type": "boolean",
+            "title": "Usable",
+            "description": "its busy times are known and recent enough for v2"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At",
+            "description": "the last successful read"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "why the last try failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configured",
+          "usable",
+          "read_at",
+          "error"
+        ],
+        "title": "CalendarOut",
+        "description": "The optional calendar behind `v2_calendar` (ADR 0047). Never its URL or anything that is in it."
       },
       "ChatIn": {
         "properties": {

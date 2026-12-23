@@ -1,8 +1,9 @@
 """Read `~/.config/surplus/secrets.env` (plan §9.3). Values are never logged, printed or returned by the API.
 
 Only `CLAUDE_CODE_OAUTH_TOKEN` is ever handed to anything outside Surplus, and only to the official Claude
-CLI inside a run container (plan §9.4). `TELEGRAM_BOT_TOKEN`, `NTFY_URL`, `VAPID_PRIVATE_KEY` and `SMTP_*` are
-used by Surplus itself, to talk to its own bot, to push to the phone and to send the digest by e-mail.
+CLI inside a run container (plan §9.4). `TELEGRAM_BOT_TOKEN`, `NTFY_URL`, `VAPID_PRIVATE_KEY`, `SMTP_*` and
+`CALENDAR_ICS_URL` are used by Surplus itself, to talk to its own bot, to push to the phone, to send the
+digest by e-mail and to read when the user's calendar is busy.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 - a variable name, not a 
 TELEGRAM_TOKEN = "TELEGRAM_BOT_TOKEN"  # noqa: S105 - the Phase 6 bot (ADR 0026); Surplus itself uses it
 VAPID_KEY = "VAPID_PRIVATE_KEY"  # signs the installed app's notifications (ADR 0035); made on first use
 NTFY_URL = "NTFY_URL"  # ntfy pushes (ADR 0032): the topic URL is a secret, anyone who knows it reads along
+CALENDAR_URL = "CALENDAR_ICS_URL"  # busy times for v2 (ADR 0047): whoever has the link can read the calendar
 # The e-mail digest (ADR 0044): only the password is secret, the rest lives next to it.
 SMTP_KEYS = ("SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_TO")
 
