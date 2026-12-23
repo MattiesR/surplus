@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, func, select
@@ -13,7 +13,7 @@ from surplus.db.models import ForecastBacktestRow, ForecastFitRow, ForecastRow
 from surplus.predictor.backtest import BacktestReport, ModelScore
 from surplus.predictor.baseline import SeasonalBaseline, SlotForecast
 
-V1 = "v1"
+V1, V2 = "v1", "v2"
 
 
 def save_forecast(session: Session, model: SeasonalBaseline, slots: Sequence[SlotForecast]) -> int:
@@ -35,6 +35,45 @@ def save_forecast(session: Session, model: SeasonalBaseline, slots: Sequence[Slo
         history_days=model.history_days,
         cold_start=model.cold_start,
     )
+    return _add_fit(session, fit, slots)
+
+
+def save_contextual(
+    session: Session,
+    bucket: str,
+    made_at: datetime,
+    history_days: float,
+    slots: Sequence[SlotForecast],
+    every: timedelta,
+) -> int:
+    """Store a near-term forecast of v2 that the live plan used, unless one made less than `every` before
+    `made_at` is stored already. `ts_fitted` is when the forecast was made, not when the booster was fitted:
+    v2 forecasts anew from the latest usage on every plan. Returns the number of slot rows stored."""
+    if not slots:
+        return 0
+    recent = session.scalar(
+        select(ForecastFitRow.id)
+        .where(
+            ForecastFitRow.bucket == bucket,
+            ForecastFitRow.model == V2,
+            ForecastFitRow.ts_fitted > made_at - every,
+            ForecastFitRow.ts_fitted <= made_at,
+        )
+        .limit(1)
+    )
+    if recent is not None:
+        return 0
+    fit = ForecastFitRow(
+        bucket=bucket,
+        model=V2,
+        ts_fitted=made_at,
+        history_days=history_days,
+        cold_start=False,  # v2 is only live after winning a 4-week backtest (ADR 0029)
+    )
+    return _add_fit(session, fit, slots)
+
+
+def _add_fit(session: Session, fit: ForecastFitRow, slots: Sequence[SlotForecast]) -> int:
     session.add(fit)
     session.flush()
     session.add_all(

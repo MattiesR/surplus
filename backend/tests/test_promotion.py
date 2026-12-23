@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from hypothesis import given
 from hypothesis import strategies as st
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from typer.testing import CliRunner
 
@@ -21,7 +23,7 @@ from surplus.clock import FakeClock
 from surplus.collector.service import Collector
 from surplus.collector.store import insert_readings
 from surplus.config import Paths, Settings
-from surplus.db.models import SettingRow
+from surplus.db.models import ForecastFitRow, ForecastRow, SettingRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY, LimitReading, ReadingSource
 from surplus.planning import BACKTEST_CACHE_TTL, PlanService
@@ -272,6 +274,97 @@ def test_promoted_v2_falls_back_to_v1_when_it_stops_winning(
     assert all(c.live is ForecastModel.V1 and c.preferred is ForecastModel.V2 for c in live.near_term)
     assert "does not beat v1" in live.near_term[0].reasons[0]
     assert all(f.basis is not SlotBasis.CONTEXTUAL for f in live.forecast)
+
+
+# ------------------------------------------------------------------- stored v2 forecasts (T-054)
+
+
+def _v2_fits(sm: sessionmaker[Session], bucket: str = FIVE_HOUR) -> list[ForecastFitRow]:
+    with sm() as s:
+        return list(
+            s.scalars(
+                select(ForecastFitRow)
+                .where(ForecastFitRow.model == "v2", ForecastFitRow.bucket == bucket)
+                .order_by(ForecastFitRow.ts_fitted)
+            )
+        )
+
+
+def test_a_live_v2_stores_the_near_term_the_plan_used(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    _readings(sm, clock)
+    _promote(sm)
+    v2 = FakeV2(clock, _score(now=clock.now()), p90=0.7)
+    live = _service(sm, paths, clock, v2).current()
+    end = clock.now() + timedelta(hours=5)
+    for choice in live.near_term:
+        fits = _v2_fits(sm, choice.bucket)
+        assert [(f.ts_fitted, f.cold_start) for f in fits] == [(clock.now(), False)]
+        with sm() as s:
+            rows = list(
+                s.scalars(
+                    select(ForecastRow)
+                    .where(ForecastRow.fit_id == fits[0].id)
+                    .order_by(ForecastRow.slot_start)
+                )
+            )
+        used = [f for f in choice.forecast if f.slot_start < end]
+        assert len(rows) == 20 and {r.basis for r in rows} == {"contextual"}
+        assert [(r.slot_start, r.p50_pct, r.p90_pct) for r in rows] == [
+            (f.slot_start, f.p50_pct, f.p90_pct) for f in used
+        ]
+
+
+def test_v2_forecasts_are_stored_at_most_hourly_even_after_a_restart(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    _readings(sm, clock)
+    _promote(sm)
+    v2 = FakeV2(clock, _score(now=clock.now()))
+    start = clock.now()
+    svc = _service(sm, paths, clock, v2)
+    svc.current()
+    svc.current()
+    clock.advance(timedelta(minutes=59))
+    svc.current()
+    _service(sm, paths, clock, v2).current()  # a new process knows it from the database
+    assert [f.ts_fitted for f in _v2_fits(sm)] == [start]
+    clock.advance(timedelta(minutes=1))
+    svc.current()
+    for bucket in (FIVE_HOUR, SEVEN_DAY):
+        assert [f.ts_fitted for f in _v2_fits(sm, bucket)] == [start, start + timedelta(hours=1)]
+
+
+def test_v2_forecasts_that_are_not_live_are_not_stored(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    _readings(sm, clock)
+    v2 = FakeV2(clock, _score(now=clock.now()))
+    svc = _service(sm, paths, clock, v2)
+    svc.current()  # not promoted
+    _promote(sm)
+    v2.p90 = 101.0  # not a sane forecast
+    assert svc.current().near_term[0].live is ForecastModel.V1
+    v2.p90, v2.score = 0.0, _score(now=clock.now(), v2_loss=0.5)  # loses its backtest
+    svc.backtests.clear()
+    assert svc.current().near_term[0].live is ForecastModel.V1
+    assert _v2_fits(sm) == [] and _v2_fits(sm, SEVEN_DAY) == []
+
+
+def test_a_failed_store_never_costs_the_plan(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _readings(sm, clock)
+    _promote(sm)
+    svc = _service(sm, paths, clock, FakeV2(clock, _score(now=clock.now())))
+
+    def locked(*_: object) -> int:
+        raise OperationalError("INSERT", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(svc.collector, "store_contextual_forecast", locked)
+    live = svc.current()
+    assert live.plan is not None and live.near_term[0].live is ForecastModel.V2
 
 
 # ---------------------------------------------------------------------- backtest cache (T-039)

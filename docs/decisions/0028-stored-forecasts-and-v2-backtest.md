@@ -52,5 +52,22 @@ in memory only, so nobody could check afterwards what it had predicted.
 
 ## Consequences
 - Accuracy of the live forecast becomes visible, and v2 has a fair, look-ahead-free comparison to win.
-- The `forecast` table levels off at about 55,000 rows (about 1,000 a day for 8 weeks).
+- The `forecast` table levels off at about 55,000 rows (about 1,000 a day for 8 weeks), or up to twice that while v2 is live.
 - A follow-up decides whether and how a winning v2 replaces v1's next-5-hour forecast.
+
+## Amendment (2026-12-23, T-054): the live v2 forecast is stored too
+Until now only v1's fits were stored, so once v2 is promoted (ADR 0029) nobody could check afterwards what
+the plan had actually used.
+- **What.** When v2 is live for a bucket, the slots it filled in the plan (the next 5 hours, or up to the weekly
+  reset) are stored with `model='v2'` and basis `contextual`. A v2 that is not promoted, is held back by its gate
+  or returns an invalid forecast stores nothing. v1's fits are stored as before, also while v2 is live.
+- **How often.** At most once an hour per bucket, checked against the stored times, so a restart does not store
+  early. v2 forecasts anew on every plan (each tick and page load); storing each one would fill the table. Hourly
+  is also how often v1 is stored, so both models' stored forecasts are equally old when compared.
+- **`ts_fitted`** is when the v2 forecast was made, not when its booster was fitted (at most daily). "Latest
+  fit per slot" then means the latest forecast, as for v1. `history_days` is that of v1's current fit, which reads
+  the same observations.
+- **Failure.** A database error while storing is logged (`plan.v2_store_failed`) and the plan goes on: it sets
+  agents' hard stops, and this is bookkeeping.
+- No migration: `forecast_fit` already has the `model` column. The 8-week retention covers v2 too. `v1_stored`
+  still reads only v1's rows; nothing scores the stored v2 rows yet.

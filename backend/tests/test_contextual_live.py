@@ -15,6 +15,7 @@ from surplus.api.app import create_app
 from surplus.api.auth import load_or_create_token
 from surplus.clock import FakeClock
 from surplus.collector.contextual import CollectorContextual
+from surplus.collector.forecast_store import stored_forecasts
 from surplus.collector.service import Collector
 from surplus.collector.store import insert_readings
 from surplus.config import Paths, Settings
@@ -217,6 +218,9 @@ def test_promoted_v2_drives_the_near_term_of_the_live_plan(
     assert five.bucket == FIVE_HOUR and five.live is ForecastModel.V2, five.reasons
     near = [f for f in live.forecast if f.slot_start < clock.now() + timedelta(hours=5)]
     assert near and all(f.basis is SlotBasis.CONTEXTUAL for f in near)
+    with sm() as s:  # what the plan used is stored as v2 (T-054)
+        stored = stored_forecasts(s, FIVE_HOUR, T0, T0 + timedelta(hours=5), model=V2)
+    assert stored == {f.slot_start: (f.p50_pct, f.p90_pct) for f in near}
     # A day later the backtest is stale: v1 again until the next daily run.
     clock.advance(timedelta(hours=25))
     _readings(sm, clock)
