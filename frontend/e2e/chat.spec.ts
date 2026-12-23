@@ -98,3 +98,33 @@ test("chat about a project from any page, find it back in the history, follow a 
   await chat.getByRole("link", { name: "backlog" }).click();
   await expect(chat).toHaveCount(0);
 });
+
+test("the phone shows the PC's chat, continues it, and deletes it everywhere", async ({ page, browser }) => {
+  const open = async (p: typeof page) => {
+    await p.goto(`/auth?token=${token()}`);
+    await p.getByRole("button", { name: "Ask", exact: true }).click();
+    return p.getByRole("region", { name: "Ask about Surplus" });
+  };
+  const pc = await open(page);
+  await expect(pc.getByLabel("Question")).toBeFocused();
+  await pc.getByLabel("Question").fill("Shared progress question");
+  await pc.getByLabel("Question").press("Enter");
+  await expect(pc.getByText("Nothing is merged yet.")).toBeVisible();
+
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  const phone = await open(await context.newPage());
+  await expect(phone.getByLabel("Question")).toBeVisible();
+  await expect(phone.getByLabel("Question")).not.toBeFocused();
+  await phone.getByRole("button", { name: "History" }).click();
+  await phone.getByRole("button", { name: /^Shared progress question/ }).click();
+  await expect(phone.getByText("Nothing is merged yet.")).toBeVisible();
+  await expect(phone.getByLabel("Question")).not.toBeFocused();
+  await phone.getByLabel("Question").fill("More progress please");
+  await phone.getByRole("button", { name: "Send" }).click();
+  await expect(pc.getByText("More progress please")).toBeVisible();
+
+  await phone.getByRole("button", { name: "History" }).click();
+  await phone.getByRole("button", { name: "Delete chat: Shared progress question" }).click();
+  await expect(pc.getByText("That chat was deleted.")).toBeVisible();
+  await context.close();
+});

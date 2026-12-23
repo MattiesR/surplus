@@ -1,6 +1,6 @@
 # 0041 — Chats about a project, and a short history
 
-- Status: accepted · Date: 2026-12-23 · Extends ADR 0023, 0035 and 0039
+- Status: accepted · Date: 2026-12-23 · Extends ADR 0023, 0035 and 0039 · Decision 4 replaced by ADR 0044
 
 ## Context
 The user wants to ask the chat how a project is going, to have a small chat history, and the chat not to open at once. Until now the

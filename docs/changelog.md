@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — the same chats on your PC and your phone (T-107) · 2026-12-23
+
+**Added**
+- Your chats are kept in Surplus instead of in each browser, so every device lists, continues and deletes the same ones (ADR 0044). An
+  answer that is still being written shows up on your other devices too.
+- Chats that a browser already had move to Surplus the first time you open the chat in that browser.
+- `GET /api/chats`, `GET` and `DELETE /api/chats/{id}`.
+
+**Changed**
+- The last 50 chats are kept (was 15 per browser). A very long chat loses its oldest questions and answers.
+- On any device with a touch screen, opening the chat or getting an answer never puts the cursor in the question box, so the keyboard
+  only opens when you tap it.
+- A question that does not reach Surplus goes back into the question box instead of staying in the chat as a failed answer.
+- `POST /api/chat` takes a `chat_id` instead of a `session_id`.
+
 ## Unreleased — the plan knows your quiet hours (T-035) · 2026-12-23
 
 **Changed**
