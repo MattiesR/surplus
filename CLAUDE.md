@@ -28,7 +28,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   ADR 0031: `collector/contextual.py` (`CollectorContextual`) connects r14's booster; backtests store the slots they
   scored (migration 0009), and older backtests never qualify.
 - Quiet hours and holiday mode (ADR 0030): only automatic runs; `surplus quiet|holiday`, pure check in
-  `optimizer/quiet.py`, fed to `guard(modes_block=…)`. The planner does not know about them yet.
+  `optimizer/quiet.py`, fed to `guard(modes_block=…)`. The planner knows them too (ADR 0041): `blocked_spans` →
+  `PlanInputs.blocked`; closed windows get nothing, partly closed later ones their open share.
 - Weekly cost filter measured (ADR 0033, `surplus simulate-cost-fit`): the ADR 0027 filter removes 35-54% of
   the chat-induced over-estimate with the surface breakdown and never under-estimates, but 15-min whole-percent
   windows keep every weekly fit low_confidence (R² ≤ 0.13); longer windows would make it trustworthy.

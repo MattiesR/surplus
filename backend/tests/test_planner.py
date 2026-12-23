@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -299,22 +300,21 @@ def test_no_plan_exceeds_a_limit_under_p90_usage(
         start = at + gap * SLOT
         at = start + length * SLOT
         blocked.append(BlockedSpan(start, at, "quiet hours"))
-    p = plan(
-        PlanInputs(
-            now=NOW,
-            five_reset=NOW + timedelta(minutes=reset_in),
-            weekly_reset=weekly_reset,
-            five_used=five_used,
-            weekly_used=weekly_used,
-            five_forecast=expand("five_hour", five_profile),
-            weekly_forecast=expand("seven_day", weekly_profile),
-            confidence=confidence,
-            user_active=active,
-            weekly_per_five=r,
-            config=cfg,
-            blocked=blocked,
-        )
+    given = PlanInputs(
+        now=NOW,
+        five_reset=NOW + timedelta(minutes=reset_in),
+        weekly_reset=weekly_reset,
+        five_used=five_used,
+        weekly_used=weekly_used,
+        five_forecast=expand("five_hour", five_profile),
+        weekly_forecast=expand("seven_day", weekly_profile),
+        confidence=confidence,
+        user_active=active,
+        weekly_per_five=r,
+        config=cfg,
+        blocked=blocked,
     )
+    p = plan(given)
     for i, w in enumerate(p.windows):
         used = five_used if i == 0 else 0.0
         assert w.allocation >= 0
@@ -330,6 +330,9 @@ def test_no_plan_exceeds_a_limit_under_p90_usage(
         assert p.allowed_now == 0
     if any(b.start <= NOW < b.end for b in blocked):
         assert p.allowed_now == 0
+    for w, b in zip(p.windows, plan(replace(given, blocked=())).windows, strict=True):
+        if w.open_share == 1:
+            assert w.allocation >= b.allocation - EPS  # closed time never takes room from an open window
     total_weekly = p.planned_weekly
     assert total_weekly <= p.weekly.surplus + EPS
     if total_weekly > 0:

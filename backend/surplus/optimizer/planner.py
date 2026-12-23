@@ -10,8 +10,9 @@ Plans per subscription window, until the weekly reset:
    towards the weekly reset (capacity unused at a reset is lost, and uncertainty shrinks as it approaches),
    filled greedily up to each window's capacity; what one window cannot take goes to the others.
 4. Quiet hours and holiday mode (ADR 0041) close time to automatic runs: a window without open time gets
-   nothing, a later window that is partly closed offers its open share of the room, and what they cannot take
-   goes to the open windows. The user's own forecast, the reserves and the hard stops do not change.
+   nothing and a later window that is partly closed offers its open share of the room. Every window keeps what
+   step 3 gave it, as far as that fits; what does not fit moves to the windows with room left. The
+   user's own forecast, the reserves and the hard stops do not change.
 5. `allowed_now` is the current window's allocation, in pp of the 5-hour window; 0 while it is closed now.
 
 Property (tested with hypothesis): under P90 user usage no window exceeds 100 - reserve or the hard stop, and
@@ -183,13 +184,23 @@ def plan(inputs: PlanInputs) -> Plan:
     blocked_now = next((b.why for b in inputs.blocked if b.start <= now < b.end), None)
     closed = [_blocked_time(s, e, inputs.blocked) for s, e in bounds]
     share = [1 - c / (e - s) for c, (s, e) in zip(closed, bounds, strict=True)]
-    # The current window keeps all its room while it is open: what is left is used now or not at all, and
-    # its time to the reset is not discounted either.
-    capacity = [c if i == 0 and blocked_now is None else c * share[i] for i, c in enumerate(capacity)]
     n = len(bounds)
-    weights = [c * (1 + cfg.backload * (i / (n - 1) if n > 1 else 1.0)) for i, c in enumerate(capacity)]
+    ramp = [1 + cfg.backload * (i / (n - 1) if n > 1 else 1.0) for i in range(n)]
     r = max(inputs.weekly_per_five, 1e-9)
-    alloc = _distribute(capacity, weights, weekly.surplus / r)
+    alloc = _distribute(capacity, [c * w for c, w in zip(capacity, ramp, strict=True)], weekly.surplus / r)
+    if any(closed):
+        # The current window keeps all its room while it is open: what is left is used now or not at all, and
+        # its time to the reset is not discounted either.
+        capacity = [c if i == 0 and blocked_now is None else c * share[i] for i, c in enumerate(capacity)]
+        # Every window keeps what it would get without closed time, as far as that fits; only the rest moves.
+        alloc = [min(a, c) for a, c in zip(alloc, capacity, strict=True)]
+        spare = [c - a for a, c in zip(alloc, capacity, strict=True)]
+        moved = _distribute(
+            spare,
+            [c * w for c, w in zip(spare, ramp, strict=True)],
+            max(0.0, weekly.surplus / r - sum(alloc)),
+        )
+        alloc = [a + m for a, m in zip(alloc, moved, strict=True)]
     windows = []
     for i, (s, e) in enumerate(bounds):
         if share[i] <= 0:

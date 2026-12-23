@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — the plan knows your quiet hours (T-035) · 2026-12-23
+
+**Changed**
+- The plan no longer puts agent work into quiet hours or a holiday that blocks runs (ADR 0041). It moves that work to the
+  hours in which agents may run, so less of the week is lost. In the simulator, with 18:00-08:00 closed, the week ended 5-7
+  points fuller. Your own reserve and the hard stops are unchanged.
+- The plan's timeline says which windows are closed and how many hours are left for agents until the weekly reset, and
+  "Allowed now" shows 0 during quiet hours.
+
+**Added**
+- `surplus simulate --quiet-hours 'mon-sun 22-24; mon-sun 0-7'` shows what quiet hours cost.
+
 ## Unreleased — newer git in the agent container · 2026-12-23
 
 **Fixed**

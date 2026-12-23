@@ -32,8 +32,7 @@ Implementation: `optimizer/quiet.py` (pure), `optimizer/guard_rails.guard(modes_
    [--allow-runs]|off`.
 
 ## Consequences
-- The planner does not know about quiet hours: the live plan may show agent blocks inside them, and the
-  dispatcher simply refuses to start there. Teaching the planner (so it shifts room to allowed windows)
-  is a follow-up.
+- The planner did not know about quiet hours at first: the live plan could show agent blocks inside them, and
+  the dispatcher simply refused to start there. ADR 0041 taught it to shift that room to allowed windows.
 - Kill-switch-like latency: quiet hours take effect on the next tick (≤ 60 s), or at once when they are
   saved from the dashboard or API.
