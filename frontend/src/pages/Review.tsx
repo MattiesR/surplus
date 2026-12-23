@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, type Idea, type Review, type ReviewRun } from "../api/client";
+import { RateRun, RatingMark } from "../components/Rating";
 import { SpeakField } from "../components/SpeakField";
 import { since } from "../lib/format";
 import { brief, byProject, type Draft, mergeRun, nextId, useDraft } from "../lib/review";
@@ -201,8 +202,8 @@ export function ReviewPage() {
                         {r.project_name}
                         {r.ended_at ? ` · ${since(r.ended_at)}` : ""}
                       </span>
-                      <span className="ml-auto" style={{ color: "var(--text-primary)" }}>
-                        <Tests run={r} />
+                      <span className="ml-auto whitespace-nowrap" style={{ color: "var(--text-primary)" }}>
+                        {r.rating && <RatingMark rating={r.rating} />} <Tests run={r} />
                       </span>
                     </span>
                     <span className="block font-medium">{r.task_title ?? `Run ${r.id}`}</span>
@@ -365,6 +366,7 @@ export function ReviewRunPage({ id }: { id: number }) {
           </button>
         )}
       </p>
+      <RateRun run={run} />
       <Points title="What changed" items={run.done} />
       <Points title="Not done" items={run.not_done} />
       {questions.length > 0 && (

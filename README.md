@@ -33,7 +33,7 @@ working, and every change waits for your review.
   - `surplus forecast balanced` plans for a typical busy week instead of your busiest one. This fills more
     of the week, but a week with a late deadline can run short: pause Surplus before a deadline.
 - **Reaches your phone.** An optional Telegram bot sends run reports, questions and alerts. From the phone you
-  can merge or discard a run (with a confirmation), answer questions, accept proposed tasks, and
+  can rate a run 👍/👎, merge or discard it (with a confirmation), answer questions, accept proposed tasks, and
   `/pause 3h`. It can send a daily digest (`/digest 08:00`). Create a bot with @BotFather, then run `surplus telegram token` and `surplus telegram pair`.
   `surplus telegram test` sends one test message, or says why it cannot.
 - **The full dashboard on your phone, privately.** With [Tailscale](https://tailscale.com) on this PC and your phone,

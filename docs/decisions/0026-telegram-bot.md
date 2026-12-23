@@ -84,9 +84,20 @@ send exactly one message to the paired chat, without a retry, and give up after 
 triggers it: the chat and the text are fixed. The command calls Telegram itself, so it also works while the server
 is down; sending does not disturb the server's long poll.
 
+## Added later: 👍/👎 ratings (T-046)
+- A run has one `rating`: `good`, `bad` or none (`run.rating`, migration 0010). It is the user's opinion only. It never
+  merges, discards or changes the run's state, so the Telegram buttons work at once, without a confirmation.
+- Any run that has ended can be rated, also after it was merged or discarded, and the rating can be changed. The
+  dashboard can take it back too (press the chosen one again). In Telegram a second tap changes nothing, because a double
+  tap on a phone is easily made.
+- `r:<run>:g` and `r:<run>:b` are the buttons under a run report. The chosen one gets a check mark. They stay when
+  Merge and Discard go.
+- Rating publishes `run.rated`, not `run.changed`: the latter would send the "failed" alert of a failed run again.
+- The digest counts the ratings of the runs it covers (the last 24 h), and leaves the line out when there are none.
+- Ratings are not yet used for anything else, such as the next prompt or task selection.
+
 ## Not built yet (rest of Phase 6)
 - Email (SMTP and IMAP replies). (ntfy came later: ADR 0032.)
-- 👍/👎 ratings.
 
 ## Consequences
 - Merging from the phone runs host git in the project folder, the same as the dashboard's Merge. The

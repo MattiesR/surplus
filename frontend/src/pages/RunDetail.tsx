@@ -1,6 +1,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type RunDetail, type RunLogEntry } from "../api/client";
+import { RateRun } from "../components/Rating";
 import { isActive, RunStateBadge } from "../components/Runs";
 import { since } from "../lib/format";
 import { mergeRun } from "../lib/review";
@@ -283,7 +284,8 @@ export function RunDetailPage({ id }: { id: number }) {
             <span className="font-normal muted"> · {r.task_id} {r.task_title}</span>
           </h1>
           <RunStateBadge run={r} />
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
+            {!active && <RateRun run={r} />}
             {active && (
               <>
                 <button className="btn" onClick={() => action.mutate("stop")} disabled={action.isPending}

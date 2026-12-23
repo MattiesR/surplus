@@ -20,6 +20,7 @@ const EVENTS = [
   "project.changed",
   "run.changed",
   "run.reported",
+  "run.rated",
   "run.log",
   "dispatcher.updated",
   "inbox.changed",
@@ -67,7 +68,7 @@ function useLiveUpdates(): boolean {
           void qc.invalidateQueries({ queryKey: ["plan"] });
         } else if (type === "run.log") {
           appendRunLog(qc, Number(data.id), data.entry as RunLogEntry);
-        } else if (type === "run.changed" || type === "run.reported") {
+        } else if (type === "run.changed" || type === "run.reported" || type === "run.rated") {
           void qc.invalidateQueries({ queryKey: ["runs"] });
           void qc.invalidateQueries({ queryKey: ["review"] });
           void qc.invalidateQueries({ queryKey: ["control"] });
