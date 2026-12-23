@@ -147,10 +147,19 @@ def handle_line(state: StreamState, line: str | bytes, ts: datetime) -> LineResu
     return LineResult(entries, readings)
 
 
-def spent_pct(state: StreamState, bucket: str, before: float | None) -> float | None:
-    """Percentage points of `bucket` used since the run started (includes any concurrent manual use)."""
+@dataclass(frozen=True)
+class Rise:
+    """How far a limit reading moved during a run, whoever caused it."""
+
+    start: datetime
+    end: datetime
+    pct: float
+
+
+def reading_rise(state: StreamState, bucket: str, before: LimitReading | None) -> Rise | None:
+    """The rise of `bucket` from the last reading before the run (or its first one) to its latest reading."""
     last = state.readings.get(bucket)
     if last is None:
         return None
-    start = before if before is not None else state.first_readings[bucket].used_pct
-    return max(0.0, last.used_pct - start)
+    first = before if before is not None else state.first_readings[bucket]
+    return Rise(first.ts, last.ts, max(0.0, last.used_pct - first.used_pct))

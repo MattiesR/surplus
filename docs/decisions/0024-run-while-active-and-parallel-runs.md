@@ -77,6 +77,6 @@ for every profile, the seed-3 regression, and the gain for the heavy user.
 - Each run's `spent_pct_est` comes from the 5-hour reading's change. With runs or the user working at the
   same time, it includes their use too, so a project's 7-day fair share is an overestimate. Overlapping runs
   are inflated roughly alike, so the ordering between projects holds. Exact per-run cost would need the cost
-  model on each run's own tokens (later).
+  model on each run's own tokens (since ADR 0043).
 - Each run is a container with 2 CPUs and 4 GB, so 4 runs need 8 CPUs and 16 GB.
 - `max_concurrent_runs` in `Settings` is now only the default for the setting.

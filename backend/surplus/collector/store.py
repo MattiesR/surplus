@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import structlog
-from sqlalchemy import CursorResult, Result, func, select
+from sqlalchemy import ColumnElement, CursorResult, Result, func, or_, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -308,6 +308,31 @@ def observation_inputs(
         for ts, model, i, o, cc, cr, agent in session.execute(stmt)
     ]
     return readings, rows
+
+
+def _usage(session: Session, *where: ColumnElement[bool]) -> list[tuple[str, TokenCounts]]:
+    stmt = select(
+        UsageEventRow.model,
+        UsageEventRow.input_tok,
+        UsageEventRow.output_tok,
+        UsageEventRow.cache_create_tok,
+        UsageEventRow.cache_read_tok,
+    ).where(*where)
+    return [
+        (model, TokenCounts(input=i, output=o, cache_create=cc, cache_read=cr))
+        for model, i, o, cc, cr in session.execute(stmt)
+    ]
+
+
+def run_usage(session: Session, run: str) -> list[tuple[str, TokenCounts]]:
+    """(model, tokens) of every response of one run (`UsageEventRow.run_id`)."""
+    return _usage(session, UsageEventRow.run_id == run)
+
+
+def other_usage(session: Session, run: str, start: datetime, end: datetime) -> list[tuple[str, TokenCounts]]:
+    """(model, tokens) in `(start, end]` of everyone but `run`: the user and other runs."""
+    not_run = or_(UsageEventRow.run_id.is_(None), UsageEventRow.run_id != run)
+    return _usage(session, UsageEventRow.ts > start, UsageEventRow.ts <= end, not_run)
 
 
 def last_manual_event_at(session: Session) -> datetime | None:
