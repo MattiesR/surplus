@@ -28,4 +28,5 @@ Checked on: 2026-11-25 ~21:04 local (Europe/Brussels, UTC+1).
 
 ## Open
 - What `five_hour.resets_at` reports when the window has seen no use (null vs. a projected grid time).
-  To be observed by the Reset Watcher in Phase 1; the parser accepts `null`.
+  To be observed by the Reset Watcher in Phase 1; the parser accepts `null`. Since ADR 0040 Surplus sends one short
+  message when no reset time is reported, and handles both `null` and a bucket that is left out.

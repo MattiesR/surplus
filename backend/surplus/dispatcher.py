@@ -201,7 +201,28 @@ class Dispatcher:
 
     async def loop_tick(self) -> GuardDecision:
         await self.runs.advance_merges()  # work the user approved goes before new automatic runs
-        return await self.tick(allow_start=True)
+        decision = await self.tick(allow_start=True)
+        if self._may_ask_reset_time() and await self.collector.ask_reset_time():
+            decision = await self.tick(allow_start=True)  # the plan can now see the new window
+        return decision
+
+    def _may_ask_reset_time(self) -> bool:
+        """Is an unreported reset time all that keeps an automatic run from starting (ADR 0040)? Only then
+        is a message to Claude worth its quota. Uses what the tick just before it found."""
+        st = self.status
+        active = bool(st.activity and st.activity.active)
+        if not st.auto_enabled or st.pause is not None or (active and not st.run_while_active):
+            return False
+        if st.modes is None or st.modes.blocked is not None:
+            return False
+        if self.runs.active_runs():
+            return False  # a run's own messages open the window and report the reset times
+        with self.sm() as session:
+            if not preferences.reset_message_enabled(session):
+                return False
+        if not self.collector.resets_to_ask():
+            return False
+        return select_task(self._startable(), 100.0, self.spend_7d()).choice is not None
 
     # ------------------------------------------------------------------ automatic runs (ADR 0017)
 
@@ -270,19 +291,24 @@ class Dispatcher:
             ).all()
         return {p: float(v or 0.0) for p, v in rows}
 
+    def _startable(self) -> list[Candidate]:
+        """The candidates that are neither running nor waiting after a refused start."""
+        now = self.clock.now()
+        self._backoff = {k: t for k, t in self._backoff.items() if t > now}
+        running = {(r.project_id, r.task_id) for r in self.runs.active_runs()}
+        return [
+            c
+            for c in self.candidates()
+            if (c.project_id, c.task_id) not in self._backoff and (c.project_id, c.task_id) not in running
+        ]
+
     async def _start_auto(
         self, allowed: float, week_cap: float | None = None, room: float | None = None
     ) -> tuple[RunRow | None, str]:
         """`allowed` becomes the run's hard stop (shared with runs already working); `room`, its share of it,
         is what the task must fit in."""
         now = self.clock.now()
-        self._backoff = {k: t for k, t in self._backoff.items() if t > now}
-        running = {(r.project_id, r.task_id) for r in self.runs.active_runs()}
-        cands = [
-            c
-            for c in self.candidates()
-            if (c.project_id, c.task_id) not in self._backoff and (c.project_id, c.task_id) not in running
-        ]
+        cands = self._startable()
         sel = select_task(cands, room if room is not None else allowed, self.spend_7d())
         if sel.choice is None:
             proposed = self.projects.proposed()
@@ -420,6 +446,13 @@ class Dispatcher:
         log.info("dispatcher.parallel_runs", n=n)
         await self.tick()
         return n
+
+    async def set_reset_message(self, enabled: bool) -> bool:
+        with self.sm.begin() as session:
+            preferences.set_reset_message(session, enabled)
+        log.info("dispatcher.reset_message", enabled=enabled)
+        await self.tick()
+        return enabled
 
     async def set_auto(self, enabled: bool) -> bool:
         with self.sm.begin() as session:

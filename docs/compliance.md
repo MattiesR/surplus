@@ -17,6 +17,8 @@ Last reviewed by the user: _not yet_ · Written: 2026-11-25
   `SURPLUS_EGRESS_ALLOW` to restrict agents to known hosts; revoke the token if a run looks suspicious.
 - Limit readings use the CLI's `get_usage` control request, which makes no model call (`total_cost_usd: 0`).
   It is an SDK method marked experimental; if it changes or disappears, Surplus falls back to other sources.
+- After a reset without a reported reset time, Surplus may send one short Haiku message through the same CLI (ADR 0040):
+  only for automatic runs, at most one per hour, and `surplus reset-message off` disables it.
 - Data stays local (`~/.local/share/surplus`, `~/.config/surplus`). Nothing is sent to third parties except
   notification channels the user configures (Phase 6).
 

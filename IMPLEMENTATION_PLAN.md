@@ -47,6 +47,9 @@ These facts shape the whole architecture. Verify each one in Phase 0.
    - **No reset time is hard-coded or typed in by the user.** A dedicated **Reset Watcher** (§5.1, source 2) asks Claude for the current reset times and stores every answer. All schedule decisions use the latest reset times Claude reported.
    - **Weekly:** the weekly reset (observed today: Wednesday 20:00) is *learned* from the watcher's readings, used to project future weeks, and replaced as soon as Claude reports something different.
    - **5-hour:** windows are **fixed** by the subscription and do not depend on when the user first sends a message. The current window's end comes straight from Claude's reported `resets_at`. Windows further ahead are projected as `last reported reset + k × 5 h`, and each projection is replaced by Claude's real value once that window becomes current. Surplus never tries to move or start windows itself.
+
+   > **Amended (ADR 0040):** when Claude reports no reset time after a reset and that alone blocks automatic runs, Surplus sends one short message, which opens the window. The reset time is still only read from Claude.
+
 4. **Several limit buckets can exist** (for example all-models and a model-specific weekly cap). Model them as a list of `LimitBucket`s, each with its own `resets_at`, never as two hard-coded numbers.
 5. **Headless runs are supported:** `claude -p` with `--output-format stream-json`, `--max-turns`, `--model`, `--allowedTools`, `--permission-mode`, and `--append-system-prompt`. For long-lived non-interactive authentication, `claude setup-token` provides an official subscription token for headless/CI use (`CLAUDE_CODE_OAUTH_TOKEN`).
 6. **Claude Code has a built-in sandbox** (bubblewrap on Linux) that limits filesystem writes to the working directory and can control network access. Surplus adds a **container** on top for defence in depth (§9).

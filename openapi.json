@@ -1887,6 +1887,48 @@
         }
       }
     },
+    "/api/control/reset-message": {
+      "post": {
+        "tags": [
+          "control"
+        ],
+        "summary": "Set Reset Message",
+        "description": "May Surplus send Claude one short message to learn the reset time after a reset (ADR 0040)?",
+        "operationId": "set_reset_message_api_control_reset_message_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetMessageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/control/parallel": {
       "post": {
         "tags": [
@@ -3659,6 +3701,36 @@
             "type": "integer",
             "title": "Max Parallel Runs"
           },
+          "reset_message": {
+            "type": "boolean",
+            "title": "Reset Message",
+            "description": "may send Claude one short message when it reports no reset time after a reset (ADR 0040)"
+          },
+          "reset_message_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset Message At",
+            "description": "when the last such message was sent"
+          },
+          "reset_message_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset Message Error",
+            "description": "why the last one did not help; null = it did"
+          },
           "quiet_hours": {
             "anyOf": [
               {
@@ -3790,6 +3862,9 @@
           "run_while_active",
           "parallel_runs",
           "max_parallel_runs",
+          "reset_message",
+          "reset_message_at",
+          "reset_message_error",
           "quiet_hours",
           "quiet_hours_text",
           "quiet_now",
@@ -5642,6 +5717,19 @@
           "ids"
         ],
         "title": "ReorderIn"
+      },
+      "ResetMessageIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ResetMessageIn"
       },
       "ReviewOut": {
         "properties": {

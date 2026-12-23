@@ -59,7 +59,9 @@ def parse_get_usage(payload: Mapping[str, Any], ts: datetime) -> UsageSnapshot:
     """Parse the inner `response` object of a `get_usage` control_response."""
     rate_limits = payload.get("rate_limits")
     if payload.get("rate_limits_available") is False:
-        return UsageSnapshot(ts=ts, subscription_type=payload.get("subscription_type"), readings=[])
+        return UsageSnapshot(
+            ts=ts, subscription_type=payload.get("subscription_type"), readings=[], limits_available=False
+        )
     if not isinstance(rate_limits, Mapping):
         raise LimitFormatError("get_usage response has no rate_limits object")
 

@@ -197,6 +197,7 @@ export const api = {
     request<Control>("/api/control/pause", json("POST", duration ? { duration, reason } : { reason })),
   resume: () => request<Control>("/api/control/resume", { method: "POST" }),
   setAuto: (enabled: boolean) => request<Control>("/api/control/auto", json("POST", { enabled })),
+  setResetMessage: (enabled: boolean) => request<Control>("/api/control/reset-message", json("POST", { enabled })),
   setWhileActive: (enabled: boolean) => request<Control>("/api/control/while-active", json("POST", { enabled })),
   setParallel: (runs: number) => request<Control>("/api/control/parallel", json("POST", { runs })),
   telegram: () => request<Telegram>("/api/telegram"),

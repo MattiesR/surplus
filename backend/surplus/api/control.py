@@ -46,6 +46,11 @@ class ControlOut(BaseModel):
     run_while_active: bool  # automatic runs go on while the user works (ADR 0024)
     parallel_runs: int  # runs that may work at once (ADR 0024)
     max_parallel_runs: int
+    reset_message: bool = Field(
+        description="may send Claude one short message when it reports no reset time after a reset (ADR 0040)"
+    )
+    reset_message_at: datetime | None = Field(description="when the last such message was sent")
+    reset_message_error: str | None = Field(description="why the last one did not help; null = it did")
     # Quiet hours and holiday mode (ADR 0030): they only affect automatic runs.
     quiet_hours: str | None = Field(description="e.g. 'mon-sun 22:00-24:00; mon-sun 00:00-07:00'")
     quiet_hours_text: str | None
@@ -81,6 +86,9 @@ def _out(d: Dispatcher) -> ControlOut:
     pause, activity, decision = st.pause, st.activity, st.decision
     tz = d.collector.settings.tz()
     quiet, holiday, modes = st.quiet_hours, st.holiday, st.modes
+    with d.sm() as session:
+        reset_message = preferences.reset_message_enabled(session)
+        message_at, message_error = preferences.last_reset_message(session)
     return ControlOut(
         paused=pause is not None,
         paused_until=pause.until if pause else None,
@@ -97,6 +105,9 @@ def _out(d: Dispatcher) -> ControlOut:
         run_while_active=st.run_while_active,
         parallel_runs=st.parallel_runs,
         max_parallel_runs=preferences.MAX_PARALLEL_RUNS,
+        reset_message=reset_message,
+        reset_message_at=message_at,
+        reset_message_error=message_error,
         quiet_hours=quiet.spec if quiet else None,
         quiet_hours_text=quiet.describe() if quiet else None,
         quiet_now=bool(modes and modes.quiet_now),
@@ -163,6 +174,18 @@ async def set_while_active(request: Request, body: WhileActiveIn) -> ControlOut:
     d = _dispatcher(request)
     await d.set_run_while_active(body.enabled)
     request.app.state.collector.bus.publish(Event("limits.updated", {"source": "preferences"}))
+    return _out(d)
+
+
+class ResetMessageIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/control/reset-message")
+async def set_reset_message(request: Request, body: ResetMessageIn) -> ControlOut:
+    """May Surplus send Claude one short message to learn the reset time after a reset (ADR 0040)?"""
+    d = _dispatcher(request)
+    await d.set_reset_message(body.enabled)
     return _out(d)
 
 

@@ -488,6 +488,28 @@ def while_active(
     )
 
 
+@app.command("reset-message")
+def reset_message(
+    state: Annotated[str | None, typer.Argument(help="on or off; omit to show the current state")] = None,
+) -> None:
+    """Ask Claude for the reset time with one short message when a reset leaves it unknown (ADR 0040)."""
+    from surplus import preferences
+
+    if state is None:
+        on = _with_session(preferences.reset_message_enabled)
+    elif state in ("on", "off"):
+        on = _with_session(lambda s: preferences.set_reset_message(s, state == "on"))
+    else:
+        raise typer.BadParameter("use on or off")
+    typer.echo(
+        "When Claude reports no reset time after a reset, Surplus sends one short Haiku message so that"
+        " automatic runs can go on: at most one an hour, and only when a task is ready to start."
+        if on
+        else "Surplus never sends a message of its own. After a reset, automatic runs may have to wait"
+        " until you use Claude."
+    )
+
+
 @app.command()
 def parallel(
     runs: Annotated[int | None, typer.Argument(help="1-4; omit to show the current number", min=1, max=4)] = (

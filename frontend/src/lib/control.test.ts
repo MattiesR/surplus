@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { controlHeadline, modesSummary, type ControlState } from "./control";
+import { controlHeadline, modesSummary, resetMessageText, type ControlState } from "./control";
 
 const base: ControlState = {
   paused: false,
@@ -17,6 +17,9 @@ const base: ControlState = {
   run_while_active: false,
   parallel_runs: 1,
   max_parallel_runs: 4,
+  reset_message: true,
+  reset_message_at: null,
+  reset_message_error: null,
   quiet_hours: null,
   quiet_hours_text: null,
   quiet_now: false,
@@ -105,5 +108,21 @@ describe("quiet hours and holiday mode", () => {
     );
     const one = { ...base, holiday_first_day: "2026-12-24", holiday_last_day: "2026-12-24" };
     expect(modesSummary(one)).toBe("Holiday 2026-12-24: no automatic runs.");
+  });
+});
+
+describe("resetMessageText", () => {
+  const now = new Date("2026-11-26T10:00:00Z");
+  it("says what the switch does", () => {
+    expect(resetMessageText(base, now)).toMatch(/one short Haiku message/);
+    expect(resetMessageText(base, now)).not.toMatch(/Last sent/);
+    expect(resetMessageText({ ...base, reset_message: false }, now)).toMatch(/^Off:/);
+  });
+  it("shows when the last message was sent and why it failed", () => {
+    const sent = { ...base, reset_message_at: "2026-11-26T09:30:00Z" };
+    expect(resetMessageText(sent, now)).toMatch(/Last sent 30 min ago\.$/);
+    expect(resetMessageText({ ...sent, reset_message_error: "no answer" }, now)).toMatch(
+      /ago, without success: no answer\.$/,
+    );
   });
 });

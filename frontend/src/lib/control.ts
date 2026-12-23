@@ -1,4 +1,5 @@
 import type { components } from "../api/schema";
+import { since } from "./format";
 
 export type ControlState = components["schemas"]["ControlOut"];
 export type Tone = "ok" | "warning" | "paused";
@@ -50,6 +51,16 @@ export function controlHeadline(c: ControlState, now: Date = new Date()): { tone
   }
   if (c.auto_start) return { tone: "ok", text: "Agents may use spare capacity now" };
   return { tone: "ok", text: "Not paused, and you are idle" };
+}
+
+/** What the "Ask Claude for the reset time" switch does, and how the last message went (ADR 0040). */
+export function resetMessageText(c: ControlState, now: Date = new Date()): string {
+  const what = c.reset_message
+    ? "After a reset Claude may report no new reset time until it gets a message. Surplus then sends one short Haiku message, only when automatic runs are on and a task is ready, at most once an hour."
+    : "Off: after a reset, automatic runs may have to wait until you use Claude yourself.";
+  if (!c.reset_message_at) return what;
+  const failed = c.reset_message_error ? `, without success: ${c.reset_message_error}` : "";
+  return `${what} Last sent ${since(c.reset_message_at, now)}${failed}.`;
 }
 
 export const PAUSE_CHOICES: { label: string; duration: string | null }[] = [

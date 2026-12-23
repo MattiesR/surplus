@@ -110,6 +110,38 @@ def set_run_while_active(session: Session, enabled: bool) -> bool:
     return enabled
 
 
+RESET_MESSAGE_KEY = "reset_message"
+
+
+def reset_message_enabled(session: Session) -> bool:
+    """May Surplus send one short message when Claude reports no reset time after a reset (ADR 0040)? On
+    unless the user turned it off; it only ever happens for automatic runs, which are opt-in themselves."""
+    row = session.get(SettingRow, RESET_MESSAGE_KEY)
+    return row is None or json.loads(row.value_json) is True
+
+
+def set_reset_message(session: Session, enabled: bool) -> bool:
+    session.merge(SettingRow(key=RESET_MESSAGE_KEY, value_json=json.dumps(enabled)))
+    return enabled
+
+
+RESET_MESSAGE_LAST_KEY = "reset_message_last"
+
+
+def last_reset_message(session: Session) -> tuple[datetime | None, str | None]:
+    """When the last such message was sent, and what went wrong with it (None: it worked)."""
+    row = session.get(SettingRow, RESET_MESSAGE_LAST_KEY)
+    if row is None:
+        return None, None
+    data = json.loads(row.value_json)
+    return ensure_utc(datetime.fromisoformat(data["at"])), data.get("error")
+
+
+def set_last_reset_message(session: Session, at: datetime, error: str | None = None) -> None:
+    value = json.dumps({"at": at.isoformat(), "error": error})
+    session.merge(SettingRow(key=RESET_MESSAGE_LAST_KEY, value_json=value))
+
+
 PARALLEL_RUNS_KEY = "parallel_runs"
 MAX_PARALLEL_RUNS = 4  # each run is a container with 2 CPUs and 4 GB; parallel runs share one budget
 

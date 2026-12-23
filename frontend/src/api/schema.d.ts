@@ -485,6 +485,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/control/reset-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Reset Message
+         * @description May Surplus send Claude one short message to learn the reset time after a reset (ADR 0040)?
+         */
+        post: operations["set_reset_message_api_control_reset_message_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/control/parallel": {
         parameters: {
             query?: never;
@@ -1359,6 +1379,21 @@ export interface components {
             /** Max Parallel Runs */
             max_parallel_runs: number;
             /**
+             * Reset Message
+             * @description may send Claude one short message when it reports no reset time after a reset (ADR 0040)
+             */
+            reset_message: boolean;
+            /**
+             * Reset Message At
+             * @description when the last such message was sent
+             */
+            reset_message_at: string | null;
+            /**
+             * Reset Message Error
+             * @description why the last one did not help; null = it did
+             */
+            reset_message_error: string | null;
+            /**
              * Quiet Hours
              * @description e.g. 'mon-sun 22:00-24:00; mon-sun 00:00-07:00'
              */
@@ -2107,6 +2142,11 @@ export interface components {
             base_hash: string;
             /** Ids */
             ids: string[];
+        };
+        /** ResetMessageIn */
+        ResetMessageIn: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** ReviewOut */
         ReviewOut: {
@@ -4178,6 +4218,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WhileActiveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_reset_message_api_control_reset_message_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetMessageIn"];
             };
         };
         responses: {
