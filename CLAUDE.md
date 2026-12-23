@@ -63,12 +63,16 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
   `backend/surplus/runner/` and `backend/surplus/chat/` with care: merged code runs on the host.
 
+- Reset message (ADR 0040): after a reset with no reported reset time, the dispatcher's loop has the collector send one
+  Haiku message (`collector/sources/message.py`), only if that is all that blocks an automatic run, at most hourly
+  (`surplus reset-message off`). Never save its session: it would look like the user and trip the kill switch.
+
 ## Commands
 - `make install` · `make check` (ruff, ruff format, mypy --strict, tsc --strict, pytest, vitest) · `make e2e`
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|phone|runs …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|reset-message|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|phone|runs …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 

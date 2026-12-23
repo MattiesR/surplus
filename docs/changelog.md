@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — ask Claude for the reset time after a reset (T-079) · 2026-12-23
+
+**Added**
+- After a reset Claude may report no new reset time until it gets a message, and automatic runs then waited for you. Surplus
+  now sends one short Haiku message to get it (ADR 0040), only when automatic runs are on and a task is ready, at most once
+  an hour. Turn it off on the dashboard ("Ask Claude for the reset time") or with `surplus reset-message off`.
+
 ## Unreleased — the chat can list new tasks (T-078) · 2026-12-22
 
 **Added**
