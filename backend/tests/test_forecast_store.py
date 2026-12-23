@@ -27,7 +27,7 @@ from surplus.db.models import ForecastFitRow, ForecastRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.predictor.backtest import BACKTEST_WEEKS, V1, V1_STORED, V2
-from surplus.predictor.baseline import SLOT, SlotObservation
+from surplus.predictor.baseline import SLOT, SlotBasis, SlotForecast, SlotObservation
 from surplus.predictor.contextual import BoostConfig
 
 from conftest import T0
@@ -102,6 +102,32 @@ def test_backtest_job_stores_and_reports(
     assert collector.backtest_due()
     with sm() as s:
         assert latest_backtest(s, "unknown") is None
+
+
+def test_v2_forecasts_stay_apart_from_v1_and_are_pruned_too(
+    collector: Collector, sm: sessionmaker[Session], clock: FakeClock
+) -> None:
+    v1 = collector.forecast_model(FIVE_HOUR).forecast(T0, T0 + FORECAST_STORE_HORIZON)
+    v2 = [SlotForecast(f.slot_start, FIVE_HOUR, 40.0, 50.0, SlotBasis.CONTEXTUAL) for f in v1]
+    assert collector.store_contextual_forecast(FIVE_HOUR, []) == 0
+    assert collector.store_contextual_forecast(FIVE_HOUR, v2) == 20
+    assert collector.store_contextual_forecast(FIVE_HOUR, v2) == 0  # the same hour
+    end = T0 + FORECAST_STORE_HORIZON
+    with sm() as s:
+        assert stored_forecasts(s, FIVE_HOUR, T0, end) == {f.slot_start: (f.p50_pct, f.p90_pct) for f in v1}
+        assert set(stored_forecasts(s, FIVE_HOUR, T0, end, model=V2).values()) == {(40.0, 50.0)}
+        assert stored_forecasts(s, SEVEN_DAY, T0, end, model=V2) == {}
+
+    clock.advance(timedelta(hours=6))
+    collector.run_backtests()
+    report = collector.backtest_report(FIVE_HOUR)
+    score = report.score(V1_STORED) if report else None
+    assert score is not None and score.points == 20
+    assert score.p50_loss is not None and score.p50_loss < 1.0  # v2's 40% would lose about 20
+
+    clock.advance(FORECAST_RETENTION)
+    assert collector.prune_stored_forecasts() == 40
+    assert _counts(sm) == (0, 0)
 
 
 def test_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> None:

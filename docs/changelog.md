@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — the live v2 forecast is stored (T-054) · 2026-12-23
+
+**Added**
+- While the v2 forecast model is live, Surplus stores what it forecast for the next 5 hours, at most once an hour per
+  limit, next to v1's stored forecasts and for the same 8 weeks (ADR 0028). This makes it possible to check later how
+  good the forecasts were that the plan really used. Nothing changes while v1 is live.
+
 ## Unreleased — export your data (T-048) · 2026-12-23
 
 **Added**
