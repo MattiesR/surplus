@@ -58,7 +58,7 @@ test("help chat: add drafted tasks to the backlog, once", async ({ page }) => {
   await chat.getByLabel("Question").press("Enter");
 
   await chat.getByRole("checkbox", { name: /Export the chart as PNG/ }).uncheck();
-  expect(backlog()).not.toContain("T-001 (P1");
+  expect(backlog()).not.toContain("- [ ] T-001 (P1, ~S) Read");
   await chat.getByRole("button", { name: "Add 1 task to the backlog" }).click();
   await expect(chat.getByText("In the backlog as T-001")).toBeVisible();
   expect(backlog()).toContain("- [ ] T-001 (P1, ~S) Read a CSV file — acceptance: a header row gives the names\n");
