@@ -42,7 +42,7 @@ class TelegramApi(Protocol):
 
     async def answer_callback(self, callback_id: str, text: str = "") -> None: ...
 
-    async def clear_buttons(self, chat_id: int, message_id: int) -> None: ...
+    async def set_buttons(self, chat_id: int, message_id: int, buttons: list[list[Button]]) -> None: ...
 
 
 def keyboard(buttons: list[list[Button]] | None) -> dict[str, Any] | None:
@@ -97,8 +97,13 @@ class HttpTelegramApi:
     async def answer_callback(self, callback_id: str, text: str = "") -> None:
         await self._call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text[:200]})
 
-    async def clear_buttons(self, chat_id: int, message_id: int) -> None:
+    async def set_buttons(self, chat_id: int, message_id: int, buttons: list[list[Button]]) -> None:
+        """Replace the buttons under a message; an empty list removes them."""
         await self._call(
             "editMessageReplyMarkup",
-            {"chat_id": chat_id, "message_id": message_id, "reply_markup": {"inline_keyboard": []}},
+            {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "reply_markup": keyboard(buttons) or {"inline_keyboard": []},
+            },
         )

@@ -1669,6 +1669,78 @@
         }
       }
     },
+    "/api/runs/{run_id}/rating": {
+      "put": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Rate Run",
+        "operationId": "rate_run_api_runs__run_id__rating_put",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        }
+      }
+    },
     "/api/runs/{run_id}/continue": {
       "post": {
         "tags": [
@@ -5759,6 +5831,31 @@
         "type": "object",
         "title": "QuietHoursIn"
       },
+      "RatingIn": {
+        "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "good",
+                  "bad"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "null takes the rating back"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating"
+        ],
+        "title": "RatingIn"
+      },
       "ReorderIn": {
         "properties": {
           "base_hash": {
@@ -5934,6 +6031,22 @@
             "type": "boolean",
             "title": "Can Continue"
           },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "good",
+                  "bad"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "What you thought of it"
+          },
           "summary": {
             "type": "string",
             "title": "Summary"
@@ -5995,6 +6108,7 @@
           "commits",
           "base_branch",
           "can_continue",
+          "rating",
           "summary",
           "done",
           "not_done",
@@ -6242,6 +6356,22 @@
             "title": "Can Continue",
             "description": "Stopped by its cap, turns or time; the user may let it continue"
           },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "good",
+                  "bad"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "What you thought of it"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6339,6 +6469,7 @@
           "trigger",
           "mode",
           "can_continue",
+          "rating",
           "created_at",
           "started_at",
           "ended_at",
@@ -6655,6 +6786,22 @@
             "title": "Can Continue",
             "description": "Stopped by its cap, turns or time; the user may let it continue"
           },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "good",
+                  "bad"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating",
+            "description": "What you thought of it"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6715,6 +6862,7 @@
           "trigger",
           "mode",
           "can_continue",
+          "rating",
           "created_at",
           "started_at",
           "ended_at"

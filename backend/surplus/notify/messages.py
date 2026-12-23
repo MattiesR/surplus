@@ -3,6 +3,7 @@
 Callback data (at most 64 bytes, Telegram's limit):
 - `m:<run>` / `d:<run>`: ask to merge / discard a run. Both change code or delete work, so they only ask.
 - `mc:<run>:<expires>` / `dc:<run>:<expires>`: the confirmation, valid until `expires` (unix seconds, 5 min).
+- `r:<run>:g` / `r:<run>:b`: rate a run 👍 / 👎. It changes no code, so it works at once and can be changed.
 - `q:<run>:<Qn>:<i>`: answer question Qn of a run with option i; `q:<run>:<Qn>:s` skips it.
 - `pa:<project>:<task>`: accept a proposed task (rejecting it stays in the dashboard: it deletes the task).
 - `c:<command>`: the same as typing /<command>.
@@ -15,6 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from surplus.notify.telegram_api import Button
+from surplus.runner.state import Rating
 
 CONFIRM_TTL = timedelta(minutes=5)
 MAX_DATA = 64
@@ -37,7 +39,7 @@ HELP = (
 
 @dataclass(frozen=True)
 class Callback:
-    kind: str  # merge_ask | merge | discard_ask | discard | answer | accept | command
+    kind: str  # merge_ask | merge | discard_ask | discard | rate | answer | accept | command
     run_id: int | None = None
     expires: int | None = None
     question: str | None = None
@@ -45,10 +47,12 @@ class Callback:
     project: str | None = None
     task: str | None = None
     command: str | None = None
+    rating: Rating | None = None
 
 
 _RUN = re.compile(r"^(m|d):(\d{1,9})$")
 _CONFIRM = re.compile(r"^(mc|dc):(\d{1,9}):(\d{1,12})$")
+_RATE = re.compile(r"^r:(\d{1,9}):(g|b)$")
 _ANSWER = re.compile(r"^q:(\d{1,9}):(Q\d{1,3}):(\d|s)$")
 _ACCEPT = re.compile(r"^pa:([A-Za-z0-9_.\-]{1,40}):(T-\d{1,5})$")
 _COMMAND = re.compile(r"^c:([a-z]{1,20})$")
@@ -60,6 +64,8 @@ def parse_callback(data: str) -> Callback | None:
         return Callback("merge_ask" if m[1] == "m" else "discard_ask", run_id=int(m[2]))
     if m := _CONFIRM.match(data):
         return Callback("merge" if m[1] == "mc" else "discard", run_id=int(m[2]), expires=int(m[3]))
+    if m := _RATE.match(data):
+        return Callback("rate", run_id=int(m[1]), rating="good" if m[2] == "g" else "bad")
     if m := _ANSWER.match(data):
         return Callback("answer", run_id=int(m[1]), question=m[2], option=None if m[3] == "s" else int(m[3]))
     if m := _ACCEPT.match(data):
@@ -83,11 +89,18 @@ def _fits(data: str) -> bool:
     return len(data.encode()) <= MAX_DATA
 
 
-def run_buttons(run_id: int, can_merge: bool) -> list[list[Button]]:
-    row = [Button("Discard", f"d:{run_id}")]
-    if can_merge:
-        row.insert(0, Button("Merge", f"m:{run_id}"))
-    return [row]
+RATINGS: dict[Rating, str] = {"good": "👍 Good", "bad": "👎 Bad"}
+
+
+def run_buttons(run_id: int, can_merge: bool, rating: Rating | None, waiting: bool) -> list[list[Button]]:
+    """Rating a run stays possible after it was merged or discarded; the chosen rating has a check mark."""
+    rows = [
+        [Button(f"{text} ✓" if r == rating else text, f"r:{run_id}:{r[0]}") for r, text in RATINGS.items()]
+    ]
+    if waiting:
+        merge = [Button("Merge", f"m:{run_id}")] if can_merge else []
+        rows.append([*merge, Button("Discard", f"d:{run_id}")])
+    return rows
 
 
 def confirm_buttons(kind: str, run_id: int, now: datetime) -> list[list[Button]]:
@@ -150,6 +163,7 @@ class RunView:
     done: tuple[str, ...] = ()
     not_done: tuple[str, ...] = ()
     questions: int = 0
+    rating: Rating | None = None
 
 
 def run_text(v: RunView) -> str:
@@ -160,6 +174,7 @@ def run_text(v: RunView) -> str:
         f"{v.commits} commit{'s' if v.commits != 1 else ''}",
         f"~{v.spent_pct:.1f} pp of the 5-hour window" if v.spent_pct is not None else "",
         "started automatically" if v.trigger == "auto" else "",
+        f"rated {RATINGS[v.rating]}" if v.rating else "",
     ]
     parts = [f"r{v.run_id} · {v.project_name} · {title}", ", ".join(f for f in facts if f)]
     if v.summary:
@@ -257,6 +272,8 @@ class DigestView:
     review: int
     questions: int
     proposed: int
+    good: int = 0  # the user's ratings of those runs
+    bad: int = 0
 
 
 def digest_text(d: DigestView, now: datetime) -> str:
@@ -274,6 +291,11 @@ def digest_text(d: DigestView, now: datetime) -> str:
         )
     else:
         lines.append("Last 24 h: no agent runs finished.")
+    if d.good or d.bad:
+        unrated = d.finished - d.good - d.bad
+        lines.append(
+            f"Your ratings: 👍 {d.good} · 👎 {d.bad}" + (f" · {unrated} not rated." if unrated else ".")
+        )
     if d.week_used is not None:
         reset = f", resets in {_span(d.week_reset - now)}" if d.week_reset and d.week_reset > now else ""
         lines.append(f"Week: {d.week_used:.0f}% used{reset}.")

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import stat
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,7 @@ class FakeApi:
         self.sent: list[tuple[int, str, list[list[Button]] | None]] = []
         self.toasts: list[tuple[str, str]] = []
         self.cleared: list[int] = []
+        self.edited: list[tuple[int, list[list[Button]]]] = []
 
     async def get_updates(self, offset: int | None, timeout: int) -> list[dict[str, Any]]:
         return []
@@ -54,8 +56,11 @@ class FakeApi:
     async def answer_callback(self, callback_id: str, text: str = "") -> None:
         self.toasts.append((callback_id, text))
 
-    async def clear_buttons(self, chat_id: int, message_id: int) -> None:
-        self.cleared.append(message_id)
+    async def set_buttons(self, chat_id: int, message_id: int, buttons: list[list[Button]]) -> None:
+        if buttons:
+            self.edited.append((message_id, buttons))
+        else:
+            self.cleared.append(message_id)
 
     def data(self, i: int = -1) -> list[str]:
         buttons = self.sent[i][2] or []
@@ -111,8 +116,10 @@ def test_callback_data_round_trips_and_rejects_the_rest() -> None:
     assert msg.parse_callback("q:5:Q2:1") == msg.Callback("answer", run_id=5, question="Q2", option=1)
     assert msg.parse_callback("q:5:Q2:s") == msg.Callback("answer", run_id=5, question="Q2", option=None)
     assert msg.parse_callback("pa:surplus:T-027") == msg.Callback("accept", project="surplus", task="T-027")
+    assert msg.parse_callback("r:17:g") == msg.Callback("rate", run_id=17, rating="good")
+    assert msg.parse_callback("r:17:b") == msg.Callback("rate", run_id=17, rating="bad")
     assert msg.parse_callback("c:review") == msg.Callback("command", command="review")
-    for bad in ("c:rm", "m:x", "pa:../x:T-1", "q:1:Q1:9x", "mc:1", "", "merge 1"):
+    for bad in ("c:rm", "m:x", "pa:../x:T-1", "q:1:Q1:9x", "mc:1", "r:1:x", "r:1", "", "merge 1"):
         assert msg.parse_callback(bad) is None
     assert msg.parse_command("/pause@SurplusBot 3h") == ("pause", "3h")
     assert msg.parse_command("hello") is None
@@ -121,7 +128,7 @@ def test_callback_data_round_trips_and_rejects_the_rest() -> None:
 def test_every_button_fits_telegrams_64_bytes() -> None:
     now = datetime(2026, 12, 16, tzinfo=UTC)
     rows = [
-        *msg.run_buttons(999_999_999, True),
+        *msg.run_buttons(999_999_999, True, "bad", waiting=True),
         *msg.confirm_buttons("merge", 999_999_999, now),
         *msg.question_buttons(999_999_999, "Q999", tuple("abcdef")),
         *msg.idle_buttons(3, 4, 5),
@@ -228,7 +235,7 @@ async def test_run_report_question_answer_and_merge_with_confirmation(env: Env, 
     await bot.on_event(api, Event("run.reported", {"id": run.id, "project_id": "demo"}))
     report, question = api.sent[-2], api.sent[-1]
     assert report[1].startswith("r1 · Demo · T-001 Say hello") and "1 question below" in report[1]
-    assert api.data(-2) == ["m:1", "d:1"]
+    assert api.data(-2) == ["r:1:g", "r:1:b", "m:1", "d:1"]
     assert "Greet in Dutch too?" in question[1] and "Recommended: B" in question[1]
     assert api.data(-1) == ["q:1:Q1:0", "q:1:Q1:1", "q:1:Q1:s"]
 
@@ -254,6 +261,59 @@ async def test_run_report_question_answer_and_merge_with_confirmation(env: Env, 
     assert (env.folder / "hello.txt").exists() and api.sent[-1][1].startswith("Merged r1")
     await bot.handle_update(api, button("d:1"))
     assert "already merged" in api.toasts[-1][1]
+    [(_, left)] = api.edited  # nothing left to decide, but the report can still be rated
+    assert [b.data for row in left for b in row] == ["r:1:g", "r:1:b"]
+
+
+async def test_rating_a_run_from_its_report(env: Env, paths: Paths) -> None:
+    bot, api, _, _ = make_bot(env, paths)
+    pair(env)
+    env.runtime.agents.append(hello_agent())
+    run = await run_to_end(env)
+
+    await bot.handle_update(api, button("r:1:g", user=STRANGER, chat=STRANGER))
+    assert env.svc.get(run.id).rating is None and api.toasts == []
+
+    await bot.handle_update(api, button("r:1:g"))
+    row = env.svc.get(run.id)
+    assert (row.rating, row.state) == ("good", "awaiting_feedback")  # a rating decides nothing else
+    assert api.toasts[-1][1] == "Rated r1 👍 Good."
+    assert [[b.text for b in r] for r in api.edited[-1][1]] == [["👍 Good ✓", "👎 Bad"], ["Merge", "Discard"]]
+    await bot.handle_update(api, button("r:1:g"))  # Telegram refuses an edit that changes nothing
+    assert len(api.edited) == 1 and api.toasts[-1][1] == "Rated r1 👍 Good."
+
+    await bot.handle_update(api, message("/review"))
+    assert "rated 👍 Good" in api.sent[-1][1]
+    await env.svc.discard(run.id)
+    await bot.handle_update(api, button("r:1:b"))  # a change of mind, after the decision
+    assert env.svc.get(run.id).rating == "bad"
+    assert [[b.text for b in r] for r in api.edited[-1][1]] == [["👍 Good", "👎 Bad ✓"]]
+
+    await bot.handle_update(api, message("/digest"))
+    assert "Your ratings: 👍 0 · 👎 1." in api.sent[-1][1]
+    await bot.handle_update(api, button("r:99:g"))
+    assert "no longer exists" in api.toasts[-1][1]
+
+
+def test_digest_counts_ratings_only_when_there_are_any() -> None:
+    now = datetime(2026, 12, 16, 8, tzinfo=UTC)
+    d = msg.DigestView(
+        day=now,
+        finished=4,
+        merged=2,
+        waiting=2,
+        failed=0,
+        spent_pct=9.0,
+        week_used=None,
+        week_reset=None,
+        agent_room=None,
+        review=2,
+        questions=0,
+        proposed=0,
+    )
+    assert "ratings" not in msg.digest_text(d, now)
+    rated = msg.digest_text(replace(d, good=2, bad=1), now)
+    assert "Your ratings: 👍 2 · 👎 1 · 1 not rated." in rated
 
 
 async def test_a_text_reply_answers_the_question(env: Env, paths: Paths) -> None:
@@ -275,7 +335,7 @@ async def test_discard_needs_confirmation_too(env: Env, paths: Paths) -> None:
     env.runtime.agents.append(hello_agent())
     run = await run_to_end(env)
     await bot.handle_update(api, message("/review"))
-    assert api.data() == ["m:1", "d:1"]
+    assert api.data() == ["r:1:g", "r:1:b", "m:1", "d:1"]
     await bot.handle_update(api, button("d:1"))
     assert env.svc.get(run.id).state == "awaiting_feedback"
     await bot.handle_update(api, button(api.data()[0]))

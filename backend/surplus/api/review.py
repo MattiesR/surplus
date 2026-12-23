@@ -16,7 +16,7 @@ from surplus.projects import repo
 from surplus.projects.service import NotFoundError, ProjectService
 from surplus.runner.report import RunReport
 from surplus.runner.service import MERGING, RunService, can_continue
-from surplus.runner.state import RunState
+from surplus.runner.state import Rating, RunState, as_rating
 
 router = APIRouter(prefix="/api", tags=["review"])
 log = structlog.get_logger(__name__)
@@ -44,6 +44,7 @@ class ReviewRunOut(BaseModel):
     commits: int
     base_branch: str | None
     can_continue: bool
+    rating: Rating | None = Field(description="What you thought of it")
     summary: str
     done: list[str]
     not_done: list[str]
@@ -113,6 +114,7 @@ def get_review(request: Request) -> ReviewOut:
                 commits=row.commits,
                 base_branch=row.base_branch,
                 can_continue=can_continue(row),
+                rating=as_rating(row.rating),
                 summary=rep.summary if rep else (row.error or "This run has no report."),
                 done=rep.done if rep else [],
                 not_done=rep.not_done if rep else [],

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, ApiError, EFFORTS, type Effort, type Run, type Task } from "../api/client";
 import { since } from "../lib/format";
 import { Link, navigate } from "../lib/router";
+import { RatingMark } from "./Rating";
 
 const IN_PROGRESS = new Set(["queued", "preparing", "running", "wrapping_up", "verifying", "reporting"]);
 
@@ -73,6 +74,7 @@ export function RunsList({ projectId }: { projectId: string }) {
           <th className="p-2 font-normal">Task</th>
           <th className="p-2 font-normal">State</th>
           <th className="p-2 font-normal">Tests</th>
+          <th className="p-2 font-normal">Rating</th>
           <th className="p-2 font-normal text-right">Commits</th>
           <th className="p-2 font-normal text-right">Spend</th>
           <th className="p-2 font-normal">Started</th>
@@ -93,6 +95,7 @@ export function RunsList({ projectId }: { projectId: string }) {
               <RunStateBadge run={r} />
             </td>
             <td className="p-2 text-xs">{r.verified_tests ?? "—"}</td>
+            <td className="p-2">{r.rating ? <RatingMark rating={r.rating} /> : <span className="muted">—</span>}</td>
             <td className="p-2 text-right tabular-nums">{r.commits}</td>
             <td className="p-2 text-right tabular-nums">
               {r.spent_pct_est != null ? `${r.spent_pct_est.toFixed(1)} pp` : "—"}
