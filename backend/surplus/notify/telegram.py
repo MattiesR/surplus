@@ -30,8 +30,8 @@ from surplus.db.models import RunRow
 from surplus.dispatcher import Dispatcher
 from surplus.domain.events import Event, EventBus
 from surplus.inbox import Inbox, InboxError
+from surplus.notify import digest, pairing, ping, schedule, views
 from surplus.notify import messages as msg
-from surplus.notify import pairing, ping, schedule, views
 from surplus.notify.telegram_api import POLL_SECONDS, Button, HttpTelegramApi, TelegramApi, TelegramError
 from surplus.optimizer import control
 from surplus.planning import PlanService
@@ -324,32 +324,8 @@ class TelegramBot:
         await asyncio.to_thread(self._save_state, {**state, "digest_sent": now_local.date().isoformat()})
 
     def _digest(self) -> msg.DigestView:
-        now = self.clock.now()
-        since = now - timedelta(hours=24)
-        recent = [r for r in self.runs.list_runs(limit=200) if r.ended_at and _aware(r.ended_at) >= since]
-        week = next((r for r in self.collector.latest() if r.bucket == "seven_day"), None)
-        room: float | None = None
-        if self.planner is not None:
-            try:
-                live = self.planner.current()
-                room = live.plan.weekly.surplus if live.plan else None
-            except Exception:  # the digest goes out without the plan rather than not at all
-                log.exception("telegram.digest_plan_failed")
-        return msg.DigestView(
-            day=now.astimezone(self.tz),
-            finished=len(recent),
-            merged=sum(r.resolution == "merged" for r in recent),
-            waiting=sum(r.state == RunState.AWAITING_FEEDBACK.value for r in recent),
-            failed=sum(r.state == RunState.FAILED.value for r in recent),
-            spent_pct=sum(r.spent_pct_est or 0.0 for r in recent),
-            week_used=week.used_pct if week else None,
-            week_reset=None
-            if week is None or week.resets_at is None
-            else project_reset(week.resets_at, week.bucket, now),
-            agent_room=room,
-            review=len(self._waiting_runs()),
-            questions=len(self.inbox.pending()),
-            proposed=len(self.projects.proposed()),
+        return digest.build(
+            self.clock, self.tz, self.runs, self.collector, self.inbox, self.projects, self.planner
         )
 
     async def _send_digest(self, api: TelegramApi, chat_id: int) -> None:

@@ -49,6 +49,10 @@ working, and every change waits for your review.
   `https://ntfy.sh/<long random topic>`, then `surplus ntfy test`. Anyone who knows the topic can read the
   pushes, so pick a long random one or self-host. Surplus keeps the URL in `secrets.env` and never logs it.
   `surplus ntfy off` stops the pushes.
+- **Sends a daily e-mail, if you want.** It says what the agents did, how full the week is and what waits for you. Run
+  `surplus email setup` (with Gmail, use an app password), then `surplus email test` and `surplus email digest 08:00`.
+  It contains no project names, and replies are not read. Surplus keeps the password in `secrets.env` and never logs
+  it. `surplus email off` stops the e-mails and removes the login.
 
 ## Requirements
 
