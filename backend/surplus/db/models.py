@@ -240,8 +240,8 @@ class ForecastFitRow(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     bucket: Mapped[str] = mapped_column(String)
-    model: Mapped[str] = mapped_column(String)  # v1 (seasonal baseline)
-    ts_fitted: Mapped[datetime] = mapped_column(UTCDateTime)
+    model: Mapped[str] = mapped_column(String)  # v1 (seasonal baseline) | v2 (contextual, only while live)
+    ts_fitted: Mapped[datetime] = mapped_column(UTCDateTime)  # v2: when the forecast was made
     history_days: Mapped[float] = mapped_column(Float)
     cold_start: Mapped[bool] = mapped_column(Boolean)
 
