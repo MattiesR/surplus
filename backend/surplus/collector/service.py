@@ -55,6 +55,7 @@ from surplus.collector.store import (
     mark_source,
     observation_inputs,
     save_cost_model,
+    weekly_reset_reports,
 )
 from surplus.config import Paths, Settings
 from surplus.db.models import SourceStatusRow, SurfaceReadingRow, UsageEventRow
@@ -596,13 +597,12 @@ class Collector:
         ]
 
     def _surface_history(
-        self, session: Session, start: datetime
+        self, session: Session, start: datetime, end: datetime | None = None
     ) -> tuple[list[SurfaceShare], list[SurfacePoint]]:
-        rows = list(
-            session.scalars(
-                select(SurfaceReadingRow).where(SurfaceReadingRow.ts >= start).order_by(SurfaceReadingRow.ts)
-            )
-        )
+        stmt = select(SurfaceReadingRow).where(SurfaceReadingRow.ts >= start).order_by(SurfaceReadingRow.ts)
+        if end is not None:
+            stmt = stmt.where(SurfaceReadingRow.ts < end)
+        rows = list(session.scalars(stmt))
         by_ts: dict[datetime, list[SurfaceReadingRow]] = {}
         for r in rows:
             by_ts.setdefault(r.ts, []).append(r)
@@ -640,7 +640,38 @@ class Collector:
         with self.sm() as session:
             events = self._weighted_events(session, start, end)
             latest, points = self._surface_history(session, start)
-        visible = sum(s.pct_of_limit for s in latest if s.key == "claude_code")
-        # Invisible usage is cumulative from the window start, where it is 0 by definition.
-        baseline = [SurfacePoint(start, 0.0)] if points else []
-        return hourly_series(events, baseline + points, visible, start, end, step)
+        return _window_series(events, latest, points, start, end, step)
+
+    def split_history(self) -> list[SeriesPoint]:
+        """The hourly split of every recorded week, oldest first, for the data export (ADR 0040).
+
+        Each week is in % of its own weekly limit, computed as `week_series` does. Weeks without a reported
+        reset or without a surface breakdown are left out: their split was never measured.
+        """
+        step = timedelta(hours=1)
+        now = self.clock.now()
+        out: list[SeriesPoint] = []
+        with self.sm() as session:
+            for start, end in reset_watcher.weekly_windows(weekly_reset_reports(session)):
+                events = self._weighted_events(session, start, end)
+                latest, points = self._surface_history(session, start, end)
+                if not points:
+                    continue
+                # Up to and including the current hour, or the last (maybe partial) hour of a past week.
+                slots = (now - start) // step + 1 if now < end else -((start - end) // step)
+                out.extend(_window_series(events, latest, points, start, start + slots * step, step))
+        return out
+
+
+def _window_series(
+    events: list[WeightedEvent],
+    latest: list[SurfaceShare],
+    points: list[SurfacePoint],
+    start: datetime,
+    end: datetime,
+    step: timedelta,
+) -> list[SeriesPoint]:
+    visible = sum(s.pct_of_limit for s in latest if s.key == "claude_code")
+    # Invisible usage is cumulative from the window start, where it is 0 by definition.
+    baseline = [SurfacePoint(start, 0.0)] if points else []
+    return hourly_series(events, baseline + points, visible, start, end, step)
