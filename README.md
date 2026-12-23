@@ -20,8 +20,8 @@ working, and every change waits for your review.
   - Agents never push or merge: you review the diff and merge or discard.
 - **Asks you.** Agents can ask questions. You answer them in the Inbox, and the answers go to the project's
   `decisions.md`.
-- **Explains itself.** The Ask panel is a read-only Claude chat about how Surplus works and what it is doing
-  now. Ask it for a change and it drafts backlog tasks for the agents; it can also draft a project's
+- **Explains itself.** The Ask panel is a read-only Claude chat about how Surplus works, what it is doing now and
+  how far each of your projects is. It keeps your last chats. Ask it for a change and it drafts backlog tasks for the agents; it can also draft a project's
   description and goals. Nothing is saved until you click.
 - **Gives you control.**
   - Automatic runs are off until you run `surplus auto on`.

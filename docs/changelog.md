@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — ask how a project is going, with a chat history (T-076) · 2026-12-23
+
+**Added**
+- The chat can be about one project. Choose it at the top of the panel, or open the chat on the project's page. Claude then knows its
+  goals, tasks, latest runs and their reports, what waits for your review and which questions are open, so you can ask "What is the
+  progress so far?" (ADR 0040). Without a project it knows how each of them is doing.
+- *History* lists your last 15 chats, to read or continue. They are kept in this browser only, and you can delete them.
+- Answers link to the runs, reviews and backlogs they mention.
+
+**Changed**
+- The chat no longer opens by itself when you open or reload Surplus: only the Ask button, `g a`, the app's Ask shortcut or a tapped
+  notification opens it. On a phone it no longer brings up the keyboard before you tap the question box.
+- On another project's page the chat starts empty instead of continuing about the previous project.
+- Reading another chat lets a running answer finish. *New chat* still stops the answer you are looking at.
+
+**Fixed**
+- An answer that was cut off by a restart of Surplus keeps the part that had arrived.
+
 ## Unreleased — the chat can list new tasks (T-078) · 2026-12-22
 
 **Added**

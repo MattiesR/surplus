@@ -35,7 +35,7 @@ test("help chat: ask on a project page, apply the drafted goals, undo", async ({
 
   // The conversation survives a reload, but the panel waits until it is asked for.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Chat Target" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chat Target", level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: "Ask about Surplus" })).toHaveCount(0);
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByRole("region", { name: "Ask about Surplus" }).getByText("Here is a draft.")).toBeVisible();
@@ -85,10 +85,10 @@ test("chat about a project from any page, find it back in the history, follow a 
   await chat.getByRole("button", { name: "What is the progress so far?" }).click();
   await expect(chat.getByText("Nothing is merged yet.")).toBeVisible();
 
-  await chat.getByRole("button", { name: "New chat" }).click();
+  await chat.getByRole("button", { name: "New chat", exact: true }).click();
   await expect(chat.getByText("Nothing is merged yet.")).toHaveCount(0);
   await chat.getByRole("button", { name: "History" }).click();
-  await chat.getByRole("button", { name: /^What is the progress so far\? Progress Target/ }).click();
+  await chat.getByRole("button", { name: /^What is the progress so far/ }).click();
   await chat.getByRole("link", { name: "backlog" }).click();
   await expect(page).toHaveURL(/\/projects\/progress-target\/backlog$/);
   await expect(chat).toBeVisible();
