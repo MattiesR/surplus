@@ -1,102 +1,91 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type ChatMessage, emptyAnswer } from "./chat";
-import {
-  type Conversation,
-  conversationTitle,
-  firstConversation,
-  loadConversations,
-  MAX_CONVERSATIONS,
-  newConversation,
-  rememberCurrent,
-  removeConversation,
-  saveConversation,
-} from "./chatHistory";
+import type { BrowserChat, ChatSummary } from "../api/client";
+import { firstChat, moveBrowserChats, newChatId, rememberCurrent } from "./chatHistory";
 
-const answered = (text: string): ChatMessage[] => [
-  { role: "user", text },
-  { ...(emptyAnswer() as Extract<ChatMessage, { role: "assistant" }>), text: "A.", done: true },
-];
-const chat = (id: string, updatedAt: number, more: Partial<Conversation> = {}): Conversation => ({
-  ...newConversation("haiku", updatedAt),
+const summary = (id: string, more: Partial<ChatSummary> = {}): ChatSummary => ({
   id,
-  projectId: null,
-  messages: answered(id),
+  title: id,
+  project_id: null,
+  model: "haiku",
+  updated_at: "2026-12-23T10:00:00Z",
+  turn_id: null,
   ...more,
 });
-const ids = () => loadConversations().map((c) => c.id);
+const answer = { role: "assistant", text: "A.", tools: [{ text: "Read: x", isError: true }], error: null, done: true, model: "m" };
+const old = (more: object = {}) =>
+  JSON.stringify({ projectId: "demo", sessionId: "s", model: "opus", turnId: null, updatedAt: 5, messages: [{ role: "user", text: "Q" }, answer], ...more });
 
 describe("chat history", () => {
   beforeEach(() => localStorage.clear());
 
-  it("keeps chats newest first and never an empty one", () => {
-    saveConversation(chat("a", 1, { projectId: "demo", sessionId: "s" }));
-    saveConversation(chat("b", 2));
-    saveConversation(newConversation());
-    expect(ids()).toEqual(["b", "a"]);
-    expect(loadConversations()[1]).toEqual(chat("a", 1, { projectId: "demo", sessionId: "s" }));
-    removeConversation("b");
-    expect(ids()).toEqual(["a"]);
+  it("opens the running answer, else the last chat, but never one about another project", () => {
+    const demo = summary("demo-chat", { project_id: "demo" });
+    const general = summary("general");
+    rememberCurrent("demo-chat");
+    expect(firstChat([general, demo], null)).toBe(demo);
+    expect(firstChat([general, demo], "demo")).toBe(demo);
+    expect(firstChat([general, demo], "other")).toBeNull();
+    const running = { ...general, turn_id: "t" };
+    expect(firstChat([running, demo], "demo")).toBe(running);
+    expect(firstChat([], null)).toBeNull();
   });
 
-  it("forgets the oldest beyond the limit", () => {
-    for (let i = 0; i < MAX_CONVERSATIONS + 3; i++) saveConversation(chat(`c${i}`, i));
-    expect(ids()).toHaveLength(MAX_CONVERSATIONS);
-    expect(ids()).not.toContain("c2");
-    expect(ids()[0]).toBe(`c${MAX_CONVERSATIONS + 2}`);
+  it("makes ids the server accepts", () => {
+    expect(newChatId()).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/);
+    expect(newChatId()).not.toBe(newChatId());
   });
 
-  it("drops the oldest when the browser's storage is full", () => {
-    saveConversation(chat("old", 1));
-    saveConversation(chat("mid", 2));
-    const real = Storage.prototype.setItem;
-    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k, v) {
-      if (localStorage.getItem("surplus.chat.c.old")) throw new DOMException("full", "QuotaExceededError");
-      real.call(this, k, v);
+  it("hands the browser's chats to Surplus once", async () => {
+    localStorage.setItem("surplus.chat.c.a", old());
+    const send = vi.fn((_: BrowserChat) => Promise.resolve());
+    await moveBrowserChats(send);
+    expect(send.mock.calls).toEqual([
+      [
+        {
+          id: "a",
+          project_id: "demo",
+          session_id: "s",
+          model: "opus",
+          updated_at: 5,
+          messages: [
+            { role: "user", text: "Q", tools: [], error: null, model: null },
+            { role: "assistant", text: "A.", tools: [{ text: "Read: x", is_error: true }], error: null, model: "m" },
+          ],
+        },
+      ],
+    ]);
+    await moveBrowserChats(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it("keeps a chat that could not be sent, under the same id, and still sends the others", async () => {
+    localStorage.setItem("surplus.chat.v1", old({ updatedAt: undefined }));
+    localStorage.setItem("surplus.chat.c.b", old());
+    const ids: string[] = [];
+    const send = vi.fn((c: BrowserChat) => {
+      ids.push(c.id);
+      return c.id === "b" ? Promise.resolve() : Promise.reject(new Error("offline"));
     });
-    saveConversation(chat("new", 3));
-    expect(ids()).toEqual(["new", "mid"]);
-    full.mockImplementation(() => {
-      throw new DOMException("full", "QuotaExceededError");
-    });
-    expect(() => saveConversation(chat("huge", 4))).not.toThrow();
-    full.mockRestore();
-  });
-
-  it("takes over the one conversation of the old version, once", () => {
-    localStorage.setItem("surplus.chat.v1", JSON.stringify({ sessionId: "s1", messages: answered("old"), model: "opus" }));
-    expect(loadConversations()).toMatchObject([{ sessionId: "s1", model: "opus", projectId: null, messages: answered("old") }]);
-    expect(loadConversations()).toHaveLength(1);
+    await moveBrowserChats(send);
+    expect(ids).toHaveLength(2);
     expect(localStorage.getItem("surplus.chat.v1")).toBeNull();
+    const first = ids.find((id) => id !== "b");
+    send.mockResolvedValue(undefined);
+    await moveBrowserChats(send);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send.mock.calls[2]![0].id).toBe(first);
+    expect(localStorage).toHaveLength(0);
   });
 
-  it("ignores broken entries and closes an answer nobody can finish", () => {
+  it("leaves broken entries alone and closes an answer nobody can finish", async () => {
     localStorage.setItem("surplus.chat.c.bad", "{");
     localStorage.setItem("surplus.chat.c.odd", '{"messages":3}');
-    saveConversation(chat("cut", 1, { messages: [{ role: "user", text: "q" }, emptyAnswer()] }));
-    saveConversation(chat("live", 2, { messages: [{ role: "user", text: "q" }, emptyAnswer()], turnId: "t" }));
-    const [live, cut, ...rest] = loadConversations();
-    expect(rest).toEqual([]);
-    expect(live!.messages[1]).toMatchObject({ done: false });
-    expect(cut!.messages[1]).toMatchObject({ done: true, error: "Interrupted." });
-  });
-
-  it("opens the running answer, else the last chat, but never one about another project", () => {
-    const demo = chat("demo-chat", 1, { projectId: "demo" });
-    const general = chat("general", 2);
-    rememberCurrent("demo-chat");
-    expect(firstConversation([general, demo], null)).toBe(demo);
-    expect(firstConversation([general, demo], "demo")).toBe(demo);
-    const fresh = firstConversation([general, demo], "other");
-    expect(fresh).toMatchObject({ messages: [], model: "haiku" });
-    expect(fresh.projectId).toBeUndefined(); // it follows the page
-    const running = { ...general, turnId: "t" };
-    expect(firstConversation([running, demo], "demo")).toBe(running);
-    expect(firstConversation([], null).messages).toEqual([]);
-  });
-
-  it("is named after its first question", () => {
-    expect(conversationTitle(chat("What is\n the  progress?", 1))).toBe("What is the progress?");
-    expect(conversationTitle(chat("x".repeat(200), 1), 20)).toHaveLength(20);
-    expect(conversationTitle(newConversation())).toBe("New chat");
+    localStorage.setItem("surplus.chat.c.cut", old({ turnId: "t", messages: [{ role: "user", text: "Q" }, { ...answer, done: false }] }));
+    const send = vi.fn((_: BrowserChat) => Promise.resolve());
+    await moveBrowserChats(send);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0].messages[1]).toMatchObject({ text: "A.", error: "Interrupted." });
+    expect(localStorage).toHaveLength(2);
   });
 });

@@ -281,3 +281,30 @@ class ForecastBacktestRow(Base):
     # The slots the run scored: start of the first, end of the last (ADR 0031); NULL before migration 0009.
     scored_start: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     scored_end: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class ChatRow(Base):
+    """One conversation with the help chat, the same on every device (ADR 0044)."""
+
+    __tablename__ = "chat"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # made by the device that started it
+    title: Mapped[str] = mapped_column(String)
+    project_id: Mapped[str | None] = mapped_column(String, nullable=True)  # not a FK: the chat outlives it
+    model: Mapped[str] = mapped_column(String)
+    session_id: Mapped[str | None] = mapped_column(String, nullable=True)  # the CLI session to resume
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+
+
+class ChatMessageRow(Base):
+    """A question or an answer; `id` gives the order."""
+
+    __tablename__ = "chat_message"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chat_id: Mapped[str] = mapped_column(ForeignKey("chat.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String)  # user | assistant
+    text: Mapped[str] = mapped_column(Text)
+    tools_json: Mapped[str] = mapped_column(Text, default="[]")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model: Mapped[str | None] = mapped_column(String, nullable=True)

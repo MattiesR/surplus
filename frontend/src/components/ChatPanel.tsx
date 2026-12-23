@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Components, ExtraProps } from "react-markdown";
-import { api, ApiError, streamChat } from "../api/client";
+import { api, ApiError, type Chat, type ChatSummary, streamChat } from "../api/client";
 import {
   applyEvent,
   type ChatMessage,
@@ -16,18 +16,7 @@ import {
   restartAnswer,
   SUGGESTIONS,
 } from "../lib/chat";
-import {
-  type Conversation,
-  firstConversation,
-  loadConversations,
-  MAX_CONVERSATIONS,
-  MODELS,
-  newConversation,
-  rememberCurrent,
-  removeConversation,
-  saveConversation,
-  sorted,
-} from "../lib/chatHistory";
+import { firstChat, MODELS, moveBrowserChats, newChatId, rememberCurrent } from "../lib/chatHistory";
 import { Link } from "../lib/router";
 import { ChatList } from "./ChatList";
 import { Markdown } from "./Markdown";
@@ -35,6 +24,10 @@ import { SpeakField } from "./SpeakField";
 import { TaskDraft } from "./TaskDraft";
 
 type Listener = { closed: boolean; conn: AbortController };
+/** The answer this page is following: the whole chat as it stands, ahead of what is stored. */
+type Live = { chatId: string; turnId: string | null; messages: ChatMessage[] };
+/** What was chosen here for the next question; the stored chat gets it when that question is asked. */
+type Pick = { projectId?: string | null; model?: ChatModel };
 
 function pageProject(path: string): string | null {
   const parts = path.split("/").filter(Boolean);
@@ -43,46 +36,84 @@ function pageProject(path: string): string | null {
 
 const media = (query: string) => typeof window.matchMedia === "function" && window.matchMedia(query).matches;
 
-/** The chat (ADR 0023, 0041): a read-only Claude Code session about Surplus and your projects, in a side panel. */
+const isTouch = () => media("(any-pointer: coarse)") || navigator.maxTouchPoints > 0;
+
+/** The chat (ADR 0023, 0041, 0044): a read-only Claude Code session about Surplus and your projects, in a side panel. */
 export function ChatPanel({ path, onClose }: { path: string; onClose: () => void }) {
+  const qc = useQueryClient();
   const focusProject = pageProject(path);
-  const [initial] = useState(() => {
-    const stored = loadConversations();
-    const first = firstConversation(stored, focusProject);
-    return { first, list: stored.includes(first) ? stored : [first, ...stored] };
-  });
-  const [chats, setChats] = useState<Conversation[]>(initial.list);
-  const [currentId, setCurrentId] = useState(initial.first.id);
+  const [openId, setOpenId] = useState<string | null>(null); // null until the stored chats are known
+  const [newId, setNewId] = useState<string | null>(null); // the id of a chat that has no question yet
+  const [pick, setPick] = useState<Pick>({});
+  const [live, setLive] = useState<Live | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const [draft, setDraft] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null); // the server answers one question at a time
   const listener = useRef<Listener | null>(null);
-  const saved = useRef(new Map(initial.list.map((c) => [c.id, c])));
+  const ended = useRef(new Set<string>()); // turns followed to their end, which an older list may still call running
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const info = useQuery({ queryKey: ["chat-info"], queryFn: api.chatInfo, staleTime: 60_000 });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const list = useQuery({
+    queryKey: ["chats"],
+    queryFn: async () => {
+      await moveBrowserChats(api.chatImport); // before the first look, so that they are in it
+      return api.chats();
+    },
+  });
+  const past = useMemo(() => list.data ?? [], [list.data]);
+  const ready = list.isFetchedAfterMount; // never choose from an older list: the newest chat may be missing
+  const isNew = openId === newId && !past.some((c) => c.id === openId);
+  const stored = useQuery({
+    queryKey: ["chat", openId],
+    queryFn: () => api.chat(openId!),
+    enabled: openId !== null && !isNew && live?.chatId !== openId,
+    retry: (count, err) => count < 2 && !(err instanceof ApiError),
+  });
 
-  const chat = chats.find((c) => c.id === currentId) ?? initial.first;
-  const { messages, model } = chat;
-  const busy = busyId === chat.id;
-  const scope = chat.projectId === undefined ? focusProject : chat.projectId;
-  const past = sorted(chats.filter((c) => c.messages.length)).slice(0, MAX_CONVERSATIONS);
+  const chat: Chat | undefined = isNew ? undefined : stored.data;
+  const following = live !== null && live.chatId === openId;
+  const messages = following ? live.messages : (chat?.messages ?? []);
+  const loading = openId === null || (!isNew && !following && !chat && !stored.error);
+  const summary = chat ?? past.find((c) => c.id === openId);
+  const running = past.find((c) => c.turn_id && !ended.current.has(c.turn_id));
+  const busyId = live?.chatId ?? running?.id ?? null; // the server answers one question at a time
+  const busy = busyId !== null && busyId === openId;
+  const turnId = live ? live.turnId : (running?.turn_id ?? null);
+  const model = pick.model ?? summary?.model ?? "sonnet";
+  const scope = pick.projectId !== undefined ? pick.projectId : summary ? summary.project_id : focusProject;
   const nameOf = (id: string) => projects.data?.find((p) => p.id === id)?.name ?? id;
 
-  const change = (id: string, fn: (c: Conversation) => Conversation) =>
-    setChats((all) => all.map((c) => (c.id === id ? fn(c) : c)));
-  const changeMessages = (id: string, fn: (m: ChatMessage[]) => ChatMessage[]) =>
-    change(id, (c) => ({ ...c, messages: fn(c.messages) }));
+  const show = (id: string, chosen: Pick = {}) => {
+    setOpenId(id);
+    setPick(chosen);
+    setProblem(null);
+    setHistory(false);
+  };
+  const showNew = (chosen: Pick) => {
+    const id = newChatId();
+    setNewId(id);
+    show(id, chosen);
+  };
 
   useEffect(() => {
-    for (const c of chats) {
-      if (saved.current.get(c.id) === c) continue;
-      saveConversation(c);
-      saved.current.set(c.id, c);
-    }
-  }, [chats]);
-  useEffect(() => rememberCurrent(currentId), [currentId]);
+    if (!ready || openId !== null) return;
+    const first = firstChat(past, focusProject);
+    if (first) show(first.id);
+    else showNew({ model: past[0]?.model });
+  });
+  useEffect(() => {
+    if (openId && !isNew) rememberCurrent(openId);
+  }, [openId, isNew]);
+  // Deleted on another device.
+  const gone = !following && stored.error instanceof ApiError && stored.error.status === 404;
+  useEffect(() => {
+    if (!gone) return;
+    showNew({ model });
+    setProblem("That chat was deleted.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -91,67 +122,96 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
   // A new question, or another chat: go to its end wherever the reader was.
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [currentId, messages.length, history]);
+  }, [openId, messages.length, history]);
 
-  /** On a phone, focus would open the keyboard over what the user wants to read. */
+  /** Never on a touch device: focus opens the keyboard over what the user wants to read. Only a tap may do that. */
   const focusInput = () => {
-    if (!media("(pointer: coarse)")) input.current?.focus();
+    if (!isTouch()) input.current?.focus();
   };
   useEffect(() => {
     if (!history) focusInput();
-  }, [currentId, history]);
+  }, [openId, history]);
 
-  /** Ask, or pick up a running answer. A lost connection is retried: the server keeps answering (ADR 0035). */
-  const listen = async (id: string, first: Parameters<typeof streamChat>[0]) => {
+  const readChat = (id: string) => qc.fetchQuery({ queryKey: ["chat", id], queryFn: () => api.chat(id), retry: false });
+
+  /**
+   * Ask, or follow a running answer. A lost connection is retried: the server keeps answering (ADR 0035).
+   * Returns why the question did not reach Claude, or null.
+   */
+  const listen = async (
+    chatId: string,
+    before: ChatMessage[],
+    first: Parameters<typeof streamChat>[0],
+  ): Promise<string | null> => {
     const self: Listener = { closed: false, conn: new AbortController() };
     listener.current = self;
-    setBusyId(id);
+    let now: Live = { chatId, turnId: typeof first === "string" ? first : null, messages: before };
+    const update = (next: Partial<Live>) => setLive((now = { ...now, ...next }));
+    update({});
     let turn = first;
-    let ended = false;
+    let done = false;
     let failure = "";
-    while (!ended && !self.closed && !failure) {
+    while (!done && !self.closed && !failure) {
       self.conn = new AbortController();
       try {
         await streamChat(turn, self.conn.signal, (ev) => {
           if (self.closed) return;
           if (ev.type === "turn") {
             turn = ev.turn_id;
+            setNewId((id) => (id === chatId ? null : id)); // it is stored now
             // Every stream starts with this event and then replays the whole answer.
-            change(id, (c) => ({ ...c, turnId: ev.turn_id, messages: restartAnswer(c.messages) }));
+            update({ turnId: ev.turn_id, messages: restartAnswer(now.messages) });
             return;
           }
           // The server closes the stream after the last event; an `error` can still be followed by `done`.
-          if (ev.type === "done" || ev.type === "error") ended = true;
-          const sessionId = ev.type === "session" || ev.type === "done" ? ev.session_id : null;
-          change(id, (c) => ({ ...c, sessionId: sessionId ?? c.sessionId, messages: applyEvent(c.messages, ev) }));
+          if (ev.type === "done" || ev.type === "error") done = true;
+          update({ messages: applyEvent(now.messages, ev) });
         });
       } catch (err) {
         // Without an id the question may not have arrived; an answer from the server (409, 404, …) is final.
-        if (!ended && (typeof turn !== "string" || err instanceof ApiError)) {
+        if (!done && (typeof turn !== "string" || err instanceof ApiError)) {
           failure = err instanceof Error ? err.message : "The request failed.";
         }
       }
-      if (!ended && !self.closed && !failure) {
+      if (!done && !self.closed && !failure) {
         if (typeof turn !== "string") failure = "The answer ended unexpectedly.";
         else await new Promise((r) => setTimeout(r, 1500));
       }
     }
-    if (self.closed) return;
-    if (ended && typeof turn === "string" && document.visibilityState === "visible") {
-      void api.chatSeen(turn).catch(() => undefined); // no notification needed
+    if (self.closed) return null;
+    const id = typeof turn === "string" ? turn : null;
+    if (id) ended.current.add(id);
+    if (id && done && document.visibilityState === "visible") {
+      void api.chatSeen(id).catch(() => undefined); // no notification needed
     }
-    change(id, (c) => ({
-      ...c,
-      turnId: null,
-      updatedAt: Date.now(),
-      messages: failure ? finishAnswer(c.messages, failure) : c.messages,
-    }));
-    setBusyId(null);
+    // Keep showing what arrived until the stored chat, which is the truth, has been read again.
+    if (id) {
+      const shown = failure ? finishAnswer(now.messages, failure) : now.messages;
+      qc.setQueryData<Chat>(["chat", chatId], (c) => c && { ...c, turn_id: null, messages: shown });
+    }
+    void qc.invalidateQueries({ queryKey: ["chats"] });
+    if (id) await readChat(chatId).catch(() => undefined);
+    if (listener.current === self) listener.current = null;
+    setLive(null);
+    return id ? null : failure;
   };
 
+  /** An answer that runs already: asked before this panel opened, or on another device. */
+  const follow = async (c: ChatSummary) => {
+    const self: Listener = { closed: false, conn: new AbortController() };
+    listener.current = self; // claims the place while the chat is read
+    const full = await readChat(c.id).catch(() => null);
+    if (self.closed || listener.current !== self) return;
+    listener.current = null;
+    if (full?.turn_id) await listen(c.id, full.messages, full.turn_id);
+    else void qc.invalidateQueries({ queryKey: ["chats"] }); // it has just ended
+  };
   useEffect(() => {
-    const running = initial.list.find((c) => c.turnId);
-    if (running) void listen(running.id, running.turnId!);
+    if (ready && running && !listener.current) void follow(running);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, running, live]);
+
+  useEffect(() => {
     // A phone freezes hidden apps and their connections: start a fresh one when the app is back.
     const onVisible = () => {
       if (document.visibilityState === "visible") listener.current?.conn.abort();
@@ -162,48 +222,51 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
       if (!listener.current) return;
       listener.current.closed = true;
       listener.current.conn.abort();
+      listener.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const ask = async (text: string) => {
     const question = text.trim();
-    if (!question || busyId) return;
+    if (!question || busyId || listener.current || loading || !openId) return;
     setDraft("");
-    change(chat.id, (c) => ({
-      ...c,
-      projectId: scope,
-      updatedAt: Date.now(),
-      messages: [...c.messages, { role: "user", text: question }, emptyAnswer()],
-    }));
-    await listen(chat.id, { message: question, model, session_id: chat.sessionId, page: path, project: scope ?? "" });
+    setProblem(null);
+    setPick({ projectId: scope, model }); // the chat no longer follows the page
+    const failure = await listen(openId, [...messages, { role: "user", text: question }, emptyAnswer()], {
+      message: question,
+      model,
+      chat_id: openId,
+      new_chat: isNew,
+      page: path,
+      project: scope ?? "",
+    });
+    if (failure) {
+      setProblem(failure);
+      setDraft((d) => d || question);
+    }
     focusInput();
   };
 
-  const stop = (id: string) => {
-    const turnId = chats.find((c) => c.id === id)?.turnId;
-    if (turnId) api.chatStop(turnId).catch((err: Error) => changeMessages(id, (m) => finishAnswer(m, err.message)));
-  };
-
-  const open = (id: string) => {
-    setCurrentId(id);
-    setHistory(false);
+  const stop = () => {
+    if (turnId) api.chatStop(turnId).catch((err: Error) => setProblem(err.message));
   };
 
   const startNew = () => {
-    if (busy) stop(chat.id);
-    const fresh = newConversation(model);
-    setChats((all) => [fresh, ...all.filter((c) => c.messages.length)]);
-    open(fresh.id);
+    if (busy) stop();
+    showNew({ model });
   };
 
-  const remove = (id: string) => {
-    if (busyId === id) stop(id);
-    removeConversation(id);
-    const fresh = id === currentId ? newConversation(model) : null;
-    setChats((all) => [...(fresh ? [fresh] : []), ...all.filter((c) => c.id !== id)]);
-    if (fresh) setCurrentId(fresh.id);
-  };
+  const remove = useMutation({
+    mutationFn: api.chatDelete, // also stops an answer that is running in it
+    onMutate: (id) => {
+      if (id === openId) {
+        showNew({ model });
+        setHistory(true);
+      }
+    },
+    onSuccess: (_, id) => qc.setQueryData<ChatSummary[]>(["chats"], (all) => all?.filter((c) => c.id !== id)),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["chats"] }),
+  });
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -223,7 +286,7 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
   };
 
   const unavailable = info.data && !info.data.available ? info.data.unavailable : null;
-  const recent = past.filter((c) => !scope || c.projectId === scope).slice(0, 3);
+  const recent = past.filter((c) => !scope || c.project_id === scope).slice(0, 3);
   const known = projects.data?.filter((p) => !p.missing || p.id === scope) ?? [];
 
   return (
@@ -235,7 +298,10 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
             className="field min-w-0 flex-1 truncate text-xs"
             aria-label="What the chat is about"
             value={scope ?? ""}
-            onChange={(e) => change(chat.id, (c) => ({ ...c, projectId: e.target.value || null }))}
+            onChange={(e) => {
+              const projectId = e.target.value || null;
+              setPick((p) => ({ ...p, projectId }));
+            }}
             disabled={busy}
           >
             <option value="">Surplus and all projects</option>
@@ -262,19 +328,38 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
 
       {history ? (
         <div className="flex-1 overflow-y-auto px-3 py-3">
-          <ChatList chats={past} currentId={chat.id} nameOf={nameOf} onOpen={open} onDelete={remove} />
-          <p className="mt-3 text-xs muted">The last {MAX_CONVERSATIONS} chats are kept, in this browser only.</p>
+          {list.isPending ? (
+            <p className="text-sm muted">Loading…</p>
+          ) : (
+            <ChatList chats={past} currentId={openId} nameOf={nameOf} onOpen={show} onDelete={remove.mutate} />
+          )}
+          {list.error || remove.error ? (
+            <p className="mt-3 text-xs" role="alert" style={{ color: "var(--status-warning)" }}>
+              {(list.error ?? remove.error)!.message}
+            </p>
+          ) : null}
+          <p className="mt-3 text-xs muted">
+            The last {info.data?.max_chats ?? "few"} chats are kept in Surplus, the same on all your devices.
+          </p>
         </div>
       ) : (
         <>
           <div ref={scroller} className="flex-1 space-y-4 overflow-y-auto px-3 py-3" aria-live="polite" onClick={onFollow}>
-            {messages.length === 0 ? (
+            {loading ? (
+              <p className="text-sm muted" role="status">
+                Loading…
+              </p>
+            ) : messages.length === 0 && !isNew ? (
+              <p className="text-sm" role="alert" style={{ color: "var(--status-warning)" }}>
+                {stored.error?.message ?? "This chat is empty."}
+              </p>
+            ) : messages.length === 0 ? (
               <Welcome
                 about={scope ? nameOf(scope) : null}
                 onAsk={busyId ? null : (q) => void ask(q)}
                 recent={
                   recent.length ? (
-                    <ChatList chats={recent} currentId={chat.id} nameOf={nameOf} onOpen={open} />
+                    <ChatList chats={recent} currentId={openId} nameOf={nameOf} onOpen={show} />
                   ) : null
                 }
               />
@@ -296,10 +381,15 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
                 {unavailable}
               </p>
             ) : null}
+            {problem || list.error ? (
+              <p className="mb-2 text-xs" role="alert" style={{ color: "var(--status-warning)" }}>
+                {problem ?? `Your chats could not be read: ${list.error!.message}`}
+              </p>
+            ) : null}
             {busyId && !busy ? (
               <p className="mb-2 flex items-center gap-2 text-xs muted" role="status">
                 Claude is still answering in another chat.
-                <button type="button" className="btn text-xs" onClick={() => open(busyId)}>
+                <button type="button" className="btn text-xs" onClick={() => show(busyId)}>
                   Show it
                 </button>
               </p>
@@ -327,7 +417,10 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
                 className="field text-xs"
                 aria-label="Model"
                 value={model}
-                onChange={(e) => change(chat.id, (c) => ({ ...c, model: e.target.value as ChatModel }))}
+                onChange={(e) => {
+                  const chosen = e.target.value as ChatModel;
+                  setPick((p) => ({ ...p, model: chosen }));
+                }}
                 disabled={busy}
                 title="Model for the next question (uses your subscription like any Claude Code session)"
               >
@@ -341,14 +434,14 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
                 <kbd>Shift</kbd>+<kbd>Enter</kbd> new line
               </span>
               {busy ? (
-                <button type="button" className="btn ml-auto" onClick={() => stop(chat.id)} disabled={!chat.turnId}>
+                <button type="button" className="btn ml-auto" onClick={stop} disabled={!turnId}>
                   Stop
                 </button>
               ) : (
                 <button
                   type="submit"
                   className="btn btn-primary ml-auto"
-                  disabled={!draft.trim() || Boolean(unavailable) || busyId !== null}
+                  disabled={!draft.trim() || Boolean(unavailable) || busyId !== null || loading}
                 >
                   Send
                 </button>
@@ -458,12 +551,12 @@ function Answer({ message }: { message: Extract<ChatMessage, { role: "assistant"
         <details className="text-xs muted">
           <summary className="cursor-pointer">
             Looked at {message.tools.length} {message.tools.length === 1 ? "thing" : "things"}
-            {message.tools.some((t) => t.isError) ? " (some refused)" : ""}
+            {message.tools.some((t) => t.is_error) ? " (some refused)" : ""}
           </summary>
           <ul className="mt-1 space-y-0.5 font-mono">
             {message.tools.map((t, i) => (
-              <li key={i} className="truncate" title={t.text} style={t.isError ? { color: "var(--status-warning)" } : undefined}>
-                {t.isError ? "✕ " : ""}
+              <li key={i} className="truncate" title={t.text} style={t.is_error ? { color: "var(--status-warning)" } : undefined}>
+                {t.is_error ? "✕ " : ""}
                 {t.text}
               </li>
             ))}

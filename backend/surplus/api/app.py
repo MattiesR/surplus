@@ -39,6 +39,7 @@ from surplus.api.auth import (
     set_auth_cookies,
 )
 from surplus.chat.service import ChatService, ChatTurn, default_repo
+from surplus.chat.store import ChatStore
 from surplus.clock import Clock, SystemClock
 from surplus.collector.contextual import CollectorContextual
 from surplus.collector.reset_watcher import project_reset
@@ -244,6 +245,7 @@ def create_app(
     app.state.planner = planner
     app.state.inbox = inbox
     app.state.chat = chat
+    app.state.chats = ChatStore(sm, clock, bus)
     app.state.telegram = telegram
     app.state.ntfy = ntfy
     app.state.push = push

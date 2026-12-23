@@ -38,6 +38,11 @@ export type Backtest = S["BacktestOut"];
 export type BucketBacktest = S["BucketBacktestOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
 export type ChatInfo = S["ChatInfoOut"];
+export type ChatSummary = S["ChatSummaryOut"];
+export type Chat = S["ChatOut"];
+export type BrowserChat = Required<Omit<S["BrowserChatIn"], "messages">> & {
+  messages: Required<S["BrowserMessageIn"]>[];
+};
 export type Review = S["ReviewOut"];
 export type ReviewRun = S["ReviewRunOut"];
 export type Idea = S["IdeaOut"];
@@ -93,7 +98,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
-export type ChatTurn = { message: string; model: ChatModel; session_id: string | null; page: string; project: string };
+export type ChatTurn = {
+  message: string;
+  model: ChatModel;
+  chat_id: string;
+  new_chat: boolean;
+  page: string;
+  project: string;
+};
 
 /**
  * Ask a question, or follow a running answer again by its id (ADR 0035): calls `onEvent` for each NDJSON event
@@ -139,6 +151,10 @@ export const api = {
   writeDescription: (id: string, body: string, base_hash: string) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/description`, json("PUT", { body, base_hash })),
   chatInfo: () => request<ChatInfo>("/api/chat"),
+  chats: () => request<ChatSummary[]>("/api/chats"),
+  chat: (id: string) => request<Chat>(`/api/chats/${enc(id)}`),
+  chatDelete: (id: string) => request<void>(`/api/chats/${enc(id)}`, { method: "DELETE" }),
+  chatImport: (chat: BrowserChat) => request<S["BrowserChatOut"]>("/api/chats/import", json("POST", chat)),
   chatStop: (turnId: string) => request<void>(`/api/chat/turns/${enc(turnId)}/stop`, { method: "POST" }),
   chatSeen: (turnId: string) => request<void>(`/api/chat/turns/${enc(turnId)}/seen`, { method: "POST" }),
   pushKey: () => request<S["PushKeyOut"]>("/api/push"),
