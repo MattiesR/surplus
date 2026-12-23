@@ -32,6 +32,10 @@ working, and every change waits for your review.
   - `surplus parallel 2` lets two runs work at once. They share one budget.
   - `surplus forecast balanced` plans for a typical busy week instead of your busiest one. This fills more
     of the week, but a week with a late deadline can run short: pause Surplus before a deadline.
+- **Knows your days off.** For the optional v2 forecast you can list days off, past ones too, on the dashboard or with
+  `surplus days-off 2026-12-24 2026-12-31`. It can also read busy times from your calendar: store its private ICS link with
+  `surplus calendar url`, then press *Refresh calendar*. Surplus fetches it only when you ask, keeps only the times, and
+  never lowers its P90 forecast because of them. `surplus calendar off` removes both.
 - **Reaches your phone.** An optional Telegram bot sends run reports, questions and alerts. From the phone you
   can rate a run 👍/👎, merge or discard it (with a confirmation), answer questions, accept proposed tasks, and
   `/pause 3h`. It can send a daily digest (`/digest 08:00`). Create a bot with @BotFather, then run `surplus telegram token` and `surplus telegram pair`.

@@ -5,6 +5,7 @@ import { ControlCard } from "../components/Control";
 import { CostModelCard } from "../components/CostModel";
 import { CostModelHistoryCard } from "../components/CostModelHistory";
 import { ForecastBacktestCard } from "../components/ForecastBacktest";
+import { ForecastContextCard } from "../components/ForecastContext";
 import { ForecastModelCard } from "../components/ForecastModel";
 import { QuietModesCard } from "../components/QuietModes";
 import { Gauge } from "../components/Gauge";
@@ -101,6 +102,7 @@ export function Dashboard() {
         <PhoneCard />
         <ForecastModelCard />
         <QuietModesCard />
+        <ForecastContextCard />
       </div>
 
       <ForecastBacktestCard />

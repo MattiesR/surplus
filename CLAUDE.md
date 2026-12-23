@@ -24,6 +24,9 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Forecast backtest (ADR 0028): v1 fits store their next 5 h (`forecast` table, kept 8 weeks); a daily backtest scores v1
   against the numpy v2 booster (`predictor/contextual.py`) by pinball loss over 4 weeks. While v2 is live, the plan stores
   its next 5 h too (`model='v2'`, at most hourly), scored as `v2_stored` (only the time v2 was live, so the gate ignores it).
+- Days off and calendar (ADR 0047, `predictor/context.py`): v2 only. Days off are user-entered dates (`surplus days-off`), separate
+  from holiday mode. The calendar (`ICS_URL` in secrets.env, `collector/sources/calendar.py`) is fetched only on demand, stores only
+  busy times, and only raises the P90: the higher of the boosters with and without it. Never log the link or event texts.
 - v2 promotion path (ADR 0029): `ContextualForecaster` seam; a promoted v2 forecasts only the next 5 h, and only
   while it wins a fresh 4-week backtest (≥ 500 slots). Promotion is by hand (dashboard/API); `surplus forecast-model v1` demotes.
   ADR 0031: `collector/contextual.py` (`CollectorContextual`) connects r14's booster; backtests store the slots they
@@ -87,7 +90,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.
-- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|auto|while-active|reset-message|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|ntfy|email|phone|runs|export …`
+- `uv run surplus serve|ingest|probe|status|doctor|statusline|simulate|simulate-cost-fit|pause|resume|hours|days-off|calendar|auto|while-active|reset-message|parallel|target|forecast|forecast-model|install|uninstall|link|app|telegram|ntfy|email|phone|runs|export …`
   (`surplus app` = the dashboard in its own window, ADR 0020).
 - `uv` lives in `~/.local/bin` (the Makefile adds it to PATH).
 
