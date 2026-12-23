@@ -36,3 +36,14 @@ test("insights show agent work per project and week, with a table view", async (
   await card.getByRole("button", { name: "Table" }).click();
   await expect(card.getByRole("row", { name: /^Demo 4 2 \(67%\) 1 \(33%\) 30\.0 pp 15\.0 pp 1 open/ })).toHaveCount(2);
 });
+
+test("insights show how full each week got, from the real readings", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  await page.goto("/insights");
+  // The fake CLI answers the first probe, so the current week is there.
+  const card = page.getByRole("region", { name: /Weekly limit used/ });
+  await expect(card.getByText("No week has finished yet.")).toBeVisible();
+  await expect(card.locator(".recharts-bar-rectangle path").first()).toBeVisible();
+  await card.getByRole("button", { name: "Table" }).click();
+  await expect(card.getByRole("row", { name: /\(so far\) \d+%/ })).toHaveCount(1);
+});
