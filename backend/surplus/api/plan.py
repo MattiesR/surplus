@@ -27,6 +27,9 @@ class WindowOut(BaseModel):
     capacity: float  # pp an agent could use
     allocation: float  # pp planned for agents
     reason: str
+    open_share: float = Field(
+        description="0-1: the part of the window in which quiet hours and holidays allow automatic runs"
+    )
 
 
 class WeeklyOut(BaseModel):
@@ -58,6 +61,9 @@ class PlanOut(BaseModel):
     generated_at: datetime | None = None
     weekly_reset: datetime | None = None
     allowed_now: float = 0.0
+    blocked_now: str | None = Field(
+        default=None, description="'quiet hours' or 'holiday mode' while they block automatic runs"
+    )
     confidence: float | None = None
     confidence_reasons: list[str] = []
     weekly_per_five: float | None = None
@@ -85,6 +91,7 @@ def get_plan(request: Request) -> PlanOut:
         generated_at=p.generated_at,
         weekly_reset=p.weekly_reset,
         allowed_now=p.allowed_now,
+        blocked_now=p.blocked_now,
         confidence=live.confidence.value if live.confidence else None,
         confidence_reasons=list(live.confidence.reasons) if live.confidence else [],
         weekly_per_five=p.weekly_per_five,
@@ -110,6 +117,7 @@ def get_plan(request: Request) -> PlanOut:
                 capacity=w.capacity,
                 allocation=w.allocation,
                 reason=w.reason,
+                open_share=w.open_share,
             )
             for w in p.windows
         ],

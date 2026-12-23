@@ -20,6 +20,7 @@ from surplus.collector.store import latest_readings
 from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.optimizer.budget import BudgetConfig, Conversion, usage_trend, weekly_per_five_from_fits
 from surplus.optimizer.planner import Plan, PlanInputs, anchor_drift, plan
+from surplus.optimizer.quiet import blocked_spans
 from surplus.predictor.baseline import SlotForecast
 from surplus.predictor.confidence import Confidence, ConfidenceInputs, confidence
 from surplus.predictor.cost_model import CoefficientSource, CostModelFit
@@ -37,6 +38,7 @@ from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
 
 log = structlog.get_logger(__name__)
 WEEK = timedelta(weeks=1)
+HOUR = timedelta(hours=1)
 # How long a fetched v2 backtest score is reused between plan computations (T-039). A new stored backtest
 # refreshes it at once; this only bounds how long a change the collector does not announce can go unseen.
 BACKTEST_CACHE_TTL = timedelta(minutes=15)
@@ -181,6 +183,8 @@ class PlanService:
             while_active = preferences.run_while_active(session)
             risk = preferences.forecast_risk(session)
             preferred = preferences.forecast_model(session)
+            quiet = preferences.get_quiet_hours(session)
+            holiday = preferences.get_holiday(session, now)
         quantile = preferences.RISK_QUANTILE[risk]
         five, week = readings.get(FIVE_HOUR), readings.get(SEVEN_DAY)
         missing = [
@@ -231,6 +235,7 @@ class PlanService:
                 weekly_trend=trend,
                 config=budget.sharing_while_active() if while_active or agents_running else budget,
                 weekly_need=need,
+                blocked=blocked_spans(now, weekly_reset, self.collector.settings.tz(), quiet, holiday),
             )
         )
         drift = anchor_drift(self._previous, five.resets_at)
@@ -255,6 +260,8 @@ class PlanService:
             forecast_risk=risk,
             weekly_need=None if need is None else round(need, 2),
             weekly_cap=p.weekly.cap,
+            blocked_now=p.blocked_now,
+            open_hours=round(sum((w.end - w.start) / HOUR * w.open_share for w in p.windows), 1),
             near_term={c.bucket: c.live.value for c in (near5, nearw)},
         )
         return LivePlan(p, None, conf, conversion, trend, activity.active, tuple(f5), drift, (near5, nearw))

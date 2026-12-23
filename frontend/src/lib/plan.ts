@@ -38,6 +38,12 @@ export function timelineRows(windows: PlanWindow[]): TimelineRow[] {
   }));
 }
 
+/** Why "Allowed now" is what it is: quiet hours and holiday mode come first, they set it to 0 (ADR 0043). */
+export function allowedHint(p: Pick<PlanState, "blocked_now" | "user_active">): string {
+  if (p.blocked_now) return `${p.blocked_now}: no automatic runs`;
+  return p.user_active ? "you are active" : "of the 5-hour window";
+}
+
 /** The planned agent share of the week, as text for the stat row. */
 export function weeklySummary(p: PlanState): string {
   if (!p.weekly) return "";
