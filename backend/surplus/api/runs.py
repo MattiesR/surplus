@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from surplus.db.models import RunRow
 from surplus.projects.service import NotFoundError
+from surplus.runner.container import image_problem
 from surplus.runner.report import RunReport
 from surplus.runner.service import (
     PreflightError,
@@ -230,10 +231,10 @@ async def preflight(request: Request, body: RunIn) -> PreflightOut:
         pf = svc.preflight(body.project_id, body.task_id, body.model, body.effort)
     except NotFoundError:
         raise HTTPException(404, f"no project {body.project_id}") from None
-    image = await svc.runtime.image_exists(svc.settings.runner_image)
+    image_missing = await image_problem(svc.runtime, svc.settings.runner_image)
     problems = list(pf.problems)
-    if not image:
-        problems.insert(0, f"runner image {svc.settings.runner_image} is missing: run `surplus runner build`")
+    if image_missing:
+        problems.insert(0, image_missing)
     return PreflightOut(
         ok=not problems,
         problems=problems,
@@ -245,7 +246,7 @@ async def preflight(request: Request, body: RunIn) -> PreflightOut:
         cap_five_hour_pct=pf.cap_five_hour_pct,
         cap_weekly_pct=pf.cap_weekly_pct,
         timeout_minutes=pf.timeout_minutes,
-        image=image,
+        image=image_missing is None,
     )
 
 

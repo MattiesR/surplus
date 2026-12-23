@@ -43,7 +43,7 @@ from surplus.projects.backlog import Backlog, BacklogItem, Size
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, ProjectService
 from surplus.runner import gitops, prompt, report
-from surplus.runner.container import TOKEN_ENV, ContainerRuntime, RunContainerSpec, instance_id
+from surplus.runner.container import TOKEN_ENV, ContainerRuntime, RunContainerSpec, image_problem, instance_id
 from surplus.runner.guard import Limits, budget_pct, over_limit
 from surplus.runner.state import ACTIVE, ExitReason, Rating, RunState, recover, transition
 from surplus.runner.stream import LogEntry, Rise, StreamState, handle_line, reading_rise
@@ -395,10 +395,8 @@ class RunService:
         stop to the current usage plus the budget, so the live enforcement stops it there. `weekly_cap` is the
         plan's weekly hard stop (automatic runs only)."""
         async with self._start_lock:
-            if not await self.runtime.image_exists(self.settings.runner_image):
-                raise PreflightError(
-                    [f"runner image {self.settings.runner_image} is missing: run `surplus runner build`"]
-                )
+            if problem := await image_problem(self.runtime, self.settings.runner_image):
+                raise PreflightError([problem])
             pf = await asyncio.to_thread(self.preflight, project_id, task_id, model, effort, weekly_cap)
             if not pf.ok:
                 raise PreflightError(pf.problems)
@@ -465,8 +463,8 @@ class RunService:
                     f"run {run_name(run_id)} cannot be continued (only a run stopped by its cap, turn or "
                     "time limit, and waiting for feedback, can)"
                 )
-            if not await self.runtime.image_exists(self.settings.runner_image):
-                raise PreflightError([f"runner image {self.settings.runner_image} is missing"])
+            if problem := await image_problem(self.runtime, self.settings.runner_image):
+                raise PreflightError([problem])
             snap = self.projects.snapshot(parent.project_id)
             limits = Limits(max_five_hour_pct, self.project_limits(snap.meta).max_weekly_pct)
             five_now = next((r.used_pct for r in self.latest_readings() if r.bucket == FIVE_HOUR), None)
@@ -657,8 +655,8 @@ class RunService:
             meta = self.projects.snapshot(parent.project_id).meta
             limits = self.project_limits(meta)
             problems = self._runtime_problems(limits)
-            if not await self.runtime.image_exists(self.settings.runner_image):
-                problems.append(f"runner image {self.settings.runner_image} is missing")
+            if problem := await image_problem(self.runtime, self.settings.runner_image):
+                problems.append(problem)
             if problems:
                 raise PreflightError(problems)
             now = self.clock.now()

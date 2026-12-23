@@ -164,6 +164,16 @@ def host_global_addresses() -> list[str]:
     return addrs
 
 
+async def image_problem(runtime: ContainerRuntime, image: str) -> str | None:
+    """Why no run can start in `image`, in words for the user; None when it is there."""
+    try:
+        if await runtime.image_exists(image):
+            return None
+    except ContainerError as exc:
+        return str(exc)
+    return f"runner image {image} is missing: run `surplus runner build`"
+
+
 def run_args(spec: RunContainerSpec) -> list[str]:
     """`podman run` arguments for one run container (pure; unit-tested)."""
     args = [
@@ -246,13 +256,16 @@ class PodmanRuntime:
         self.podman = podman
 
     async def _run(self, *args: str, timeout: float = 120, check: bool = True) -> tuple[int, str]:
-        proc = await asyncio.create_subprocess_exec(
-            self.podman,
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            env=_child_env(),
-        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                self.podman,
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                env=_child_env(),
+            )
+        except FileNotFoundError:
+            raise ContainerError("Podman is not installed; agents need it to run") from None
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout)
         except TimeoutError:

@@ -35,7 +35,7 @@ test-frontend:
 	$(NPM) run -s test
 
 e2e:  ## Playwright smoke tests against an isolated backend with a FakeClaude CLI (needs `make build`)
-	$(NPM) run -s e2e
+	NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $(NPM) run -s e2e  # the test server is local, also behind the agents' proxy
 
 openapi:  ## Regenerate openapi.json and the typed frontend client
 	$(UV) run surplus openapi

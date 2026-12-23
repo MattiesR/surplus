@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — agents can run the browser tests · 2026-12-23
+
+**Added**
+- The runner image has the system libraries headless Chromium needs, so agents can check dashboard work with `make e2e`
+  before you review it. The image grows by about 240 MB. Rebuild it with `make runner-image`.
+
+**Fixed**
+- Without Podman, the run panel says so instead of failing with an error (T-069).
+
 ## Unreleased — Insights: agent work per project and week (T-049) · 2026-12-23
 
 **Added**

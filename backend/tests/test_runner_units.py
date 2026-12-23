@@ -21,7 +21,15 @@ from surplus.projects.backlog import BacklogItem, Size
 from surplus.projects.documents import Decision, Goal
 from surplus.runner import egress_proxy as px
 from surplus.runner import prompt, report
-from surplus.runner.container import BASE_ENV, TOKEN_ENV, ContainerError, RunContainerSpec, run_args
+from surplus.runner.container import (
+    BASE_ENV,
+    TOKEN_ENV,
+    ContainerError,
+    PodmanRuntime,
+    RunContainerSpec,
+    image_problem,
+    run_args,
+)
 from surplus.runner.guard import Limits, budget_pct, over_limit
 from surplus.runner.state import ALLOWED, TERMINAL, RunState, TransitionError, recover, transition
 from surplus.runner.stream import StreamState, handle_line, reading_rise
@@ -438,3 +446,8 @@ def test_read_secret_refuses_loose_permissions(tmp_path: Path) -> None:
     os.chmod(f, 0o644)
     assert read_secret(f, "CLAUDE_CODE_OAUTH_TOKEN") is None
     assert read_secret(tmp_path / "missing", "X") is None
+
+
+async def test_missing_podman_is_a_problem_not_a_crash() -> None:
+    problem = await image_problem(PodmanRuntime("/nonexistent/podman"), "img")
+    assert problem is not None and "Podman is not installed" in problem
