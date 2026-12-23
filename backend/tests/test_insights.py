@@ -1,4 +1,4 @@
-"""Agent work per project and week (ADR 0044): the pure grouping and GET /api/insights."""
+"""Agent work per project and week (ADR 0046): the pure grouping and GET /api/insights."""
 
 from __future__ import annotations
 

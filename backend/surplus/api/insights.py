@@ -1,4 +1,4 @@
-"""Insights API (ADR 0044): agent work per project and week."""
+"""Insights API (ADR 0046): agent work per project and week."""
 
 from __future__ import annotations
 

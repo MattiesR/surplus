@@ -1,4 +1,4 @@
-# 0044 — Insights: agent work per project and week
+# 0046 — Insights: agent work per project and week
 
 - Status: accepted · Date: 2026-12-23
 

@@ -5,7 +5,7 @@
 **Added**
 - An Insights page (`g n`; on a phone, from Projects) shows per project and week how many runs there were, what they spent
   in pp of the 5-hour window, the share you merged or discarded, and the spend per merged run, for the last 4 to 52 weeks
-  (ADR 0044). *Table* shows every figure. The numbers come from `GET /api/insights?weeks=8`.
+  (ADR 0046). *Table* shows every figure. The numbers come from `GET /api/insights?weeks=8`.
 - A run that was continued, or that combined another run with newer work, adds its spend but is not a second merged run.
 
 ## Unreleased — the plan knows your quiet hours (T-035) · 2026-12-23

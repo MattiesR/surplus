@@ -1,4 +1,4 @@
-"""Agent work per project and week, for the Insights page (ADR 0044) — pure.
+"""Agent work per project and week, for the Insights page (ADR 0046) — pure.
 
 Weeks are calendar weeks, Monday to Sunday in the user's timezone. A run belongs to the week it started in.
 Spend is `run.spent_pct_est`: percentage points of the 5-hour window, not of the weekly limit.

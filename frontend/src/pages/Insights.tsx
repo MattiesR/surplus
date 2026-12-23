@@ -189,7 +189,7 @@ function WorkTable({ data }: { data: Insights }) {
   );
 }
 
-/** What agents did with the spare usage, per project and calendar week (ADR 0044). */
+/** What agents did with the spare usage, per project and calendar week (ADR 0046). */
 export function InsightsPage() {
   const [weeks, setWeeks] = useState<number>(8);
   const [table, setTable] = useState(false);
