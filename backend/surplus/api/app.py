@@ -47,6 +47,7 @@ from surplus.db.session import make_engine, make_sessionmaker, migrate
 from surplus.dispatcher import Dispatcher
 from surplus.domain.events import Event, EventBus
 from surplus.inbox import Inbox
+from surplus.notify.email import EmailDigest
 from surplus.notify.ntfy import NtfyNotifier, clip_bytes
 from surplus.notify.telegram import TelegramBot
 from surplus.notify.webpush import WebPushNotifier
@@ -58,7 +59,7 @@ from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
 from surplus.runner.container import ContainerRuntime, PodmanRuntime
 from surplus.runner.service import RunService
-from surplus.secrets import CLAUDE_TOKEN, NTFY_URL, TELEGRAM_TOKEN, read_secret
+from surplus.secrets import CLAUDE_TOKEN, NTFY_URL, SMTP_KEYS, TELEGRAM_TOKEN, read_secret, read_secrets
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ICON = Path(__file__).resolve().parent.parent / "icon.svg"
@@ -190,6 +191,17 @@ def create_app(
         collector,
     )
     push = WebPushNotifier(sm, paths.secrets_file, clock, bus, runs, inbox, project_service, collector)
+    email = EmailDigest(
+        sm,
+        clock,
+        lambda: read_secrets(paths.secrets_file, SMTP_KEYS),
+        runs,
+        inbox,
+        project_service,
+        collector,
+        planner=planner,
+        tz=settings.tz(),
+    )
 
     def chat_unseen(turn: ChatTurn) -> None:
         text = clip_bytes(turn.text.strip(), 300) or "The answer could not be finished. Open the chat."
@@ -217,6 +229,7 @@ def create_app(
                 asyncio.create_task(telegram.run_forever()),
                 asyncio.create_task(ntfy.run_forever()),
                 asyncio.create_task(push.run_forever()),
+                asyncio.create_task(email.run_forever()),
             ]
             if background
             else []
@@ -246,6 +259,7 @@ def create_app(
     app.state.telegram = telegram
     app.state.ntfy = ntfy
     app.state.push = push
+    app.state.email = email
     app.state.sm = sm
     app.include_router(projects_api.router)
     app.include_router(runs_api.router)

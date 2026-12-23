@@ -45,7 +45,7 @@ def _hash(code: str) -> str:
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
 
 
-def _get(session: Session, key: str) -> dict[str, object] | None:
+def get_setting(session: Session, key: str) -> dict[str, object] | None:
     row = session.get(SettingRow, key)
     if row is None:
         return None
@@ -53,7 +53,7 @@ def _get(session: Session, key: str) -> dict[str, object] | None:
     return value if isinstance(value, dict) else None
 
 
-def _put(session: Session, key: str, value: dict[str, object] | None) -> None:
+def put_setting(session: Session, key: str, value: dict[str, object] | None) -> None:
     row = session.get(SettingRow, key)
     if value is None:
         if row is not None:
@@ -67,7 +67,7 @@ def _put(session: Session, key: str, value: dict[str, object] | None) -> None:
 
 
 def paired(session: Session) -> Paired | None:
-    v = _get(session, CHAT_KEY)
+    v = get_setting(session, CHAT_KEY)
     if v is None:
         return None
     try:
@@ -85,13 +85,13 @@ def issue_code(session: Session, now: datetime) -> Code:
     """A new code; any earlier one stops working."""
     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
     expires = now + CODE_TTL
-    _put(session, CODE_KEY, {"hash": _hash(code), "expires_at": expires.isoformat(), "attempts": 0})
+    put_setting(session, CODE_KEY, {"hash": _hash(code), "expires_at": expires.isoformat(), "attempts": 0})
     return Code(code, expires)
 
 
 def redeem(session: Session, now: datetime, code: str, chat_id: int, user_id: int, name: str) -> bool:
     """Pair this chat if `code` is the current one. A wrong code counts as a try; the 5th burns the code."""
-    v = _get(session, CODE_KEY)
+    v = get_setting(session, CODE_KEY)
     if v is None:
         return False
     try:
@@ -99,19 +99,19 @@ def redeem(session: Session, now: datetime, code: str, chat_id: int, user_id: in
         attempts = int(str(v.get("attempts", 0)))
         want = str(v["hash"])
     except (KeyError, ValueError):
-        _put(session, CODE_KEY, None)
+        put_setting(session, CODE_KEY, None)
         return False
     if now >= expires:
-        _put(session, CODE_KEY, None)
+        put_setting(session, CODE_KEY, None)
         return False
     if not hmac.compare_digest(_hash(code), want):
         if attempts + 1 >= MAX_ATTEMPTS:
-            _put(session, CODE_KEY, None)
+            put_setting(session, CODE_KEY, None)
         else:
-            _put(session, CODE_KEY, {**v, "attempts": attempts + 1})
+            put_setting(session, CODE_KEY, {**v, "attempts": attempts + 1})
         return False
-    _put(session, CODE_KEY, None)
-    _put(
+    put_setting(session, CODE_KEY, None)
+    put_setting(
         session,
         CHAT_KEY,
         {"chat_id": chat_id, "user_id": user_id, "name": name[:100], "paired_at": now.isoformat()},
@@ -121,9 +121,9 @@ def redeem(session: Session, now: datetime, code: str, chat_id: int, user_id: in
 
 def unpair(session: Session) -> bool:
     had = paired(session) is not None
-    _put(session, CHAT_KEY, None)
-    _put(session, CODE_KEY, None)
-    _put(session, STATE_KEY, None)
+    put_setting(session, CHAT_KEY, None)
+    put_setting(session, CODE_KEY, None)
+    put_setting(session, STATE_KEY, None)
     return had
 
 
@@ -134,18 +134,18 @@ STATE_KEY = "telegram_state"  # what was sent: {"digest_sent": "YYYY-MM-DD", "re
 
 
 def digest_at(session: Session) -> str | None:
-    v = _get(session, DIGEST_KEY)
+    v = get_setting(session, DIGEST_KEY)
     return str(v["at"]) if v and v.get("at") else None
 
 
 def set_digest_at(session: Session, at: str | None) -> None:
     """`at` is validated by the caller (`schedule.parse_time`); None turns the digest off."""
-    _put(session, DIGEST_KEY, {"at": at} if at else None)
+    put_setting(session, DIGEST_KEY, {"at": at} if at else None)
 
 
 def sent_state(session: Session) -> dict[str, object]:
-    return _get(session, STATE_KEY) or {}
+    return get_setting(session, STATE_KEY) or {}
 
 
 def save_sent_state(session: Session, state: dict[str, object]) -> None:
-    _put(session, STATE_KEY, state)
+    put_setting(session, STATE_KEY, state)
