@@ -1,4 +1,4 @@
-"""Who spent what (ADR 0043): token weights for the manual/agent split, and one run's spend. Pure, no I/O.
+"""Who spent what (ADR 0045): token weights for the manual/agent split, and one run's spend. Pure, no I/O.
 
 Both use the fitted cost model only when it is trustworthy, and the API price-ratio prior otherwise. The prior
 has no absolute scale (it says how tokens compare, not how many percent they cost), so it can only divide a

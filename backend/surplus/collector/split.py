@@ -4,7 +4,7 @@ Phase 1 uses the authoritative weekly breakdown from the probe (spike 2):
 - `claude_code` share of the weekly limit = everything visible in Claude Code logs (manual + agent),
 - every other surface (chat, cowork, other) = invisible.
 Within the Claude Code share, agent vs manual is split by weighted tokens. The weights come from the fitted
-cost model when it is trustworthy, else from the API price-ratio prior below (`predictor.spend`, ADR 0043).
+cost model when it is trustworthy, else from the API price-ratio prior below (`predictor.spend`, ADR 0045).
 """
 
 from __future__ import annotations

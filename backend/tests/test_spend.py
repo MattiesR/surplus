@@ -1,4 +1,4 @@
-"""Fitted cost model in the manual/agent split and run spend, price-ratio prior as fallback (ADR 0043)."""
+"""Fitted cost model in the manual/agent split and run spend, price-ratio prior as fallback (ADR 0045)."""
 
 from __future__ import annotations
 

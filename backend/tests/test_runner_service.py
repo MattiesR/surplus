@@ -567,7 +567,7 @@ def test_clone_problem_is_reported_by_preflight(env: Env, tmp_path: Path) -> Non
     assert msg is not None and msg.startswith("the repository cannot be cloned")
 
 
-# ---------------------------------------------------------------- spend (ADR 0043)
+# ---------------------------------------------------------------- spend (ADR 0045)
 
 
 def spending_agent(clock: FakeClock):  # type: ignore[no-untyped-def]

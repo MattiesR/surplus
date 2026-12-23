@@ -1290,7 +1290,7 @@ class RunService:
             log.warning("run.backlog_update_failed", project=project_id, task=task.id, error=str(exc))
 
     def _spend(self, run_id: int, rise: Rise | None) -> float | None:
-        """Estimated spend in points of the 5-hour window, from the run's own tokens (ADR 0043)."""
+        """Estimated spend in points of the 5-hour window, from the run's own tokens (ADR 0045)."""
         name = run_name(run_id)
         try:
             complete = self._ingest_run_logs(run_id)

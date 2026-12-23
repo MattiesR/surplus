@@ -674,7 +674,7 @@ class Collector:
         return None
 
     def _weighted_events(self, session: Session, start: datetime, end: datetime) -> list[WeightedEvent]:
-        """Usage events weighed by the fitted cost model if it is trustworthy, else by price (ADR 0043)."""
+        """Usage events weighed by the fitted cost model if it is trustworthy, else by price (ADR 0045)."""
         five, weekly = latest_cost_model(session, FIVE_HOUR), latest_cost_model(session, SEVEN_DAY)
         weigh, source = split_weights(five, weekly)
         if source is not self._split_source:

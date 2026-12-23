@@ -1,4 +1,4 @@
-# 0043 — The fitted cost model in the manual/agent split and in run spend
+# 0045 — The fitted cost model in the manual/agent split and in run spend
 
 - Status: accepted · Date: 2026-12-23 · Closes backlog T-010 · Follows ADR 0009, 0024
 
