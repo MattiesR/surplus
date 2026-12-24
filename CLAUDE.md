@@ -72,6 +72,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   (description, goals, and new backlog tasks: ADR 0039). Project progress (ADR 0041, `chat/progress.py`, pure) travels in the
   `<surplus_state>` block; the server stores the chats (ADR 0049, `chat/store.py`, limits in `chat/history.py`), the
   browser only which one it showed last. The panel never opens by itself and never takes focus on a touch device.
+  It also reads the source of the one project the chat is about (ADR 0050, `chat/source.py`): `SECRET_NAMES` become deny rules for
+  every readable folder. `test_chat_source.py` checks them with the real CLI against a scripted API on localhost (no quota).
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and

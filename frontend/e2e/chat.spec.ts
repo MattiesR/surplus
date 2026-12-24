@@ -18,7 +18,8 @@ test("help chat: ask on a project page, apply the drafted goals, undo", async ({
   await page.goto("/projects/chat-target");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   const chat = page.getByRole("region", { name: "Ask about Surplus" });
-  await expect(chat.getByRole("note")).toContainText("Claude cannot read the source code of Chat Target: the chat may only read");
+  await expect(chat.getByText("and the project's source code")).toBeVisible();
+  await expect(chat.getByRole("note")).toHaveCount(0); // its source code is readable (ADR 0050)
   await chat.getByLabel("Question").fill("Write goals for this project");
   await chat.getByLabel("Question").press("Enter");
 

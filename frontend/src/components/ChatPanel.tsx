@@ -357,6 +357,7 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
             ) : messages.length === 0 ? (
               <Welcome
                 about={scope ? nameOf(scope) : null}
+                readsSource={!sourceProblem}
                 onAsk={busyId ? null : (q) => void ask(q)}
                 recent={
                   recent.length ? (
@@ -463,10 +464,12 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
 /** An empty chat: what it can do, questions to start with, and the last chats. */
 function Welcome({
   about,
+  readsSource,
   onAsk,
   recent,
 }: {
   about: string | null;
+  readsSource: boolean;
   onAsk: ((question: string) => void) | null;
   recent: ReactNode;
 }) {
@@ -476,7 +479,7 @@ function Welcome({
         <p className="font-medium">{about ? `What do you want to know about ${about}?` : "What do you want to know?"}</p>
         <p className="mt-1 text-xs muted">
           {about
-            ? "Claude knows its goals, tasks, runs and open questions, and can read their reports."
+            ? `Claude knows its goals, tasks, runs and open questions, and can read their reports${readsSource ? " and the project's source code, but not secret files such as .env" : ""}.`
             : "Claude knows how Surplus works and how each project is doing."}{" "}
           It changes nothing itself: ask for a change and it drafts tasks, goals or a description for you to apply.
         </p>
