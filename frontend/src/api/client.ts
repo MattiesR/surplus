@@ -37,6 +37,8 @@ export type Insights = S["InsightsOut"];
 export type AgentWork = S["WorkOut"];
 export type InboxQuestion = S["QuestionOut"];
 export type Backtest = S["BacktestOut"];
+export type ForecastContext = S["ForecastContextOut"];
+export type DayRange = S["DayRangeModel"];
 export type BucketBacktest = S["BucketBacktestOut"];
 export type DocName = "project" | "goals" | "backlog" | "decisions";
 export type ChatInfo = S["ChatInfoOut"];
@@ -211,6 +213,13 @@ export const api = {
   setQuietHours: (spec: string | null) => request<Control>("/api/control/quiet-hours", json("PUT", { spec })),
   setHoliday: (body: S["HolidayIn"]) => request<Control>("/api/control/holiday", json("PUT", body)),
   clearHoliday: () => request<Control>("/api/control/holiday", { method: "DELETE" }),
+  forecastContext: () => request<ForecastContext>("/api/forecast/context"),
+  addDaysOff: (body: DayRange) => request<ForecastContext>("/api/forecast/days-off", json("POST", body)),
+  removeDaysOff: (r: DayRange) =>
+    request<ForecastContext>(`/api/forecast/days-off?first_day=${enc(r.first_day)}&last_day=${enc(r.last_day)}`, {
+      method: "DELETE",
+    }),
+  refreshCalendar: () => request<ForecastContext>("/api/forecast/calendar/refresh", { method: "POST" }),
   telegramTest: () => request<TelegramTest>("/api/telegram/test", { method: "POST" }),
   runAction: (id: number, action: "stop" | "cancel" | "discard") => request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
   merge: (id: number, saveLocal = false) => request<Run>(`/api/runs/${id}/merge?save_local=${saveLocal}`, { method: "POST" }),

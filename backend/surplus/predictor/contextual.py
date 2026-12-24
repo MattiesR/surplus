@@ -7,9 +7,14 @@ It forecasts the user's usage of one bucket per 15-min slot over the next few ho
   origin's time of day;
 - the user's usage in the last 1 h, 4 h and 24 h before the origin;
 - this week's usage so far (since Monday 00:00 local) minus the average of past weeks at the same point;
-- only when the series has the user's calendar (opt-in, ADR 0048): how much of the target slot is busy.
+- whether the target's local date is a day off the user entered (`context.py`, ADR 0049);
+- only when the series has the user's hourly calendar (opt-in, ADR 0048): how much of the target slot is busy.
+  The model learns what that means, up or down; the backtest decides whether this variant is used.
 
-Not included yet: a holiday flag (no data source).
+**On-demand calendar** (opt-in, ADR 0049). With busy times from this one, a second P90 booster also sees
+whether the target slot is busy. The P90 is the higher of the two boosters, so this calendar only ever raises
+it (owner decision T-033 Q3): neither a busy nor a free slot can fall below the forecast the same model makes
+without it. The P50 ignores it.
 
 The booster is a small numpy implementation (no new dependency): depth-limited regression trees on binned
 features, fitted to the pinball-loss gradient, with each leaf set to the q-quantile of its residuals. It is
@@ -39,6 +44,7 @@ from surplus.predictor.baseline import (
     slot_floor,
 )
 from surplus.predictor.busy import BusyTimes
+from surplus.predictor.context import NO_CONTEXT, ForecastContext
 
 FloatArray = npt.NDArray[np.float64]
 IntArray = npt.NDArray[np.int64]
@@ -53,8 +59,11 @@ FEATURES = (
     "last_4h",
     "last_24h",
     "week_vs_normal",
+    "day_off",
+    "calendar_busy",  # on demand; always the last column: only the on-demand calendar's booster sees it
 )
-CALENDAR_FEATURE = "calendar_busy"  # one more column, only for a series with a calendar
+# One more column, just before the last one, only for a series with the hourly calendar (ADR 0048).
+HOURLY_CALENDAR_FEATURE = "hourly_calendar_busy"
 SLOTS_PER_WEEK = 7 * SLOTS_PER_DAY
 PAST_WEEKS = 4  # weeks averaged for "normal" week-so-far usage
 
@@ -86,10 +95,17 @@ class UsageSeries:
     values: FloatArray
     observed: npt.NDArray[np.bool_]
     tz: tzinfo
-    busy: BusyTimes | None = None  # the user's calendar, if any (ADR 0048)
+    busy: BusyTimes | None = None  # the calendar that is read every hour, if any (ADR 0048)
+    context: ForecastContext = NO_CONTEXT  # days off and on-demand calendar, for past and coming slots
 
     @classmethod
-    def build(cls, observations: Iterable[SlotObservation], end: datetime, tz: tzinfo = UTC) -> UsageSeries:
+    def build(
+        cls,
+        observations: Iterable[SlotObservation],
+        end: datetime,
+        tz: tzinfo = UTC,
+        context: ForecastContext = NO_CONTEXT,
+    ) -> UsageSeries:
         """Completed slots before `end` only; several observations of one slot are summed."""
         stop = slot_floor(end)
         by_slot: dict[datetime, float] = {}
@@ -105,7 +121,7 @@ class UsageSeries:
             i = int((s - first) / SLOT)
             values[i] = pct
             observed[i] = True
-        return cls(first, values, observed, tz)
+        return cls(first, values, observed, tz, context=context)
 
     def __len__(self) -> int:
         return len(self.values)
@@ -153,8 +169,11 @@ def feature_row(
     tod = local.hour * 4 + local.minute // 15
     # The origin's time of day lets one split read the lags in context ("nothing by 12:00" means a day off).
     origin_tod = (tod - lead) % SLOTS_PER_DAY
-    row = [float(tod), float(local.weekday()), float(lead), float(origin_tod), *lags]
-    return row if series.busy is None else [*row, series.busy.share(target)]
+    day_off = float(local.date() in series.context.days_off)
+    hourly = [] if series.busy is None else [series.busy.share(target)]
+    on_demand = float(slot_floor(target) in series.context.busy)
+    row = [float(tod), float(local.weekday()), float(lead), float(origin_tod), *lags, day_off]
+    return [*row, *hourly, on_demand]
 
 
 def training_set(
@@ -297,18 +316,24 @@ def fit_quantile_booster(
 
 @dataclass(frozen=True)
 class ContextualModel:
-    """Fitted v2 model for one bucket: P50 and P90 boosters over the same features."""
+    """Fitted v2 model for one bucket: P50 and P90 boosters over the same features, and with an on-demand
+    calendar a P90 booster that also sees its busy times."""
 
     bucket: str
     fitted_at: datetime
     n_samples: int
     p50: QuantileBooster
     p90: QuantileBooster
-    calendar: bool = False  # fitted with CALENDAR_FEATURE, so it needs a series with a calendar
+    calendar: bool = False  # fitted with the hourly calendar, so it needs a series that has it
+    p90_calendar: QuantileBooster | None = None  # also sees the on-demand calendar
 
     def predict(self, x: FloatArray) -> tuple[FloatArray, FloatArray]:
-        lo, hi = self.p50.predict(x), self.p90.predict(x)
-        return np.minimum(lo, hi), hi
+        base = x[:, :-1]
+        lo, hi = self.p50.predict(base), self.p90.predict(base)
+        lo = np.minimum(lo, hi)
+        if self.p90_calendar is not None:
+            hi = np.maximum(hi, self.p90_calendar.predict(x))  # it only raises the P90
+        return lo, hi
 
 
 def fit_contextual(
@@ -317,13 +342,17 @@ def fit_contextual(
     """Fit on the targets before `until` (the fit time); the series may extend past it."""
     end = min(series.index(until), len(series))
     x, y = training_set(series, end, config)
+    base = x[:, :-1]
+    # Without a busy slot among the samples there is nothing to learn from the on-demand calendar.
+    learn_calendar = len(y) > 0 and bool(x[:, -1].any())
     return ContextualModel(
         bucket,
         ensure_utc(until),
         len(y),
-        fit_quantile_booster(x, y, P50, config),
-        fit_quantile_booster(x, y, P90, config),
+        fit_quantile_booster(base, y, P50, config),
+        fit_quantile_booster(base, y, P90, config),
         calendar=series.busy is not None,
+        p90_calendar=fit_quantile_booster(x, y, P90, config) if learn_calendar else None,
     )
 
 

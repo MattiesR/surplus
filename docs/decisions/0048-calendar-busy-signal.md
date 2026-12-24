@@ -37,5 +37,5 @@ No migration: `forecast_backtest.model` is free text and the fingerprint is a se
   remove the look-ahead, but the calendar could then not be judged for its first weeks.
 - With a calendar, the daily backtest fits v2 twice, which takes a few seconds more.
 - The calendar only changes the forecast. It never blocks or allows runs; quiet hours and holiday mode do that (ADR 0030).
-- One calendar only. `VFREEBUSY` entries are not read.
+- One hourly calendar only. The on-demand calendar of ADR 0049 is separate: another link, and other rules. `VFREEBUSY` entries are not read.
 - The runner, the sandbox and the chat are unchanged, and agents never get the link.
