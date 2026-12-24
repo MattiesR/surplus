@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 from typing import get_args
 
@@ -40,7 +40,7 @@ from surplus.chat.prompt import (
 )
 from surplus.chat.service import ChatBusyError, ChatModel, ChatService, ChatTurn
 from surplus.collector.reset_watcher import project_reset
-from surplus.db.models import RunRow
+from surplus.db.models import ProjectRow, RunRow
 from surplus.projects.service import NotFoundError
 from surplus.runner.report import RunReport
 
@@ -57,6 +57,9 @@ class ChatInfoOut(BaseModel):
     models: list[str]
     default_model: str
     repo: str
+    source_problems: dict[str, str] = Field(
+        description="Project id → why the chat cannot read its source code; readable projects are left out"
+    )
 
 
 class ChatIn(BaseModel):
@@ -101,6 +104,11 @@ def build_progress(request: Request, project_id: str) -> ProjectProgress:
         [_run_fact(r) for r in st.runs.list_runs(project_id, PROJECT_RUNS)],
         [QuestionFact(q.ref, q.text) for q in st.inbox.pending() if q.project_id == project_id],
     )
+
+
+def _meta_dirs(rows: Sequence[ProjectRow]) -> list[Path]:
+    """The project folders a chat turn may read. `GET /api/chat` explains the limits from the same list."""
+    return [Path(r.path) / ".surplus" for r in rows if not r.missing]
 
 
 def build_context(request: Request, page: str, project: str | None = None) -> tuple[ChatContext, list[Path]]:
@@ -215,10 +223,10 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
     meta_dirs: list[Path] = []
     try:
         counts = st.registry.task_counts()
-        for r in st.registry.rows():
+        rows = st.registry.rows()
+        meta_dirs = _meta_dirs(rows)
+        for r in rows:
             meta = Path(r.path) / ".surplus"
-            if not r.missing:
-                meta_dirs.append(meta)
             c = counts.get(r.id, {})
             projects.append(
                 ProjectState(
@@ -256,6 +264,7 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
 def chat_info(request: Request) -> ChatInfoOut:
     svc = _chat(request)
     reason = svc.available
+    rows = request.app.state.registry.rows()
     return ChatInfoOut(
         available=reason is None,
         unavailable=reason,
@@ -263,6 +272,7 @@ def chat_info(request: Request) -> ChatInfoOut:
         models=list(get_args(ChatModel)),
         default_model=DEFAULT_MODEL,
         repo=str(svc.repo),
+        source_problems=svc.source_problems({r.id: Path(r.path) for r in rows}, _meta_dirs(rows)),
     )
 
 

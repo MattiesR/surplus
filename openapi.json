@@ -3768,6 +3768,14 @@
           "repo": {
             "type": "string",
             "title": "Repo"
+          },
+          "source_problems": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Source Problems",
+            "description": "Project id \u2192 why the chat cannot read its source code; readable projects are left out"
           }
         },
         "type": "object",
@@ -3777,7 +3785,8 @@
           "busy",
           "models",
           "default_model",
-          "repo"
+          "repo",
+          "source_problems"
         ],
         "title": "ChatInfoOut"
       },
