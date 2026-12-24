@@ -406,18 +406,18 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
         )
     except ChatNotFoundError:
         raise HTTPException(404, GONE) from None
-    # Only a new session gets the earlier messages: a resumed one knows them already.
-    message = build_message(body.message, ctx)
+    question = build_message(body.message, ctx)
+    # For a new session only: a resumed one knows the earlier messages already.
     fresh = build_message(body.message, ctx, asked.earlier)
     # Nothing awaits between the busy check above and here, so this turn cannot meet another one.
     turn = svc.start(
-        message if asked.session_id else fresh,
+        question if asked.session_id else fresh,
         body.model,
         asked.session_id,
         folders,
+        fresh if fresh != question else None,  # without earlier messages there is nothing to go on from
         chat_id=asked.chat_id,
         save=lambda events, ended: store.save_answer(asked, events, ended=ended),
-        fresh_message=fresh,
     )
     return _stream(turn)
 

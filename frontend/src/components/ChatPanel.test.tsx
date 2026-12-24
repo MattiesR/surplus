@@ -72,8 +72,9 @@ async function type(question: string): Promise<void> {
 }
 const about = () => host.querySelector<HTMLSelectElement>("select[aria-label='What the chat is about']")!;
 const rows = () => [...host.querySelectorAll(".chat-row > button:first-child")].map((b) => b.textContent);
-async function answer(text: string, id = "t1"): Promise<void> {
+async function answer(text: string, id = "t1", notice?: string): Promise<void> {
   const events: ChatEvent[] = [
+    ...(notice ? [{ type: "notice" as const, text: notice }] : []),
     { type: "session", session_id: `session-${id}`, model: "m" },
     { type: "text", text },
     { type: "done", session_id: `session-${id}`, is_error: false, subtype: "success", turns: 1 },
@@ -211,7 +212,10 @@ describe("ChatPanel", () => {
     expect(asked()).toMatchObject({ message: "And then?", new_chat: false });
     expect(server).toHaveLength(2);
     expect(server[0]!.messages).toHaveLength(4);
-    await answer("Third", "t3");
+    // Its Claude Code session was gone: the server went on in a new one, and says so for as long as the chat is kept.
+    await answer("Third", "t3", "Continues in a new session.");
+    expect(host.textContent).toContain("Continues in a new session.");
+    expect(host.textContent).toContain("First answer");
 
     await click("History");
     await click("Delete chat: What is the progress so far?");

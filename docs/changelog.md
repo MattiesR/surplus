@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — an old chat goes on when its Claude Code session is gone (T-113) · 2026-12-24
+
+**Fixed**
+- A question in an old chat got an empty answer, every time, once Claude Code no longer had the session of that chat: it deletes
+  sessions after a while (30 days by default), and does not find them after the Surplus folder has moved. Now Claude goes on in
+  a new session with the earlier messages of the chat, and a line above the answer says so (ADR 0041). Files that Claude
+  had read are not part of it; it reads them again when needed.
+- When the chat's CLI stopped before it read the question, the panel could say only "The answer failed". It now shows the reason.
+- `surplus install` failed since the change below that installs missing packages: half of that change was missing.
+
 ## Unreleased — an old chat goes on when Claude has lost it (T-129) · 2026-12-24
 
 **Fixed**

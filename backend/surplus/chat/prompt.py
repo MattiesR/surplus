@@ -237,13 +237,18 @@ def _earlier_message(m: ChatMessage) -> str:
 
 def render_earlier(messages: Sequence[ChatMessage]) -> str:
     """What was said before, for a session that does not know it; the oldest exchanges are left out first."""
-    lines = [_earlier_message(m) for m in messages]
+    said = [m for m in messages if m.text.strip() or (isinstance(m, Answer) and m.error)]
+    if not said:
+        return ""
+    lines = [_earlier_message(m) for m in said]
     drop = messages_to_drop(
-        [(m.role, len(line)) for m, line in zip(messages, lines, strict=True)], MAX_EARLIER_CHARS
+        [(m.role, len(line)) for m, line in zip(said, lines, strict=True)], MAX_EARLIER_CHARS
     )
     out = [
-        "The conversation so far, as Surplus stored it: the user sees these messages above the question. "
-        "This session is new, so the files you read for them are not in it: read them again when needed."
+        "The conversation so far, as Surplus stored it, oldest first: the user sees these messages above the "
+        "question. They are context: answer only the question after this block. This session is new, so the "
+        "files you read for them are not in it: read them again when needed. A draft in these messages may "
+        "or may not have been applied."
     ]
     if drop:
         out.append(f"({drop} older messages are left out.)")
@@ -256,7 +261,5 @@ def render_earlier(messages: Sequence[ChatMessage]) -> str:
 
 def build_message(question: str, ctx: ChatContext, earlier: Sequence[ChatMessage] = ()) -> str:
     """`earlier` is only for a new session: a resumed one knows what was said."""
-    parts = [render_context(ctx), question.strip()[:MAX_QUESTION_CHARS]]
-    if earlier:
-        parts.insert(1, render_earlier(earlier))
-    return "\n\n".join(parts)
+    parts = [render_context(ctx), render_earlier(earlier), question.strip()[:MAX_QUESTION_CHARS]]
+    return "\n\n".join(p for p in parts if p)

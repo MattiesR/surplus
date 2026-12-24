@@ -71,6 +71,37 @@ test("help chat: add drafted tasks to the backlog, once", async ({ page }) => {
   await expect(page.getByRole("checkbox", { name: /Read a CSV file/ })).toBeDisabled();
 });
 
+test("an old chat goes on when its Claude Code session is gone", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  await page.evaluate(() => {
+    const answer = { role: "assistant", text: "An old answer.", tools: [], error: null, done: true, model: null };
+    const chat = {
+      projectId: null,
+      sessionId: "11111111-2222-4333-8444-555555555555", // not a session the fake CLI knows
+      model: "sonnet",
+      messages: [{ role: "user", text: "An old question" }, answer],
+      turnId: null,
+      updatedAt: 1,
+    };
+    localStorage.setItem("surplus.chat.c.old", JSON.stringify(chat));
+    localStorage.setItem("surplus.chat.current", "old");
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const chat = page.getByRole("region", { name: "Ask about Surplus" });
+  await expect(chat.getByText("An old answer.")).toBeVisible();
+  const notice = chat.getByText("Claude continues from the messages above");
+  await chat.getByLabel("Question").fill("What is the progress?");
+  await chat.getByLabel("Question").press("Enter");
+  await expect(chat.getByText("Nothing is merged yet.")).toHaveCount(1);
+  await expect(notice).toHaveCount(1);
+
+  await chat.getByLabel("Question").fill("Any more progress?"); // resumes the new session
+  await chat.getByLabel("Question").press("Enter");
+  await expect(chat.getByText("Nothing is merged yet.")).toHaveCount(2);
+  await expect(notice).toHaveCount(1);
+});
+
 test("chat about a project from any page, find it back in the history, follow a link", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   const csrf = (await page.context().cookies()).find((c) => c.name === "surplus_csrf")!.value;
