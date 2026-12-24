@@ -55,6 +55,10 @@ working, and every change waits for your review.
   `surplus email setup` (with Gmail, use an app password), then `surplus email test` and `surplus email digest 08:00`.
   It contains no project names, and replies are not read. Surplus keeps the password in `secrets.env` and never logs
   it. `surplus email off` stops the e-mails and removes the login.
+- **Knows when you are in meetings, if you want.** Run `surplus calendar url` and paste your calendar's private ICS link
+  (Google Calendar: *Settings → your calendar → Secret address in iCal format*), then `surplus calendar test`. Surplus only
+  reads the calendar and keeps only the times you are busy. The v2 forecast uses them only while the backtest shows that it
+  helps. The link stays in `secrets.env` and is never logged. `surplus calendar off` removes it.
 
 ## Requirements
 

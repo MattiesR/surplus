@@ -1271,6 +1271,7 @@ export interface components {
             run_now_at: string | null;
             /** Cooldown Minutes */
             cooldown_minutes: number;
+            calendar: components["schemas"]["CalendarOut"];
         };
         /** BucketBacktestOut */
         BucketBacktestOut: {
@@ -1338,6 +1339,29 @@ export interface components {
             /** Reasons */
             reasons: string[];
             backtest: components["schemas"]["PromotionBacktestOut"] | null;
+        };
+        /**
+         * CalendarOut
+         * @description The optional calendar behind `v2_calendar` (ADR 0048). Never its URL or anything that is in it.
+         */
+        CalendarOut: {
+            /** Configured */
+            configured: boolean;
+            /**
+             * Usable
+             * @description its busy times are known and recent enough for v2
+             */
+            usable: boolean;
+            /**
+             * Read At
+             * @description the last successful read
+             */
+            read_at: string | null;
+            /**
+             * Error
+             * @description why the last try failed
+             */
+            error: string | null;
         };
         /** ChatIn */
         ChatIn: {

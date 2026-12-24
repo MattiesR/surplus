@@ -56,14 +56,15 @@ class BacktestScore:
     v2_loss: float
 
 
-def score_from_report(report: BacktestReport | None) -> BacktestScore | None:
+def score_from_report(report: BacktestReport | None, v2: str = V2) -> BacktestScore | None:
     """The gate's view of a stored backtest run (ADR 0031): v1 and v2 on the same slots, or None when either
     model has no score. The window is the stretch of slots the run actually scored, not the stretch it
     looked at; a report stored without it (before migration 0009) gets an empty window, so it cannot
-    qualify. Points are the (origin, slot) pairs both models were scored on."""
+    qualify. Points are the (origin, slot) pairs both models were scored on. `v2` is the variant
+    to judge (`BacktestReport.v2_variant`)."""
     if report is None:
         return None
-    a, b = report.score(V1), report.score(V2)
+    a, b = report.score(V1), report.score(v2)
     if a is None or b is None or a.score is None or b.score is None:
         return None
     start = report.scored_start or report.start

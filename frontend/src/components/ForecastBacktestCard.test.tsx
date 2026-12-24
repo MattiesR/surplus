@@ -35,6 +35,7 @@ const DATA: Backtest = {
   running: false,
   run_now_at: null,
   cooldown_minutes: 5,
+  calendar: { configured: false, usable: false, read_at: null, error: null },
 };
 
 afterEach(() => {
