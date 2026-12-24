@@ -55,7 +55,15 @@ def _quote(value: str) -> str:
 def render_unit(
     exe: Path, workdir: Path, path_env: str, env: dict[str, str], port: int = 8765, uv: str | None = None
 ) -> str:
-    """The unit file text (pure)."""
+    """The unit file text (pure). With `uv`, each start first installs packages that a merge added."""
+    sync: list[str] = []
+    if uv:
+        sync = [
+            # "-": a failed sync (offline, say) must not keep Surplus from starting with what is installed.
+            f"ExecStartPre=-{shlex.quote(uv)} sync --frozen",
+            "TimeoutStartSec=600",
+            "Environment=UV_LINK_MODE=copy",  # the repo and uv's cache may be on different filesystems
+        ]
     lines = [
         "[Unit]",
         "Description=Surplus: put unused Claude subscription capacity to work",
@@ -65,8 +73,7 @@ def render_unit(
         "",
         "[Service]",
         "Type=simple",
-        # A merge can add packages; "-" still starts the server when the sync fails (offline).
-        *([f"ExecStartPre=-{shlex.quote(uv)} sync --frozen", "TimeoutStartSec=300"] if uv else []),
+        *sync,
         f"ExecStart={shlex.quote(str(exe))} serve --host 127.0.0.1 --port {port}",
         f"WorkingDirectory={workdir}",
         f"Environment=PATH={_quote(path_env)}",

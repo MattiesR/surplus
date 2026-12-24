@@ -34,5 +34,5 @@ Who writes the history:
   logged, and `surplus export` (ADR 0042) leaves them out.
 - Deleting a chat does not delete the CLI's session file, as before.
 - A laptop with a touch screen no longer gets the cursor in the question box by itself; it takes one click.
-- A chat can outlive its CLI session file. Asking in it then shows the CLI's error; a new chat works.
+- A chat can outlive its CLI session file. Asking in it then goes on in a new session, from the stored messages (T-113, ADR 0041).
 - The CLI flags and the folders the chat can read are unchanged.

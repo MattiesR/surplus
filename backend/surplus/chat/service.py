@@ -27,12 +27,17 @@ import structlog
 
 from surplus.chat.prompt import SYSTEM_PROMPT
 from surplus.chat.source import source_problem
-from surplus.chat.stream import ChatEvent, ChatStreamState, handle_line
+from surplus.chat.stream import SESSION_MISSING, ChatEvent, ChatStreamState, handle_line
 
 ChatModel = Literal["haiku", "sonnet", "opus"]
 SaveFn = Callable[[Sequence[ChatEvent], bool], None]  # the events so far, and whether the turn has ended
 CHAT_TOOLS = "Read,Glob,Grep"
 STDERR_TAIL = 500
+CONTINUED_NOTICE = (
+    "The Claude Code session of this chat no longer exists, so Claude continues from the messages above. "
+    "It no longer has the files it read earlier."
+)
+SESSION_GONE_ERROR = "The Claude Code session of this chat no longer exists. Start a new chat."
 SEEN_GRACE_SECONDS = 4.0  # time for an open page to say it showed the answer
 SAVE_SECONDS = 3.0  # how often a running answer is stored, so a crash loses little of it
 log = structlog.get_logger(__name__)
@@ -163,6 +168,7 @@ class ChatService:
         model: ChatModel,
         session_id: uuid.UUID | None,
         meta_dirs: Sequence[Path] = (),
+        restart_message: str | None = None,
         chat_id: str = "",
         save: SaveFn | None = None,
     ) -> ChatTurn:
@@ -174,7 +180,8 @@ class ChatService:
             raise ChatBusyError("Claude is still answering the previous question")
         turn = self.current = ChatTurn(chat_id=chat_id)
         self._save = save
-        self._task = asyncio.create_task(self._drive(turn, self.turn(message, model, session_id, meta_dirs)))
+        events = self.turn(message, model, session_id, meta_dirs, restart_message)
+        self._task = asyncio.create_task(self._drive(turn, events))
         return turn
 
     def running_in(self, chat_id: str) -> ChatTurn | None:
@@ -256,17 +263,38 @@ class ChatService:
         model: ChatModel,
         session_id: uuid.UUID | None,
         meta_dirs: Sequence[Path] = (),
+        restart_message: str | None = None,
     ) -> AsyncGenerator[ChatEvent]:
-        """Stream one turn's events. Raises ChatBusyError before starting when another turn is running."""
+        """Stream one turn's events. Raises ChatBusyError before starting when another turn is running.
+
+        `restart_message` is the question with the conversation so far as text. It is asked in a new session
+        when the CLI no longer has `session_id`: it deletes old ones, and finds none after the repo has moved.
+        """
         if self._lock.locked():
             raise ChatBusyError("Claude is still answering the previous question")
         async with self._lock:
-            async for ev in self._run(message, model, session_id, self.read_dirs(meta_dirs)):
-                yield ev
+            dirs = self.read_dirs(meta_dirs)
+            missing = False
+            async with contextlib.aclosing(self._run(message, model, session_id, dirs)) as events:
+                async for ev in events:
+                    if ev["type"] == "session_missing":
+                        missing = True
+                    else:
+                        yield ev
+            if not missing:
+                return
+            log.info("chat.session_missing", session=str(session_id), restart=restart_message is not None)
+            if restart_message is None:
+                yield {"type": "error", "message": SESSION_GONE_ERROR}
+                return
+            yield {"type": "notice", "text": CONTINUED_NOTICE}
+            async with contextlib.aclosing(self._run(restart_message, model, None, dirs)) as events:
+                async for ev in events:
+                    yield ev
 
     async def _run(
         self, message: str, model: ChatModel, session_id: uuid.UUID | None, dirs: list[Path]
-    ) -> AsyncIterator[ChatEvent]:
+    ) -> AsyncGenerator[ChatEvent]:
         argv = chat_argv(self.claude_bin, model, session_id, dirs, self.max_turns)
         log.info("chat.turn", model=model, resume=session_id is not None, read_dirs=len(dirs))
         try:
@@ -288,8 +316,10 @@ class ChatService:
         state = ChatStreamState(repo=str(self.repo))
         stderr_task = asyncio.create_task(proc.stderr.read())
         try:
-            proc.stdin.write(message.encode())
-            await proc.stdin.drain()
+            # A CLI that stops before it reads the question says why in its output, handled below.
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                proc.stdin.write(message.encode())
+                await proc.stdin.drain()
             proc.stdin.close()
             async with asyncio.timeout(self.timeout_seconds):
                 async for line in proc.stdout:
@@ -309,7 +339,10 @@ class ChatService:
             tail = err.decode(errors="replace").strip()[-STDERR_TAIL:]
             detail = f": {tail}" if tail else ""
             msg = f"claude exited with {proc.returncode} before answering{detail}"
-            yield {"type": "error", "message": msg}
+            if session_id is not None and SESSION_MISSING in tail:  # a CLI that writes no result for it
+                yield {"type": "session_missing"}
+            else:
+                yield {"type": "error", "message": msg}
         log.info(
             "chat.turn_done",
             model=model,
