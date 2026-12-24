@@ -27,6 +27,7 @@ const EVENTS = [
   "inbox.changed",
   "project.paused",
   "cost_model.fitted",
+  "chat.changed",
 ];
 
 /** Live updates: the API pushes events over SSE and each one refetches the queries it affects. */
@@ -68,6 +69,9 @@ function useLiveUpdates(): boolean {
         } else if (type === "cost_model.fitted") {
           void qc.invalidateQueries({ queryKey: ["cost-model"] });
           void qc.invalidateQueries({ queryKey: ["plan"] });
+        } else if (type === "chat.changed") {
+          void qc.invalidateQueries({ queryKey: ["chats"] });
+          void qc.invalidateQueries({ queryKey: ["chat", data.id] });
         } else if (type === "run.log") {
           appendRunLog(qc, Number(data.id), data.entry as RunLogEntry);
         } else if (type === "run.changed" || type === "run.reported" || type === "run.rated") {

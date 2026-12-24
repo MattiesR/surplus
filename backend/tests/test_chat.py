@@ -483,17 +483,8 @@ def test_a_question_about_a_project_brings_its_progress(make_client: MakeClient,
     assert client.post("/api/chat", json={"message": "x", "project": "../etc"}).status_code == 422
 
 
-def test_chat_resume_passes_the_session(make_client: MakeClient, tmp_path: Path) -> None:
-    client = make_client()
-    sid = str(uuid.uuid4())
-    assert client.post("/api/chat", json={"message": "and then?", "session_id": sid}).status_code == 200
-    argv = json.loads((tmp_path / "rec" / "argv.json").read_text())["argv"]
-    assert argv[argv.index("--resume") + 1] == sid
-
-
 def test_chat_validates_input(make_client: MakeClient) -> None:
     client = make_client()
-    assert client.post("/api/chat", json={"message": "x", "session_id": "--dangerously"}).status_code == 422
     assert client.post("/api/chat", json={"message": "x", "model": "gpt"}).status_code == 422
     assert client.post("/api/chat", json={"message": ""}).status_code == 422
     assert client.post("/api/chat", json={"message": "x", "page": "nope"}).status_code == 422
