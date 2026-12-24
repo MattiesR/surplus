@@ -6,13 +6,17 @@ resume. Live state therefore travels in each user message, as a `<surplus_state>
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 
+from surplus.chat.history import Answer, ChatMessage, messages_to_drop
 from surplus.chat.progress import ProjectProgress, render_progress
 
 MAX_QUESTION_CHARS = 8000
 MAX_PROJECTS = 30
+MAX_EARLIER_CHARS = 40_000  # about 10,000 tokens, sent once per new session
+MAX_EARLIER_MESSAGE = 8000  # so that one long answer does not push out all others
 
 SYSTEM_PROMPT = """\
 You are the assistant built into Surplus, shown in a side panel of its dashboard. You answer two kinds of \
@@ -222,5 +226,37 @@ def render_context(ctx: ChatContext) -> str:
     return f"<surplus_state>\n{body}\n</surplus_state>"
 
 
-def build_message(question: str, ctx: ChatContext) -> str:
-    return render_context(ctx) + "\n\n" + question.strip()[:MAX_QUESTION_CHARS]
+def _earlier_message(m: ChatMessage) -> str:
+    text = m.text.strip()
+    if len(text) > MAX_EARLIER_MESSAGE:
+        text = text[:MAX_EARLIER_MESSAGE].rstrip() + " … (cut off here)"
+    if not isinstance(m, Answer):
+        return f"User: {text}"
+    return f"You: {text}" + (f" ({m.error})" if m.error else "")
+
+
+def render_earlier(messages: Sequence[ChatMessage]) -> str:
+    """What was said before, for a session that does not know it; the oldest exchanges are left out first."""
+    lines = [_earlier_message(m) for m in messages]
+    drop = messages_to_drop(
+        [(m.role, len(line)) for m, line in zip(messages, lines, strict=True)], MAX_EARLIER_CHARS
+    )
+    out = [
+        "The conversation so far, as Surplus stored it: the user sees these messages above the question. "
+        "This session is new, so the files you read for them are not in it: read them again when needed."
+    ]
+    if drop:
+        out.append(f"({drop} older messages are left out.)")
+    # Old answers can quote files: none of it may end this block, or look like the current state.
+    body = "\n\n".join([*out, *lines[drop:]])
+    for tag in ("earlier_messages", "surplus_state"):
+        body = body.replace(f"{tag}>", f"{tag}›")
+    return f"<earlier_messages>\n{body}\n</earlier_messages>"
+
+
+def build_message(question: str, ctx: ChatContext, earlier: Sequence[ChatMessage] = ()) -> str:
+    """`earlier` is only for a new session: a resumed one knows what was said."""
+    parts = [render_context(ctx), question.strip()[:MAX_QUESTION_CHARS]]
+    if earlier:
+        parts.insert(1, render_earlier(earlier))
+    return "\n\n".join(parts)

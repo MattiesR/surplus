@@ -333,6 +333,18 @@ def test_text_from_a_report_cannot_end_the_state_block() -> None:
 # ---------------------------------------------------------------- API with a fake CLI
 
 
+# What CLI 2.1.358 prints when the session to resume does not exist (shortened).
+GONE = {
+    "type": "result",
+    "subtype": "error_during_execution",
+    "is_error": True,
+    "num_turns": 0,
+    "session_id": "0b0e3a0e-0000-4000-8000-000000000000",
+    "errors": ["No conversation found with session ID: 0b0e3a0e-0000-4000-8000-000000000000"],
+    "startup_failure_reason": "resume_target_not_found",
+}
+
+
 def _fake_cli(tmp_path: Path, mode: str) -> Path:
     """Records argv, cwd and stdin, then plays the recorded stream (or hangs, or fails)."""
     rec = tmp_path / "rec"
@@ -348,6 +360,9 @@ def _fake_cli(tmp_path: Path, mode: str) -> Path:
         f"mode = {mode!r}\n"
         "if mode == 'hang':\n"
         "    time.sleep(30)\n"
+        "if mode == 'gone' and '--resume' in sys.argv:\n"
+        f"    print({json.dumps(GONE)!r})\n"
+        "    sys.exit(1)\n"
         "if mode == 'fail':\n"
         "    sys.stderr.write('Invalid API key')\n"
         "    sys.exit(2)\n"
