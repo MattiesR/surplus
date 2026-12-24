@@ -87,6 +87,7 @@ function useLiveUpdates(): boolean {
         } else {
           void qc.invalidateQueries({ queryKey: ["status"] });
           void qc.invalidateQueries({ queryKey: ["week"] });
+          void qc.invalidateQueries({ queryKey: ["insights", "utilisation"] });
           void qc.invalidateQueries({ queryKey: ["plan"] });
           void qc.invalidateQueries({ queryKey: ["control"] });
         }

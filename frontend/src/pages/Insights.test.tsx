@@ -30,6 +30,7 @@ const DATA: Insights = {
 
 function show(data: Insights) {
   const insights = vi.spyOn(api, "insights").mockResolvedValue(data);
+  vi.spyOn(api, "utilisation").mockResolvedValue({ weeks: [], average_used_pct: null });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <InsightsPage />
@@ -112,6 +113,7 @@ describe("InsightsPage", () => {
 
   it("shows an error", async () => {
     vi.spyOn(api, "insights").mockRejectedValue(new Error("offline"));
+    vi.spyOn(api, "utilisation").mockResolvedValue({ weeks: [], average_used_pct: null });
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <InsightsPage />

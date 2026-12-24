@@ -2809,6 +2809,52 @@
         }
       }
     },
+    "/api/insights/utilisation": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Get Utilisation",
+        "description": "How much of the weekly limit was used, from one weekly reset to the next, and by whom.",
+        "operationId": "get_utilisation_api_insights_utilisation_get",
+        "parameters": [
+          {
+            "name": "weeks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 52,
+              "minimum": 1,
+              "default": 8,
+              "title": "Weeks"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UtilisationOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat": {
       "get": {
         "tags": [
@@ -8614,6 +8660,36 @@
         ],
         "title": "ToolUse"
       },
+      "UtilisationOut": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/WeekUseOut"
+            },
+            "type": "array",
+            "title": "Weeks",
+            "description": "Oldest first; weeks without a reading are left out"
+          },
+          "average_used_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Used Pct",
+            "description": "Mean of the finished weeks; null before the first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "weeks",
+          "average_used_pct"
+        ],
+        "title": "UtilisationOut"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -8698,6 +8774,89 @@
         ],
         "title": "WaitingOut",
         "description": "Automatic runs are idle because they wait on the user (T-043): counts of open tasks held back."
+      },
+      "WeekSplitOut": {
+        "properties": {
+          "manual": {
+            "type": "number",
+            "title": "Manual",
+            "description": "You, in Claude Code"
+          },
+          "agent": {
+            "type": "number",
+            "title": "Agent",
+            "description": "Surplus agents"
+          },
+          "invisible": {
+            "type": "number",
+            "title": "Invisible",
+            "description": "You, in chat and other apps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "manual",
+          "agent",
+          "invisible"
+        ],
+        "title": "WeekSplitOut",
+        "description": "In % of the weekly limit; adds up to the week's `used_pct`."
+      },
+      "WeekUseOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End",
+            "description": "The weekly reset Claude reported; earlier if Claude moved it"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current"
+          },
+          "used_pct": {
+            "type": "number",
+            "title": "Used Pct",
+            "description": "Highest reading of the week, in % of the weekly limit"
+          },
+          "last_reading_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Reading At"
+          },
+          "may_be_higher": {
+            "type": "boolean",
+            "title": "May Be Higher",
+            "description": "The last reading was more than 5 hours before the week ended"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeekSplitOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when who used it was never measured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "current",
+          "used_pct",
+          "last_reading_at",
+          "may_be_higher",
+          "split"
+        ],
+        "title": "WeekUseOut"
       },
       "WeeklyOut": {
         "properties": {
