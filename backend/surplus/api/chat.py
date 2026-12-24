@@ -3,6 +3,7 @@
 `POST /api/chat` answers with NDJSON (one event per line, see `surplus.chat.stream`). The answer keeps
 going when the request closes: `GET /api/chat/turns/{id}` replays and follows it, `…/stop` ends it (ADR 0035).
 Proposals in the answer are applied by the UI through the normal project endpoints.
+Questions and answers are stored (ADR 0049): `/api/chats` lists, reads and deletes them for every device.
 """
 
 from __future__ import annotations
@@ -11,16 +12,19 @@ import json
 import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import get_args
+from typing import Annotated, Literal, get_args
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
+from fastapi import Path as PathParam
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from surplus.api import control as control_api
 from surplus.api import review as review_api
+from surplus.chat.history import MAX_CHATS, Answer, ChatMessage, Question, ToolUse
 from surplus.chat.progress import (
     ProjectProgress,
     QuestionFact,
@@ -38,15 +42,19 @@ from surplus.chat.prompt import (
     page_project,
     when,
 )
-from surplus.chat.service import ChatBusyError, ChatModel, ChatService, ChatTurn
+from surplus.chat.service import ChatModel, ChatService, ChatTurn
+from surplus.chat.store import ChatNotFoundError, ChatStore
 from surplus.collector.reset_watcher import project_reset
-from surplus.db.models import ProjectRow, RunRow
+from surplus.db.models import ChatRow, ProjectRow, RunRow
 from surplus.projects.service import NotFoundError
 from surplus.runner.report import RunReport
 
 router = APIRouter(prefix="/api", tags=["chat"])
 log = structlog.get_logger(__name__)
 DEFAULT_MODEL: ChatModel = "sonnet"
+CHAT_ID = r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$"
+ChatId = Annotated[str, PathParam(pattern=CHAT_ID)]
+GONE = "This chat was deleted. Start a new one."
 PROJECT_RUNS = 50  # history read for the project a conversation is about
 
 
@@ -60,12 +68,14 @@ class ChatInfoOut(BaseModel):
     source_problems: dict[str, str] = Field(
         description="Project id → why the chat cannot read its source code; readable projects are left out"
     )
+    max_chats: int = Field(description="How many chats are kept; the oldest go first")
 
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     model: ChatModel = DEFAULT_MODEL
-    session_id: uuid.UUID | None = Field(default=None, description="continue this conversation")
+    chat_id: str | None = Field(default=None, pattern=CHAT_ID, description="The chat to ask in; null = new")
+    new_chat: bool = Field(default=False, description="Start the chat `chat_id` when it does not exist yet")
     page: str = Field(default="/", max_length=300, pattern=r"^/[^\s]*$")
     project: str | None = Field(
         default=None,
@@ -74,9 +84,50 @@ class ChatIn(BaseModel):
     )
 
 
+class ChatSummaryOut(BaseModel):
+    id: str
+    title: str
+    project_id: str | None
+    model: ChatModel
+    updated_at: datetime
+    turn_id: str | None = Field(description="Set while Claude is answering in this chat")
+
+
+class ChatOut(ChatSummaryOut):
+    messages: list[ChatMessage]
+
+
+class BrowserMessageIn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+    tools: list[ToolUse] = []
+    error: str | None = None
+    model: str | None = None
+
+
+class BrowserChatIn(BaseModel):
+    """A chat from before chats were stored in Surplus."""
+
+    id: str = Field(pattern=CHAT_ID)
+    project_id: str | None = Field(default=None, max_length=100)
+    session_id: str | None = None
+    model: ChatModel = DEFAULT_MODEL
+    updated_at: float = Field(ge=0, le=253402300799000, description="Unix time in ms, as browsers count")
+    messages: list[BrowserMessageIn] = Field(min_length=1)
+
+
+class BrowserChatOut(BaseModel):
+    added: bool = Field(description="False when Surplus already had it")
+
+
 def _chat(request: Request) -> ChatService:
     svc: ChatService = request.app.state.chat
     return svc
+
+
+def _chats(request: Request) -> ChatStore:
+    store: ChatStore = request.app.state.chats
+    return store
 
 
 def _safe(lines: list[str], label: str, fn: Callable[[], list[str]]) -> None:
@@ -273,6 +324,7 @@ def chat_info(request: Request) -> ChatInfoOut:
         default_model=DEFAULT_MODEL,
         repo=str(svc.repo),
         source_problems=svc.source_problems({r.id: Path(r.path) for r in rows}, _meta_dirs(rows)),
+        max_chats=MAX_CHATS,
     )
 
 
@@ -285,16 +337,33 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
     if svc.busy:
         raise HTTPException(409, "Claude is still answering the previous question")
     ctx, meta_dirs = build_context(request, body.page, body.project)
+    about = page_project(body.page) if body.project is None else body.project
+    store = _chats(request)
     try:
-        turn = svc.start(build_message(body.message, ctx), body.model, body.session_id, meta_dirs)
-    except ChatBusyError as exc:
-        raise HTTPException(409, str(exc)) from None
+        asked = store.ask(
+            body.chat_id or str(uuid.uuid4()),
+            body.message,
+            body.model,
+            about or None,
+            new=body.new_chat or body.chat_id is None,
+        )
+    except ChatNotFoundError:
+        raise HTTPException(404, GONE) from None
+    # Nothing awaits between the busy check above and here, so this turn cannot meet another one.
+    turn = svc.start(
+        build_message(body.message, ctx),
+        body.model,
+        asked.session_id,
+        meta_dirs,
+        chat_id=asked.chat_id,
+        save=lambda events, ended: store.save_answer(asked, events, ended=ended),
+    )
     return _stream(turn)
 
 
 def _stream(turn: ChatTurn) -> StreamingResponse:
     async def stream() -> AsyncIterator[bytes]:
-        yield (json.dumps({"type": "turn", "turn_id": turn.id}) + "\n").encode()
+        yield (json.dumps({"type": "turn", "turn_id": turn.id, "chat_id": turn.chat_id}) + "\n").encode()
         async for ev in turn.follow():
             yield (json.dumps(ev) + "\n").encode()
 
@@ -326,3 +395,70 @@ async def stop_turn(turn_id: str, request: Request) -> None:
 async def turn_seen(turn_id: str, request: Request) -> None:
     """A visible page showed the finished answer, so no notification is needed."""
     _turn(request, turn_id).seen = True
+
+
+def _summary(request: Request, row: ChatRow) -> ChatSummaryOut:
+    turn = _chat(request).running_in(row.id)
+    return ChatSummaryOut(
+        id=row.id,
+        title=row.title,
+        project_id=row.project_id,
+        model=row.model if row.model in get_args(ChatModel) else DEFAULT_MODEL,
+        updated_at=row.updated_at,
+        turn_id=turn.id if turn else None,
+    )
+
+
+@router.get("/chats")
+async def list_chats(request: Request) -> list[ChatSummaryOut]:
+    """The stored chats, newest first."""
+    return [_summary(request, row) for row in _chats(request).newest()]
+
+
+@router.get("/chats/{chat_id}", responses={404: {}})
+async def get_chat(chat_id: ChatId, request: Request) -> ChatOut:
+    # The turn and its stored answer must be read in one go, so this runs on the event loop.
+    try:
+        row, messages = _chats(request).get(chat_id)
+    except ChatNotFoundError:
+        raise HTTPException(404, GONE) from None
+    head = _summary(request, row)
+    if head.turn_id and messages and isinstance(last := messages[-1], Answer):
+        messages[-1] = last.model_copy(update={"done": False, "error": None})
+    return ChatOut(**head.model_dump(), messages=messages)
+
+
+@router.delete("/chats/{chat_id}", status_code=204)
+async def delete_chat(chat_id: ChatId, request: Request) -> None:
+    """Forget a chat on every device; an answer that is still running in it stops. Fine when it is gone."""
+    svc = _chat(request)
+    if svc.running_in(chat_id):
+        await svc.stop()
+    _chats(request).delete(chat_id)
+
+
+@router.post("/chats/import")
+async def import_chat(body: BrowserChatIn, request: Request) -> BrowserChatOut:
+    """Take over one chat that was kept in a browser. Sending it twice adds it once."""
+    messages: list[ChatMessage] = [
+        Question(role="user", text=m.text[:MAX_QUESTION_CHARS])
+        if m.role == "user"
+        else Answer(
+            role="assistant",
+            text=m.text,
+            tools=m.tools,
+            error=m.error[:1000] if m.error else None,
+            done=True,
+            model=m.model,
+        )
+        for m in body.messages
+    ]
+    added = _chats(request).add_from_browser(
+        body.id,
+        messages,
+        body.model,
+        body.project_id,
+        body.session_id,
+        datetime.fromtimestamp(body.updated_at / 1000, UTC),
+    )
+    return BrowserChatOut(added=added)

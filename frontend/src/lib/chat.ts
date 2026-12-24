@@ -3,14 +3,14 @@
 export type ChatModel = "haiku" | "sonnet" | "opus";
 
 export type ChatEvent =
-  | { type: "turn"; turn_id: string }
+  | { type: "turn"; turn_id: string; chat_id?: string }
   | { type: "session"; session_id: string | null; model: string | null }
   | { type: "text"; text: string }
   | { type: "tool"; text: string; is_error: boolean }
   | { type: "done"; session_id: string | null; is_error: boolean; subtype: string; turns: number }
   | { type: "error"; message: string };
 
-export type ToolUse = { text: string; isError: boolean };
+export type ToolUse = { text: string; is_error: boolean };
 
 export type ChatMessage =
   | { role: "user"; text: string }
@@ -33,7 +33,7 @@ export function applyEvent(messages: ChatMessage[], ev: ChatEvent): ChatMessage[
       next.text += ev.text;
       break;
     case "tool":
-      next.tools = [...next.tools, { text: ev.text, isError: ev.is_error }];
+      next.tools = [...next.tools, { text: ev.text, is_error: ev.is_error }];
       break;
     case "done":
       next.done = true;

@@ -1,4 +1,4 @@
-import { type Conversation, conversationTitle } from "../lib/chatHistory";
+import type { ChatSummary } from "../api/client";
 import { since } from "../lib/format";
 
 /** Past chats, newest first. */
@@ -9,8 +9,8 @@ export function ChatList({
   onOpen,
   onDelete,
 }: {
-  chats: Conversation[];
-  currentId: string;
+  chats: ChatSummary[];
+  currentId: string | null;
   nameOf: (projectId: string) => string;
   onOpen: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -21,10 +21,10 @@ export function ChatList({
       {chats.map((c) => (
         <li key={c.id} className="chat-row" aria-current={c.id === currentId ? "true" : undefined}>
           <button type="button" className="min-w-0 flex-1 px-2.5 py-2 text-left" onClick={() => onOpen(c.id)}>
-            <span className="block truncate text-sm">{conversationTitle(c)}</span>
+            <span className="block truncate text-sm">{c.title}</span>
             <span className="block truncate text-xs muted">
-              {c.projectId ? `${nameOf(c.projectId)} · ` : ""}
-              {c.turnId ? "answering…" : since(new Date(c.updatedAt).toISOString())}
+              {c.project_id ? `${nameOf(c.project_id)} · ` : ""}
+              {c.turn_id ? "answering…" : since(c.updated_at)}
             </span>
           </button>
           {onDelete ? (
@@ -32,7 +32,7 @@ export function ChatList({
               type="button"
               className="px-3 text-xs muted"
               onClick={() => onDelete(c.id)}
-              aria-label={`Delete chat: ${conversationTitle(c)}`}
+              aria-label={`Delete chat: ${c.title}`}
               title="Delete this chat"
             >
               ✕

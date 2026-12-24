@@ -11,7 +11,7 @@ describe("chat events", () => {
     msgs = applyEvent(msgs, { type: "done", session_id: "s", is_error: false, subtype: "success", turns: 2 });
     expect(msgs[0]).toEqual({ role: "user", text: "q" });
     expect(msgs[1]).toMatchObject({ text: "Hello", done: true, error: null, model: "claude-sonnet-5-5" });
-    expect((msgs[1] as { tools: unknown[] }).tools).toEqual([{ text: "Read: README.md", isError: false }]);
+    expect((msgs[1] as { tools: unknown[] }).tools).toEqual([{ text: "Read: README.md", is_error: false }]);
   });
 
   it("errors finish the answer; stopping keeps what arrived", () => {
