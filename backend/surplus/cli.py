@@ -437,7 +437,12 @@ def install(
     from surplus import install as inst
 
     text = inst.render_unit(
-        inst.surplus_executable(), REPO_ROOT, inst.service_path_env(), dict(os.environ), port
+        inst.surplus_executable(),
+        REPO_ROOT,
+        inst.service_path_env(),
+        dict(os.environ),
+        port,
+        shutil.which("uv"),
     )
     target = inst.unit_dir() / inst.UNIT_NAME
     if dry_run:
