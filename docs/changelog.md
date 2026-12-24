@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — the service installs missing packages itself · 2026-12-24
+
+**Fixed**
+- After a merge that added a Python package, Surplus did not start until `make install` was run. The service now runs
+  `uv sync --frozen` before each start (ADR 0019). Existing installs: run `uv run surplus install` once.
+
 ## Unreleased — the forecast can use your calendar (T-042) · 2026-12-23
 
 **Added**
