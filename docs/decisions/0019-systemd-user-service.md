@@ -21,3 +21,5 @@ Phase 5 asks for `surplus install`, so Surplus runs unattended without a termina
    drive that mounts late.
 6. `surplus install` refuses to start when something already listens on the port (a manual `surplus serve`),
    `--dry-run` prints the unit, and `surplus uninstall` removes it and keeps all data.
+7. **Packages first.** When `uv` is found at install time, `ExecStartPre=-uv sync --frozen` installs packages that a merge added
+   before each start. The `-` means that a failed sync (offline, say) does not keep Surplus from starting.
