@@ -20,8 +20,8 @@ in memory only, so nobody could check afterwards what it had predicted.
    - Features, all known when the forecast is made: target time of day and weekday, lead (slots ahead),
      the origin's time of day, usage in the last 1/4/24 h, and this week's usage so far minus the mean of up
      to 4 past weeks at the same point.
-   - The holiday flag and the calendar (ICS) signal are not included: there is no data source for either
-     yet. (The calendar was added later: ADR 0048.)
+   - The holiday flag and the calendar (ICS) signal were not included at first, because there was no data source
+     for either. They were added later: days off and an on-demand calendar in ADR 0049, an hourly calendar in ADR 0048.
 3. **Backtest** (`predictor/backtest.py`, pure):
    - Forecast origins every hour over the last 4 weeks, each forecasting the next 20 slots. Only observed
      slots before `now` are targets.

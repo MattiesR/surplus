@@ -38,7 +38,7 @@ app.add_typer(ntfy_app, name="ntfy")
 email_app = typer.Typer(help="The daily digest by e-mail (Phase 6, ADR 0044).", no_args_is_help=True)
 app.add_typer(email_app, name="email")
 calendar_app = typer.Typer(
-    help="Your calendar's busy times for the forecast (ADR 0048).", no_args_is_help=True
+    help="Your calendar's busy times for the forecast (ADR 0048, 0049).", no_args_is_help=True
 )
 app.add_typer(calendar_app, name="calendar")
 phone_app = typer.Typer(help="The dashboard on your phone, over Tailscale (ADR 0034).", no_args_is_help=True)
@@ -859,20 +859,35 @@ def ntfy_status() -> None:
 
 
 @calendar_app.command("url")
-def calendar_url() -> None:
-    """Store your calendar's private ICS link in secrets.env (typed hidden; never printed or logged)."""
+def calendar_url(
+    on_demand: Annotated[
+        bool,
+        typer.Option("--on-demand", help="Fetch it only when you ask; only raises the P90 (ADR 0049)"),
+    ] = False,
+) -> None:
+    """Store your calendar's private ICS link in secrets.env (typed hidden; never printed or logged).
+    Surplus reads it every hour, or with --on-demand only when you ask."""
     import getpass
 
+    from surplus import preferences
+    from surplus.collector.sources.calendar import parse_url
     from surplus.collector.sources.ics import normalise_url
-    from surplus.secrets import CALENDAR_URL, write_secret
+    from surplus.secrets import CALENDAR_URL, ICS_URL, write_secret
 
     paths = Paths.from_env()
     paths.ensure()
     value = getpass.getpass("Private ICS link of your calendar, https:// or webcal:// (hidden): ").strip()
     try:
-        value = normalise_url(value)
+        value = parse_url(value) if on_demand else normalise_url(value)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from None
+    if on_demand:
+        write_secret(paths.secrets_file, ICS_URL, value)
+        _with_session(preferences.clear_calendar)  # busy times of another calendar would mislead
+        typer.echo(
+            f"Saved {ICS_URL} in {paths.secrets_file} (0600). Fetch it with `surplus calendar refresh`."
+        )
+        return
     write_secret(paths.secrets_file, CALENDAR_URL, value)
     typer.echo(
         f"Saved {CALENDAR_URL} in {paths.secrets_file} (0600). Surplus only reads it, and keeps only the"
@@ -902,22 +917,52 @@ def calendar_test() -> None:
     typer.echo(f"The calendar works: {hours_busy:.1f} of the next 168 hours are busy.")
 
 
+@calendar_app.command("refresh")
+def calendar_refresh() -> None:
+    """Fetch the on-demand calendar now and keep only its busy times. Surplus never does that by itself."""
+    from surplus import preferences
+    from surplus.clock import SystemClock
+    from surplus.collector.sources.calendar import CalendarError, fetch
+    from surplus.secrets import ICS_URL, read_secret
+
+    url = read_secret(Paths.from_env().secrets_file, ICS_URL)
+    if url is None:
+        typer.echo("No on-demand calendar link stored (surplus calendar url --on-demand).", err=True)
+        raise typer.Exit(1)
+    try:
+        cal = fetch(url, SystemClock().now(), Settings.from_env().tz())
+    except CalendarError as exc:
+        typer.echo(f"Not refreshed: {exc}.", err=True)
+        raise typer.Exit(1) from None
+    _with_session(lambda s: preferences.set_calendar(s, cal))
+    typer.echo(f"Fetched: {len(cal.spans)} busy times. Only the times are kept, for the v2 forecast.")
+
+
 @calendar_app.command("status")
 def calendar_status() -> None:
-    """Is a calendar link stored? (The link itself is never shown.)"""
-    from surplus.secrets import CALENDAR_URL, has_secret
+    """Which calendar links are stored, and when was the on-demand one last fetched? (Never the links.)"""
+    from surplus import preferences
+    from surplus.secrets import CALENDAR_URL, ICS_URL, has_secret
 
-    stored = has_secret(Paths.from_env().secrets_file, CALENDAR_URL)
+    secrets_file = Paths.from_env().secrets_file
+    stored = has_secret(secrets_file, CALENDAR_URL)
     typer.echo("calendar: on (link stored)" if stored else "calendar: off (surplus calendar url)")
+    stored = has_secret(secrets_file, ICS_URL)
+    cal = _with_session(preferences.get_calendar)
+    fetched = f"last fetched {cal.fetched_at:%Y-%m-%d %H:%M} UTC" if cal else "never fetched"
+    link = "link stored" if stored else "no link (surplus calendar url --on-demand)"
+    typer.echo(f"on-demand calendar: {link}, {fetched}.")
 
 
 @calendar_app.command("off")
 def calendar_off() -> None:
-    """Remove the calendar link from secrets.env: the forecast does without it within a minute."""
-    from surplus.secrets import CALENDAR_URL, remove_secret
+    """Remove the calendar links and the stored busy times: the forecast does without them within a minute."""
+    from surplus import preferences
+    from surplus.secrets import CALENDAR_URL, ICS_URL, remove_secrets
 
-    had = remove_secret(Paths.from_env().secrets_file, CALENDAR_URL)
-    typer.echo("Calendar off." if had else "No calendar link was stored.")
+    had_link = remove_secrets(Paths.from_env().secrets_file, (CALENDAR_URL, ICS_URL))
+    had_times = _with_session(preferences.clear_calendar)
+    typer.echo("Calendar off." if had_link or had_times else "No calendar link was stored.")
 
 
 @email_app.command("setup")
@@ -1191,6 +1236,36 @@ def holiday(
     last_day = (current.end - timedelta(microseconds=1)).astimezone(tz).date()
     what = "automatic runs at any hour" if current.allow_runs else "no automatic runs"
     typer.echo(f"Holiday {current.start.astimezone(tz).date()} to {last_day}: {what}.")
+
+
+@app.command("days-off")
+def days_off(
+    first: Annotated[str | None, typer.Argument(help="First day (YYYY-MM-DD); omit to show the list")] = None,
+    last: Annotated[str | None, typer.Argument(help="Last day (YYYY-MM-DD), included")] = None,
+    remove: Annotated[bool, typer.Option("--remove", help="Take these days off the list again")] = False,
+) -> None:
+    """Days off for the v2 forecast, past ones too: it learns from them (ADR 0049). They do not start or stop
+    agents; `surplus holiday` does."""
+    from datetime import date
+
+    from surplus import preferences
+    from surplus.predictor.context import day_ranges, days_in, without
+
+    if first is None:
+        days = _with_session(preferences.get_days_off)
+    else:
+        try:
+            start, end = date.fromisoformat(first), date.fromisoformat(last or first)
+
+            def change(session: Session) -> frozenset[date]:
+                known = preferences.get_days_off(session)
+                changed = without(known, start, end) if remove else known | days_in(start, end)
+                return preferences.set_days_off(session, changed)
+
+            days = _with_session(change)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+    typer.echo("Days off: " + ("; ".join(map(str, day_ranges(days))) or "none") + ".")
 
 
 @app.command()

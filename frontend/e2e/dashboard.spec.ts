@@ -181,3 +181,15 @@ test("a banner says what idle agents wait on you for, with links", async ({ page
     await expect(page).toHaveURL(url);
   }
 });
+
+test("days off for the forecast can be added and removed", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const card = page.getByRole("region", { name: "Days off and calendar" });
+  await card.getByLabel("First day off").fill("2026-12-24");
+  await card.getByLabel("Last day off").fill("2026-12-26");
+  await card.getByRole("button", { name: "Add days off" }).click();
+  await expect(card.getByText("2026-12-24 to 2026-12-26")).toBeVisible();
+  await expect(card.getByText("surplus calendar url --on-demand")).toBeVisible();
+  await card.getByRole("button", { name: "Remove 2026-12-24 to 2026-12-26" }).click();
+  await expect(card.getByText("2026-12-24 to 2026-12-26")).toBeHidden();
+});

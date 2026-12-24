@@ -86,6 +86,7 @@ from surplus.predictor.backtest import (
 )
 from surplus.predictor.baseline import SeasonalBaseline, SlotForecast, SlotObservation, fit_baseline
 from surplus.predictor.busy import BusyTimes
+from surplus.predictor.context import ForecastContext, busy_slots
 from surplus.predictor.contextual import DEFAULT_BOOST, BoostConfig
 from surplus.predictor.cost_model import (
     CostModelFit,
@@ -105,6 +106,8 @@ from surplus.predictor.spend import SpendSource, split_weights
 from surplus.predictor.template import WorkingHours, template_for
 from surplus.preferences import (
     calendar_scored,
+    get_calendar,
+    get_days_off,
     get_working_hours,
     last_reset_message,
     set_calendar_scored,
@@ -495,6 +498,13 @@ class Collector:
         with self.sm() as session:
             return get_working_hours(session)
 
+    def forecast_context(self) -> ForecastContext:
+        """The user's days off and calendar busy times, for v2 only (ADR 0049)."""
+        with self.sm() as session:
+            days_off = get_days_off(session)
+            calendar = get_calendar(session)
+        return ForecastContext(days_off, busy_slots(calendar.spans) if calendar else frozenset())
+
     def _template(self, bucket: str) -> tuple[str, list[float] | None]:
         hours = self.working_hours()
         return (hours.spec if hours else ""), (template_for(hours, bucket) if hours else None)
@@ -626,11 +636,19 @@ class Collector:
         scored, busy = calendar or (None, None)
         self._calendar_tried = scored  # before the work: a failure waits for the next daily run
         reports: list[BacktestReport] = []
+        context = self.forecast_context()
         for bucket in BACKTEST_BUCKETS:
             obs = self.user_observations(bucket)
             _, template = self._template(bucket)
             report = backtest(
-                bucket, obs, now, self.settings.tz(), template, boost=self.backtest_boost, busy=busy
+                bucket,
+                obs,
+                now,
+                self.settings.tz(),
+                template,
+                boost=self.backtest_boost,
+                busy=busy,
+                context=context,
             )
             with self.sm.begin() as session:
                 since = now - timedelta(weeks=BACKTEST_WEEKS)

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — days off and calendar for the v2 forecast (T-033) · 2026-12-23
+
+**Added**
+- A "Days off and calendar" card for the v2 forecast (ADR 0049). v1 does not use either.
+  - **Days off:** enter dates or ranges, past ones too. v2 learns from past days off how your usage changes on one. They do
+    not start or stop agents; holiday mode still does that. Also `surplus days-off FIRST [LAST] [--remove]`.
+  - **Calendar:** store your calendar's private ICS link with `surplus calendar url --on-demand`, then press *Refresh calendar*
+    or run `surplus calendar refresh`. Surplus never fetches this one by itself. It keeps only the times of busy events. This
+    calendar can only raise the P90 forecast, never lower it. It is separate from the hourly calendar below (T-042): set up
+    one of the two. `surplus calendar status` shows both and `surplus calendar off` removes both.
+- The daily backtest scores v2 with your days off and calendar, so v2 is still live only while it beats v1.
+- It uses the same two new packages as T-042 below.
+
 ## Unreleased — the forecast can use your calendar (T-042) · 2026-12-23
 
 **Added**
