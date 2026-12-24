@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type AgentWork, type Insights } from "../api/client";
+import { UtilisationHistory } from "../components/UtilisationHistory";
 import {
   countWithShare,
   otherRuns,
@@ -189,7 +190,7 @@ function WorkTable({ data }: { data: Insights }) {
   );
 }
 
-/** What agents did with the spare usage, per project and calendar week (ADR 0046). */
+/** How full the weeks got (ADR 0050), and what agents did per project and calendar week (ADR 0046). */
 export function InsightsPage() {
   const [weeks, setWeeks] = useState<number>(8);
   const [table, setTable] = useState(false);
@@ -215,6 +216,7 @@ export function InsightsPage() {
           </select>
         </label>
       </div>
+      <UtilisationHistory weeks={weeks} />
       {q.error && (
         <p className="card p-4 text-sm" role="alert">
           <span aria-hidden>▲</span> Insights: {q.error.message}
