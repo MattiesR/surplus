@@ -35,6 +35,14 @@ def test_unit_text_and_no_secrets() -> None:
     assert text.startswith("[Unit]") and "WantedBy=default.target" in text
 
 
+def test_unit_syncs_packages_before_the_start() -> None:
+    args = (Path("/repo/.venv/bin/surplus"), Path("/repo"), "/usr/bin", {}, 8765)
+    text = inst.render_unit(*args, uv="/opt/uv")
+    assert "ExecStartPre=-/opt/uv sync --frozen\n" in text  # "-": an offline start must still work
+    assert text.index("ExecStartPre=") < text.index("ExecStart=")
+    assert "ExecStartPre" not in inst.render_unit(*args)
+
+
 def test_path_env_contains_the_basics() -> None:
     parts = inst.service_path_env().split(":")
     assert "/usr/bin" in parts and str(Path.home() / ".local/bin") in parts
