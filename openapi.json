@@ -3706,6 +3706,15 @@
             "title": "Session Id",
             "description": "continue this conversation"
           },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/EarlierMessageIn"
+            },
+            "type": "array",
+            "title": "Earlier",
+            "description": "The conversation before this question, oldest first; only used when its session is gone",
+            "default": []
+          },
           "page": {
             "type": "string",
             "maxLength": 300,
@@ -4487,6 +4496,28 @@
           "hash"
         ],
         "title": "DocOut"
+      },
+      "EarlierMessageIn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "EarlierMessageIn"
       },
       "ExportFormat": {
         "type": "string",

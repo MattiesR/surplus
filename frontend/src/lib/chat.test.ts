@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, diffLines, emptyAnswer, finishAnswer, linkKind, parseProposal, parseTasks, restartAnswer, sameTask, splitNdjson, type ChatMessage } from "./chat";
+import { applyEvent, diffLines, earlierMessages, emptyAnswer, finishAnswer, linkKind, parseProposal, parseTasks, restartAnswer, sameTask, splitNdjson, type ChatMessage } from "./chat";
 
 describe("chat events", () => {
   it("builds the answer from events and leaves the question alone", () => {
@@ -29,6 +29,22 @@ describe("chat events", () => {
       { text: "half and more", done: false },
     ]);
     expect(restartAnswer([])).toEqual([]);
+  });
+
+  it("keeps a notice with the answer it is about", () => {
+    const m = applyEvent([emptyAnswer()], { type: "notice", text: "New session." });
+    expect(applyEvent(m, { type: "text", text: "Hi" })[0]).toMatchObject({ notice: "New session.", text: "Hi", done: false });
+    expect(restartAnswer(m)).toEqual([emptyAnswer()]); // the replay brings it again
+  });
+
+  it("gives the earlier messages without failed answers and tools", () => {
+    const failed = applyEvent([emptyAnswer()], { type: "error", message: "boom" });
+    const answered = applyEvent([emptyAnswer()], { type: "text", text: "A" });
+    expect(earlierMessages([{ role: "user", text: "q" }, ...failed, { role: "user", text: "q2" }, ...answered])).toEqual([
+      { role: "user", text: "q" },
+      { role: "user", text: "q2" },
+      { role: "assistant", text: "A" },
+    ]);
   });
 
   it("explains running out of turns", () => {

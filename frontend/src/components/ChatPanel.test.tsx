@@ -91,6 +91,7 @@ describe("ChatPanel", () => {
       project: "demo",
       page: "/projects/demo/goals",
       session_id: null,
+      earlier: [],
     });
     await answer("r12 is merged: [r12](/runs/12), [site](https://example.com), [code](src/a.py)");
     expect(host.querySelector('a[href="/runs/12"]')!.getAttribute("target")).toBeNull();
@@ -161,8 +162,27 @@ describe("ChatPanel", () => {
       area.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await click("Send");
-    expect(stream.mock.calls.at(-1)![0]).toMatchObject({ message: "And then?", session_id: "session-t1" });
-    await answer("Third", "t3");
+    expect(stream.mock.calls.at(-1)![0]).toMatchObject({
+      message: "And then?",
+      session_id: "session-t1",
+      earlier: [
+        { role: "user", text: "What is the progress so far?" },
+        { role: "assistant", text: "First answer" },
+      ],
+    });
+    // Its session was gone: the server went on in a new one, which the next question resumes.
+    await act(async () => {
+      emit({ type: "turn", turn_id: "t3" });
+      emit({ type: "notice", text: "Continues in a new session." });
+      emit({ type: "session", session_id: "session-t3", model: "m" });
+      emit({ type: "text", text: "Third" });
+      emit({ type: "done", session_id: "session-t3", is_error: false, subtype: "success", turns: 1 });
+      end();
+    });
+    await settle();
+    expect(host.textContent).toContain("Continues in a new session.");
+    expect(host.textContent).toContain("First answer");
+    expect(loadConversations()[0]).toMatchObject({ sessionId: "session-t3" });
 
     await click("History");
     await click("Delete chat: What is the progress so far?");

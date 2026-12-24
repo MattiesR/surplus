@@ -67,6 +67,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals
   (description, goals, and new backlog tasks: ADR 0039). Project progress (ADR 0041, `chat/progress.py`, pure) travels in the
   `<surplus_state>` block; chat history lives in the browser (`frontend/src/lib/chatHistory.ts`). The panel never opens by itself.
+  When the CLI no longer has a chat's session, the same turn starts a new one from the browser's `earlier` messages (ADR 0041).
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and

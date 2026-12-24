@@ -36,6 +36,11 @@ Option 1 for both: the smaller step, with no new permissions.
 - The CLI flags and the folders the chat can read are unchanged.
 - A question about a project sends more text, up to about 10 runs and 30 lines of tasks and goals.
 - The phone and the PC each have their own history. Clearing the browser's data clears it; the CLI's session files stay.
+- The CLI deletes old session files (after 30 days by default) and looks them up by folder, so a kept conversation can lose its
+  session (T-113). The browser therefore sends the earlier messages with every follow-up question (`earlier` in `POST /api/chat`).
+  They are used only when the CLI says that the session does not exist, which costs no quota: the same turn then asks the
+  question once more in a new session, with those messages as an `<earlier_messages>` block (`render_earlier`: the newest 40,000
+  characters, 8,000 per message). A `notice` event tells the user. Any other failure is never retried. Flags and folders stay the same.
 - Conversations from before this change keep their old system prompt, but they do get the new progress lines.
 - The panel says when, and why, the chosen project's source code cannot be read (T-109, `chat/source.py`). It checks the project
   folder against the folders the CLI is really given, so if a later decision adds a project's source code, the line goes away by itself.

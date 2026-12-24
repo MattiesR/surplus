@@ -1379,6 +1379,12 @@ export interface components {
              */
             session_id?: string | null;
             /**
+             * Earlier
+             * @description The conversation before this question, oldest first; only used when its session is gone
+             * @default []
+             */
+            earlier: components["schemas"]["EarlierMessageIn"][];
+            /**
              * Page
              * @default /
              */
@@ -1674,6 +1680,16 @@ export interface components {
             content: string;
             /** Hash */
             hash: string;
+        };
+        /** EarlierMessageIn */
+        EarlierMessageIn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Text */
+            text: string;
         };
         /**
          * ExportFormat

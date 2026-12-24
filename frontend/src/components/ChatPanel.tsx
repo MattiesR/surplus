@@ -7,6 +7,7 @@ import {
   type ChatMessage,
   type ChatModel,
   diffLines,
+  earlierMessages,
   emptyAnswer,
   finishAnswer,
   linkKind,
@@ -176,7 +177,14 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
       updatedAt: Date.now(),
       messages: [...c.messages, { role: "user", text: question }, emptyAnswer()],
     }));
-    await listen(chat.id, { message: question, model, session_id: chat.sessionId, page: path, project: scope ?? "" });
+    await listen(chat.id, {
+      message: question,
+      model,
+      session_id: chat.sessionId,
+      earlier: chat.sessionId ? earlierMessages(messages) : [],
+      page: path,
+      project: scope ?? "",
+    });
     focusInput();
   };
 
@@ -460,6 +468,7 @@ function Answer({ message }: { message: Extract<ChatMessage, { role: "assistant"
   const reading = !message.done && !message.text;
   return (
     <div className="space-y-1.5">
+      {message.notice ? <p className="text-xs muted">{message.notice}</p> : null}
       {message.tools.length > 0 ? (
         <details className="text-xs muted">
           <summary className="cursor-pointer">
