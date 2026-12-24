@@ -3631,6 +3631,18 @@
               }
             ],
             "title": "Model"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice",
+            "description": "What the user should know about this answer"
           }
         },
         "type": "object",

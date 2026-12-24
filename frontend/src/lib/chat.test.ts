@@ -31,6 +31,12 @@ describe("chat events", () => {
     expect(restartAnswer([])).toEqual([]);
   });
 
+  it("keeps a notice with the answer it is about", () => {
+    const m = applyEvent([emptyAnswer()], { type: "notice", text: "New session." });
+    expect(applyEvent(m, { type: "text", text: "Hi" })[0]).toMatchObject({ notice: "New session.", text: "Hi", done: false });
+    expect(restartAnswer(m)).toEqual([emptyAnswer()]); // the replay brings it again
+  });
+
   it("explains running out of turns", () => {
     const m = applyEvent([emptyAnswer()], { type: "done", session_id: null, is_error: true, subtype: "error_max_turns", turns: 30 });
     expect(m[0]).toMatchObject({ done: true });

@@ -8,7 +8,7 @@ modes: ok | exit | hang | refused (an error result). FAKE_CLAUDE_ARGS names a fi
 
 Called like the help chat (`--restricted`), it instead answers the question on stdin with a goals proposal
 (or drafted tasks, when the question asks for tasks) for the project that the <surplus_state> block
-says the conversation is about (e2e).
+says the conversation is about (e2e). Resuming any session but its own fails like the real CLI.
 """
 
 import json
@@ -27,6 +27,11 @@ def chat() -> None:
     m = re.search(r"^This conversation is about project ([a-z0-9_-]+) ", question, re.MULTILINE)
     pid = m.group(1) if m else "unknown"
     sid = "00000000-0000-4000-8000-000000000001"
+    if "--resume" in sys.argv and (gone := sys.argv[sys.argv.index("--resume") + 1]) != sid:
+        record = json.loads((FIXTURE.parent.parent / "chat" / "session_missing.json").read_text())
+        errors = [f"No conversation found with session ID: {gone}"]
+        print(json.dumps(record | {"session_id": gone, "errors": errors}))
+        sys.exit(1)
     answer = (
         "Here is a draft.\n\n"
         f"```surplus-goals:{pid}\n# Goals\n\n## G1. Render a chart from a CSV file\n\n"

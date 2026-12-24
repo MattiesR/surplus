@@ -6,6 +6,8 @@ Events (one JSON object per line on the wire):
 - `tool`: Claude used a tool (`text` = "Read: backend/…", `is_error` when the tool was refused or failed)
 - `done`: the turn ended (`session_id`, `is_error`, `subtype`, `turns`)
 - `error`: something went wrong outside the model (`message`)
+- `notice`: something the user should know about this answer (`text`); written by the service
+- `session_missing`: the CLI has no session with the id it had to resume (for the service only, never sent)
 
 Text normally arrives as partial deltas. When a message had no deltas (an older CLI, or a recorded fixture),
 its text is taken from the complete `assistant` record instead, so nothing is shown twice or lost.
@@ -19,7 +21,7 @@ from typing import Any
 
 ChatEvent = dict[str, Any]
 MAX_TOOL_TEXT = 300
-SESSION_GONE = "Claude no longer has this conversation. Start a new chat."
+SESSION_MISSING = "No conversation found with session ID"  # what the CLI says, in the result or on stderr
 
 
 @dataclass
@@ -32,7 +34,6 @@ class ChatStreamState:
     current_id: str | None = None
     finished: bool = False
     is_error: bool = False
-    session_gone: bool = False  # the session to resume does not exist, so Claude got nothing
 
 
 def _rel(state: ChatStreamState, text: str) -> str:
@@ -59,16 +60,15 @@ def _separator(state: ChatStreamState) -> list[ChatEvent]:
     return [{"type": "text", "text": "\n\n"}] if state.has_text else []
 
 
-def _session_gone(rec: dict[str, Any]) -> bool:
-    """The CLI could not find the `--resume` session: it says so before it asks the model anything."""
+def _session_missing(rec: dict[str, Any]) -> bool:
+    """`--resume` failed before the model was asked anything (recorded with CLI 2.1.358)."""
     if rec.get("startup_failure_reason") == "resume_target_not_found":
         return True
     errors = rec.get("errors")
     return (
-        bool(rec.get("is_error"))
-        and not rec.get("num_turns")
+        not rec.get("num_turns")
         and isinstance(errors, list)
-        and any(str(e).startswith("No conversation found with session ID") for e in errors)
+        and any(str(e).startswith(SESSION_MISSING) for e in errors)
     )
 
 
@@ -137,11 +137,10 @@ def handle_line(state: ChatStreamState, line: str | bytes) -> list[ChatEvent]:
     elif kind == "result":
         state.finished = True
         state.is_error = bool(rec.get("is_error"))
+        if state.is_error and _session_missing(rec):
+            return [{"type": "session_missing"}]
         state.session_id = str(rec.get("session_id") or "") or state.session_id
-        state.session_gone = _session_gone(rec)
-        if state.session_gone:
-            out.append({"type": "error", "message": SESSION_GONE})
-        elif state.is_error and not state.has_text and rec.get("result"):
+        if state.is_error and not state.has_text and rec.get("result"):
             out.append({"type": "error", "message": str(rec["result"])[:1000]})
         out.append(
             {

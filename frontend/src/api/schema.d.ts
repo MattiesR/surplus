@@ -1354,6 +1354,11 @@ export interface components {
             done: boolean;
             /** Model */
             model: string | null;
+            /**
+             * Notice
+             * @description What the user should know about this answer
+             */
+            notice?: string | null;
         };
         /** AnswerIn */
         AnswerIn: {

@@ -35,7 +35,7 @@ from surplus.chat.history import (
 from surplus.chat.prompt import MAX_EARLIER_CHARS, MAX_EARLIER_MESSAGE, render_earlier
 from surplus.chat.service import ChatService, chat_argv
 from surplus.chat.store import Asked, ChatNotFoundError, ChatStore
-from surplus.chat.stream import SESSION_GONE, ChatEvent, ChatStreamState, handle_line
+from surplus.chat.stream import ChatEvent, ChatStreamState, handle_line
 from surplus.clock import FakeClock
 from surplus.db.models import ChatMessageRow, ChatRow
 from surplus.domain.events import EventBus
@@ -119,15 +119,14 @@ def test_earlier_messages_are_bounded_and_keep_the_newest() -> None:
 
 @pytest.mark.parametrize("missing", ["", "startup_failure_reason", "errors"])
 def test_a_lost_session_is_recognised(missing: str) -> None:
-    state = ChatStreamState()
-    events = handle_line(state, json.dumps({k: v for k, v in GONE.items() if k != missing}))
-    assert state.session_gone and events[0] == {"type": "error", "message": SESSION_GONE}
+    events = handle_line(ChatStreamState(), json.dumps({k: v for k, v in GONE.items() if k != missing}))
+    assert events == [{"type": "session_missing"}]
 
 
 def test_other_errors_are_not_a_lost_session() -> None:
-    state = ChatStreamState()
-    handle_line(state, json.dumps({"type": "result", "is_error": True, "num_turns": 0, "result": "Login"}))
-    assert not state.session_gone
+    record = {"type": "result", "is_error": True, "num_turns": 0, "result": "Login"}
+    events = handle_line(ChatStreamState(), json.dumps(record))
+    assert [e["type"] for e in events] == ["error", "done"]
 
 
 @pytest.mark.skipif(shutil.which("claude") is None, reason="needs the Claude Code CLI")
@@ -145,9 +144,8 @@ def test_the_real_cli_reports_a_lost_session(tmp_path: Path) -> None:
     argv = chat_argv("claude", "haiku", uuid.UUID(SID), [], 5)
     out = subprocess.run(argv, cwd=tmp_path, env=env, input=b"go", capture_output=True, timeout=300).stdout
     state = ChatStreamState()
-    for line in out.splitlines():
-        handle_line(state, line)
-    assert state.session_gone, out[-500:]
+    events = [ev for line in out.splitlines() for ev in handle_line(state, line)]
+    assert events == [{"type": "session_missing"}], out[-500:]
 
 
 # ---------------------------------------------------------------- store

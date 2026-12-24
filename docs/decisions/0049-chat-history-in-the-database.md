@@ -33,12 +33,14 @@ Who writes the history:
    `<earlier_messages>` block after the state block: at most 40,000 characters (about 10,000 tokens), 8,000 per message, the oldest
    exchanges left out first. The new session is stored, so this is paid once. A session that can be resumed never gets the block. The CLI
    names a missing session (`startup_failure_reason: resume_target_not_found`) before it asks the model, so the failed try costs no
-   quota; any other error is shown as before and starts nothing new. `test_chat_history.py` checks this with the real CLI.
+   quota. The user sees a notice above the answer (ADR 0041). Any other error is shown as before and starts nothing new.
+   `test_chat_history.py` checks this with the real CLI.
 
 ## Consequences
 - Questions and answers are now in `surplus.db`, readable by whoever can read that file, like the CLI's own session files. They are never
   logged, and `surplus export` (ADR 0042) leaves them out.
 - Deleting a chat does not delete the CLI's session file, as before.
 - A laptop with a touch screen no longer gets the cursor in the question box by itself; it takes one click.
-- A chat whose CLI session is gone goes on, but Claude then knows only the messages, not the files it had read for them.
+- A chat whose CLI session is gone goes on in a new session, from the stored messages (T-113, ADR 0041). Claude then knows only the
+  messages, not the files it had read for them.
 - The CLI flags and the folders the chat can read are unchanged.

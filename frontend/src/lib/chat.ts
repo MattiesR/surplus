@@ -8,13 +8,23 @@ export type ChatEvent =
   | { type: "text"; text: string }
   | { type: "tool"; text: string; is_error: boolean }
   | { type: "done"; session_id: string | null; is_error: boolean; subtype: string; turns: number }
+  | { type: "notice"; text: string }
   | { type: "error"; message: string };
 
 export type ToolUse = { text: string; is_error: boolean };
 
 export type ChatMessage =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; tools: ToolUse[]; error: string | null; done: boolean; model: string | null };
+  | {
+      role: "assistant";
+      text: string;
+      tools: ToolUse[];
+      error: string | null;
+      done: boolean;
+      model: string | null;
+      /** What the user should know about this answer, such as a chat that goes on in a new session. */
+      notice?: string | null;
+    };
 
 export function emptyAnswer(): ChatMessage {
   return { role: "assistant", text: "", tools: [], error: null, done: false, model: null };
@@ -40,6 +50,9 @@ export function applyEvent(messages: ChatMessage[], ev: ChatEvent): ChatMessage[
       if (ev.is_error && !next.error && ev.subtype === "error_max_turns") {
         next.error = "Claude ran out of turns before finishing. Ask it to continue.";
       }
+      break;
+    case "notice":
+      next.notice = ev.text;
       break;
     case "error":
       next.error = ev.message;
