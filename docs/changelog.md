@@ -17,6 +17,15 @@
   in Surplus and answers in a new session (ADR 0049). The same happens for a chat that never had a session, where Claude did not
   know the messages you saw. Very long chats bring only their newest part.
 
+## Unreleased — Insights: how full each week got (T-104) · 2026-12-23
+
+**Added**
+- Insights shows how much of the weekly limit each past week used, split into your Claude Code use, your chat and other apps,
+  and Surplus's agents, with the average of the finished weeks (ADR 0050). *Table* shows every figure. The numbers come from
+  `GET /api/insights/utilisation?weeks=8`.
+- These weeks run from one weekly reset to the next. A week without readings stays empty, and "≥" marks a week that nobody
+  measured near its end.
+
 ## Unreleased — the chat reads your project's source code (T-108) · 2026-12-23
 
 **Added**

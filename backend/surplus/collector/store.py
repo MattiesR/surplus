@@ -30,6 +30,7 @@ from surplus.domain.models import (
     SEVEN_DAY,
     LimitReading,
     ReadingSource,
+    SurfaceShare,
     TokenCounts,
     UsageEvent,
     UsageSnapshot,
@@ -41,6 +42,7 @@ from surplus.predictor.cost_model import (
     TokenEvent,
     TokenWeights,
 )
+from surplus.utilisation import WeeklyReading
 
 log = structlog.get_logger(__name__)
 
@@ -236,6 +238,62 @@ def weekly_reset_reports(session: Session) -> list[tuple[datetime, datetime]]:
         .order_by(LimitReadingRow.ts, LimitReadingRow.id)
     )
     return [(ts, reset) for ts, reset in session.execute(stmt) if reset is not None]
+
+
+def weekly_readings(session: Session, since: datetime) -> list[WeeklyReading]:
+    """Readings of the weekly limit since `since` that came with a reset time, in reading order."""
+    stmt = (
+        select(LimitReadingRow.ts, LimitReadingRow.used_pct, LimitReadingRow.resets_at)
+        .where(
+            LimitReadingRow.bucket == SEVEN_DAY,
+            LimitReadingRow.ts >= since,
+            LimitReadingRow.resets_at.is_not(None),
+        )
+        .order_by(LimitReadingRow.ts, LimitReadingRow.id)
+    )
+    return [WeeklyReading(ts, used, reset) for ts, used, reset in session.execute(stmt) if reset is not None]
+
+
+def fullest_breakdown(session: Session, start: datetime, end: datetime) -> list[SurfaceShare]:
+    """The surface breakdown with the highest total in `[start, end)`, the newest one if several are equal.
+
+    Usually the last one of the week. After an early reset it is the last one before that reset, not the
+    zeros read until the next week starts.
+    """
+    within = (SurfaceReadingRow.ts >= start, SurfaceReadingRow.ts < end)
+    ts = session.scalar(
+        select(SurfaceReadingRow.ts)
+        .where(*within)
+        .group_by(SurfaceReadingRow.ts)
+        .order_by(func.sum(SurfaceReadingRow.pct_of_limit).desc(), SurfaceReadingRow.ts.desc())
+        .limit(1)
+    )
+    if ts is None:
+        return []
+    return [
+        SurfaceShare(key=r.key, display_name=r.display_name, pct_of_limit=r.pct_of_limit)
+        for r in session.scalars(select(SurfaceReadingRow).where(SurfaceReadingRow.ts == ts))
+    ]
+
+
+def usage_totals(session: Session, start: datetime, end: datetime) -> list[tuple[str, bool, TokenCounts]]:
+    """(model, is_agent, tokens) in `[start, end)`, added up per model by the database."""
+    stmt = (
+        select(
+            UsageEventRow.model,
+            UsageEventRow.is_agent,
+            func.sum(UsageEventRow.input_tok),
+            func.sum(UsageEventRow.output_tok),
+            func.sum(UsageEventRow.cache_create_tok),
+            func.sum(UsageEventRow.cache_read_tok),
+        )
+        .where(UsageEventRow.ts >= start, UsageEventRow.ts < end)
+        .group_by(UsageEventRow.model, UsageEventRow.is_agent)
+    )
+    return [
+        (model, agent, TokenCounts(input=i, output=o, cache_create=cc, cache_read=cr))
+        for model, agent, i, o, cc, cr in session.execute(stmt)
+    ]
 
 
 def row_to_reading(row: LimitReadingRow) -> LimitReading:
