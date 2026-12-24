@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import os
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -26,6 +26,7 @@ from typing import Literal
 import structlog
 
 from surplus.chat.prompt import SYSTEM_PROMPT
+from surplus.chat.source import source_problem
 from surplus.chat.stream import ChatEvent, ChatStreamState, handle_line
 
 ChatModel = Literal["haiku", "sonnet", "opus"]
@@ -201,11 +202,18 @@ class ChatService:
         out: list[Path] = []
         for d in meta_dirs:
             r = d.resolve()
-            if r in seen or r.is_relative_to(repo) or not r.is_dir():
+            # os.path.isdir: a folder without permission is skipped, it must not stop the chat.
+            if r in seen or r.is_relative_to(repo) or not os.path.isdir(r):
                 continue
             seen.add(r)
             out.append(r)
         return out
+
+    def source_problems(self, folders: Mapping[str, Path], meta_dirs: Sequence[Path]) -> dict[str, str]:
+        """Project id → why a turn with these `meta_dirs` cannot read that project's source code."""
+        readable = [self.repo.resolve(), *self.read_dirs(meta_dirs)]
+        problems = {pid: source_problem(folder, readable) for pid, folder in folders.items()}
+        return {pid: why for pid, why in problems.items() if why is not None}
 
     async def turn(
         self,

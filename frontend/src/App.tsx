@@ -54,6 +54,7 @@ function useLiveUpdates(): boolean {
         if (type === "project.changed") {
           const id = data.id as string | undefined;
           void qc.invalidateQueries({ queryKey: ["projects"] });
+          void qc.invalidateQueries({ queryKey: ["chat-info"] }); // which projects' code the chat can read
           void qc.invalidateQueries({ queryKey: ["review"] });
           if (id) void qc.invalidateQueries({ queryKey: ["project", id] });
           void qc.invalidateQueries({ queryKey: ["control"] }); // the banner: an accepted proposal leaves it

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — the chat says when it cannot read a project's source code (T-109) · 2026-12-24
+
+**Added**
+- When a chat is about a project whose source code Claude cannot read, a line above the question box says so and why: the
+  folder does not exist, is not a folder, cannot be opened (no permission, or a disk error), or lies outside what the chat may
+  read (ADR 0041). You can still ask: goals, tasks and runs that Surplus knows are part of the question. `GET /api/chat` has the
+  same reasons in `source_problems`.
+
+**Fixed**
+- On Python 3.12, one project folder without read permission could make every chat question fail. It is now skipped.
+
 ## Unreleased — the service installs missing packages itself · 2026-12-24
 
 **Fixed**

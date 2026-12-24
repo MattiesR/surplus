@@ -1403,6 +1403,13 @@ export interface components {
             default_model: string;
             /** Repo */
             repo: string;
+            /**
+             * Source Problems
+             * @description Project id → why the chat cannot read its source code; readable projects are left out
+             */
+            source_problems: {
+                [key: string]: string;
+            };
         };
         /** CoefficientOut */
         CoefficientOut: {

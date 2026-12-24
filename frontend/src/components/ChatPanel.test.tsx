@@ -105,6 +105,29 @@ describe("ChatPanel", () => {
     expect(about().value).toBe("other");
   });
 
+  it("says why the source code of the chosen project cannot be read", async () => {
+    vi.spyOn(api, "chatInfo").mockResolvedValue({
+      available: true,
+      source_problems: { demo: "the folder /code/demo does not exist." },
+    } as Partial<client.ChatInfo> as client.ChatInfo);
+    const note = () => host.querySelector("[role=note]")?.textContent;
+    const choose = (id: string) =>
+      act(async () => {
+        about().value = id;
+        about().dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await show(panel("/projects/demo"));
+    expect(note()).toBe("Claude cannot read the source code of Demo App: the folder /code/demo does not exist.");
+    await choose("other"); // readable
+    expect(note()).toBeUndefined();
+    await choose("");
+    expect(note()).toBeUndefined();
+    await choose("demo");
+    await click("What is the progress so far?"); // the note does not stop a question, and stays during the chat
+    expect(stream).toHaveBeenCalledOnce();
+    expect(note()).toContain("/code/demo");
+  });
+
   it("can be about everything on a project page", async () => {
     await show(panel("/projects/demo"));
     await act(async () => {

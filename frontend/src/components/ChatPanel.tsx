@@ -223,6 +223,7 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
   };
 
   const unavailable = info.data && !info.data.available ? info.data.unavailable : null;
+  const sourceProblem = scope ? info.data?.source_problems?.[scope] : undefined;
   const recent = past.filter((c) => !scope || c.projectId === scope).slice(0, 3);
   const known = projects.data?.filter((p) => !p.missing || p.id === scope) ?? [];
 
@@ -294,6 +295,11 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
             {unavailable ? (
               <p className="mb-2 text-xs" role="alert" style={{ color: "var(--status-warning)" }}>
                 {unavailable}
+              </p>
+            ) : null}
+            {scope && sourceProblem ? (
+              <p className="mb-2 text-xs muted [overflow-wrap:anywhere]" role="note">
+                Claude cannot read the source code of {nameOf(scope)}: {sourceProblem}
               </p>
             ) : null}
             {busyId && !busy ? (

@@ -32,6 +32,7 @@ from surplus.chat.prompt import (
     render_context,
 )
 from surplus.chat.service import CHAT_TOOLS, ChatBusyError, ChatService, ChatTurn, chat_argv
+from surplus.chat.source import folder_problem, source_problem
 from surplus.chat.stream import ChatStreamState, handle_line
 from surplus.clock import FakeClock
 from surplus.config import Paths, Settings
@@ -162,6 +163,43 @@ def test_read_dirs_skip_duplicates_missing_and_repo_folders(tmp_path: Path) -> N
     svc = ChatService("claude", repo)
     dirs = svc.read_dirs([repo / ".surplus", other, other, tmp_path / "gone" / ".surplus"])
     assert dirs == [other.resolve()]
+
+
+# ---------------------------------------------------------------- why source code cannot be read
+
+
+def test_folder_problem_names_the_cause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert folder_problem(tmp_path) is None
+    assert f"{tmp_path / 'gone'} does not exist" in str(folder_problem(tmp_path / "gone"))
+    (tmp_path / "file").touch()
+    assert "is not a folder" in str(folder_problem(tmp_path / "file"))
+
+    # Simulated: chmod does nothing for root or on an NTFS mount.
+    with monkeypatch.context() as m:
+        m.setattr("surplus.chat.source.os.access", lambda *_: False)
+        assert "no permission to open the files in" in str(folder_problem(tmp_path))
+
+    def scandir_fails(exc: OSError) -> str:
+        def scandir(_: Path) -> None:
+            raise exc
+
+        with monkeypatch.context() as m:
+            m.setattr("surplus.chat.source.os.scandir", scandir)
+            return str(folder_problem(tmp_path))
+
+    assert f"no permission to open {tmp_path}" in scandir_fails(PermissionError(13, "Permission denied"))
+    assert "(Input/output error)" in scandir_fails(OSError(5, "Input/output error"))
+
+
+def test_source_problem_follows_the_folders_the_cli_may_read(tmp_path: Path) -> None:
+    code = tmp_path / "code"
+    (code / ".surplus").mkdir(parents=True)
+    assert "only read its .surplus folder" in str(source_problem(code, [code / ".surplus"]))
+    assert source_problem(code, [code]) is None
+    assert source_problem(code, [tmp_path]) is None
+    link = tmp_path / "link"
+    link.symlink_to(code)
+    assert source_problem(link, [code]) is None
 
 
 # ---------------------------------------------------------------- context
@@ -476,6 +514,22 @@ def test_chat_info_and_missing_repo(make_client: MakeClient, tmp_path: Path) -> 
     broken = make_client(repo=tmp_path / "nowhere")
     assert broken.get("/api/chat").json()["available"] is False
     assert broken.post("/api/chat", json={"message": "x"}).status_code == 503
+
+
+def test_chat_info_says_whose_source_code_cannot_be_read(make_client: MakeClient, tmp_path: Path) -> None:
+    client = make_client()
+    for name in ("Chart Maker", "Moved Away"):
+        client.post("/api/projects", json={"name": name, "description": "x"})
+    own = {"name": "Surplus", "mode": "existing", "path": str(tmp_path / "surplus-src"), "git_init": True}
+    assert client.post("/api/projects", json=own).status_code == 201
+    away = tmp_path / "projects" / "moved-away"
+    away.rename(tmp_path / "elsewhere")  # noticed on disk, also before the project index is updated
+
+    problems = client.get("/api/chat").json()["source_problems"]
+    assert set(problems) == {"chart-maker", "moved-away"}  # the chat runs in Surplus's own repository
+    assert "only read its .surplus folder" in problems["chart-maker"]
+    assert f"{away} does not exist" in problems["moved-away"]
+    assert client.post("/api/chat", json={"message": "x", "project": "moved-away"}).status_code == 200
 
 
 def test_cli_failure_is_reported(make_client: MakeClient) -> None:
