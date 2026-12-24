@@ -48,7 +48,8 @@ working, and every change waits for your review.
   you like, and type or speak what should change.
   If newer work is in the way of a merge, Claude combines the two and the tests decide.
 - **Shows what it was worth.** The Insights page lists, per project and week, the runs, their spend, how many you merged or
-  discarded, and the spend per merged run.
+  discarded, and the spend per merged run. It also shows how full each past week of the weekly limit got, and how much of
+  that was you or the agents.
 - **Pushes alerts, if you want.** Optional [ntfy](https://ntfy.sh) pushes carry run reports, questions and
   alerts (a paused project, a failed run, stale limit readings, idle agents waiting for you). They are one-way:
   you act in the dashboard, Telegram or `surplus runs`. Run `surplus ntfy url` and paste a topic URL such as

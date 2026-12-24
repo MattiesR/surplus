@@ -76,6 +76,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and
   `mode="merge"` runs count as "helper": their spend counts, their outcome does not. Spend is pp of the 5-hour window.
+  Weekly utilisation (ADR 0050): `surplus/utilisation.py` (pure) uses the weekly limit's own windows, not calendar weeks;
+  only readings that carry that week's reset count, and missing weeks stay empty.
 - Surplus is registered as its own Surplus project (`.surplus/` is excluded locally, never committed). Agent runs
   on it get Opus/high effort and may change any code, but never a weaker sandbox (ADR 0008). Review merges of
   `backend/surplus/runner/` and `backend/surplus/chat/` with care: merged code runs on the host.
