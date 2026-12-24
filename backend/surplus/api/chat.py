@@ -39,8 +39,10 @@ from surplus.chat.prompt import (
     when,
 )
 from surplus.chat.service import ChatBusyError, ChatModel, ChatService, ChatTurn
+from surplus.chat.source import folder_problem, source_folder
 from surplus.collector.reset_watcher import project_reset
 from surplus.db.models import ProjectRow, RunRow
+from surplus.projects.repo import UnsafePathError
 from surplus.projects.service import NotFoundError
 from surplus.runner.report import RunReport
 
@@ -107,11 +109,59 @@ def build_progress(request: Request, project_id: str) -> ProjectProgress:
 
 
 def _meta_dirs(rows: Sequence[ProjectRow]) -> list[Path]:
-    """The project folders a chat turn may read. `GET /api/chat` explains the limits from the same list."""
+    """The `.surplus` folders every chat turn may read."""
     return [Path(r.path) / ".surplus" for r in rows if not r.missing]
 
 
+def _source(request: Request, project_id: str, rows: Sequence[ProjectRow]) -> tuple[list[Path], str | None]:
+    """The folder a question about this project adds to read its source code, or why it is refused (ADR 0049).
+
+    The question itself and `GET /api/chat`, which explains the limits, both use this.
+    """
+    st = request.app.state
+    present = {r.id: Path(r.path) for r in rows if not r.missing}
+    folder = present.pop(project_id, None)
+    if folder is None:
+        return [], "that folder is missing"
+    if folder.resolve().is_relative_to(_chat(request).repo.resolve()):
+        return [], None  # the chat runs there
+    try:
+        return [source_folder(folder, present.values(), st.projects.home, st.projects.protected)], None
+    except UnsafePathError as exc:
+        return [], str(exc)
+
+
+def _source_line(request: Request, project_id: str) -> tuple[str, list[Path]]:
+    """The state line about the project's source code, and the folder to add if it is readable (ADR 0049)."""
+    rows = request.app.state.registry.rows()
+    folder = next((Path(r.path) for r in rows if r.id == project_id and not r.missing), None)
+    if folder is None:
+        return f"Source code of {project_id}: not readable, the project folder is missing", []
+    if (problem := folder_problem(folder)) is not None:
+        return f"Source code of {project_id}: not readable, {problem}", []
+    added, refusal = _source(request, project_id, rows)
+    if refusal is not None:
+        log.warning("chat.source_refused", project=project_id, reason=refusal)
+        return f"Source code of {project_id}: not readable, only its .surplus folder: {refusal}", []
+    where = added[0] if added else folder
+    return f"Source code of {project_id}: you can read it (read-only) in {where}", added
+
+
+def _source_problems(request: Request) -> dict[str, str]:
+    """Project id → why a question about that project cannot read its source code."""
+    rows = request.app.state.registry.rows()
+    meta_dirs = _meta_dirs(rows)
+    problems: dict[str, str] = {}
+    for r in rows:
+        added, refusal = _source(request, r.id, rows)
+        why = _chat(request).source_problem(Path(r.path), [*meta_dirs, *added], refusal)
+        if why is not None:
+            problems[r.id] = why
+    return problems
+
+
 def build_context(request: Request, page: str, project: str | None = None) -> tuple[ChatContext, list[Path]]:
+    """What the question is sent with, and the folders its answer may read besides the Surplus repository."""
     st = request.app.state
     collector = st.collector
     now = collector.clock.now()
@@ -220,11 +270,11 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
         return f"r{r.id} {outcome(r.state, r.resolution, r.exit_reason)}, {ended}"
 
     projects: list[ProjectState] = []
-    meta_dirs: list[Path] = []
+    folders: list[Path] = []  # every project's .surplus, and the source of the one asked about
     try:
         counts = st.registry.task_counts()
         rows = st.registry.rows()
-        meta_dirs = _meta_dirs(rows)
+        folders = _meta_dirs(rows)
         for r in rows:
             meta = Path(r.path) / ".surplus"
             c = counts.get(r.id, {})
@@ -256,15 +306,22 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
         except Exception as exc:
             log.warning("chat.state_failed", part="progress", error=str(exc))
             lines.append(f"This conversation is about project {about}; its progress is unavailable.")
+        else:
+            try:
+                line, source = _source_line(request, about)
+                lines.append(line)
+                folders += source
+            except Exception as exc:
+                log.warning("chat.state_failed", part="source", error=str(exc))
+                lines.append(f"Source code of {about}: not readable")
 
-    return ChatContext(now, tz, page, buckets, lines, projects, focus), meta_dirs
+    return ChatContext(now, tz, page, buckets, lines, projects, focus), folders
 
 
 @router.get("/chat")
 def chat_info(request: Request) -> ChatInfoOut:
     svc = _chat(request)
     reason = svc.available
-    rows = request.app.state.registry.rows()
     return ChatInfoOut(
         available=reason is None,
         unavailable=reason,
@@ -272,7 +329,7 @@ def chat_info(request: Request) -> ChatInfoOut:
         models=list(get_args(ChatModel)),
         default_model=DEFAULT_MODEL,
         repo=str(svc.repo),
-        source_problems=svc.source_problems({r.id: Path(r.path) for r in rows}, _meta_dirs(rows)),
+        source_problems=_source_problems(request),
     )
 
 
@@ -284,9 +341,9 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
         raise HTTPException(503, reason)
     if svc.busy:
         raise HTTPException(409, "Claude is still answering the previous question")
-    ctx, meta_dirs = build_context(request, body.page, body.project)
+    ctx, folders = build_context(request, body.page, body.project)
     try:
-        turn = svc.start(build_message(body.message, ctx), body.model, body.session_id, meta_dirs)
+        turn = svc.start(build_message(body.message, ctx), body.model, body.session_id, folders)
     except ChatBusyError as exc:
         raise HTTPException(409, str(exc)) from None
     return _stream(turn)

@@ -483,6 +483,53 @@ def test_a_question_about_a_project_brings_its_progress(make_client: MakeClient,
     assert client.post("/api/chat", json={"message": "x", "project": "../etc"}).status_code == 422
 
 
+def test_only_the_source_of_the_chosen_project_is_added(make_client: MakeClient, tmp_path: Path) -> None:
+    client = make_client()
+    for name in ("Chart Maker", "Other"):
+        client.post("/api/projects", json={"name": name, "description": "x"})
+    root = (tmp_path / "projects").resolve()
+    metas = {str(root / "chart-maker" / ".surplus"), str(root / "other" / ".surplus")}
+
+    def ask(**body: object) -> tuple[set[str], str]:
+        assert client.post("/api/chat", json={"message": "x", **body}).status_code == 200
+        argv = json.loads((tmp_path / "rec" / "argv.json").read_text())["argv"]
+        dirs = {a.removeprefix("--add-dir=") for a in argv if a.startswith("--add-dir=")}
+        return dirs, (tmp_path / "rec" / "stdin").read_text()
+
+    dirs, text = ask(project="chart-maker", page="/projects/other")
+    assert dirs == metas | {str(root / "chart-maker")}
+    assert f"Source code of chart-maker: you can read it (read-only) in {root / 'chart-maker'}" in text
+    dirs, _ = ask(page="/projects/other")  # nothing chosen: the page's project
+    assert dirs == metas | {str(root / "other")}
+    for none in ({"project": "", "page": "/projects/other"}, {"project": "gone"}, {"page": "/"}):
+        dirs, text = ask(**none)
+        assert dirs == metas and "Source code of" not in text
+
+    # A folder that holds another project falls back to its .surplus, and the state says why.
+    inner = root / "other" / "inner"
+    inner.mkdir()
+    made = client.post(
+        "/api/projects", json={"name": "Inner", "mode": "existing", "path": str(inner), "git_init": True}
+    )
+    assert made.status_code in (200, 201), made.text
+    dirs, text = ask(project="other")
+    assert str(root / "other") not in dirs and str(root / "other" / ".surplus") in dirs
+    assert "Source code of other: not readable, only its .surplus folder" in text
+
+
+def test_surplus_as_its_own_project_needs_no_extra_folder(make_client: MakeClient, tmp_path: Path) -> None:
+    client = make_client()
+    repo = (tmp_path / "surplus-src").resolve()
+    made = client.post(
+        "/api/projects", json={"name": "Surplus", "mode": "existing", "path": str(repo), "git_init": True}
+    )
+    assert made.status_code in (200, 201), made.text
+    assert client.post("/api/chat", json={"message": "x", "project": "surplus"}).status_code == 200
+    argv = json.loads((tmp_path / "rec" / "argv.json").read_text())["argv"]
+    assert not [a for a in argv if a.startswith("--add-dir")]
+    assert f"you can read it (read-only) in {repo}" in (tmp_path / "rec" / "stdin").read_text()
+
+
 def test_chat_resume_passes_the_session(make_client: MakeClient, tmp_path: Path) -> None:
     client = make_client()
     sid = str(uuid.uuid4())
@@ -520,16 +567,36 @@ def test_chat_info_says_whose_source_code_cannot_be_read(make_client: MakeClient
     client = make_client()
     for name in ("Chart Maker", "Moved Away"):
         client.post("/api/projects", json={"name": name, "description": "x"})
+    outer = tmp_path / "outer"
+    for name, path in (("Outer", outer), ("Inner", outer / "inner")):
+        path.mkdir()
+        made = {"name": name, "mode": "existing", "path": str(path), "git_init": True}
+        assert client.post("/api/projects", json=made).status_code == 201
     own = {"name": "Surplus", "mode": "existing", "path": str(tmp_path / "surplus-src"), "git_init": True}
     assert client.post("/api/projects", json=own).status_code == 201
     away = tmp_path / "projects" / "moved-away"
     away.rename(tmp_path / "elsewhere")  # noticed on disk, also before the project index is updated
 
     problems = client.get("/api/chat").json()["source_problems"]
-    assert set(problems) == {"chart-maker", "moved-away"}  # the chat runs in Surplus's own repository
-    assert "only read its .surplus folder" in problems["chart-maker"]
+    # The others are readable: chart-maker and inner when asked about, Surplus because the chat runs there.
+    assert set(problems) == {"outer", "moved-away"}
+    assert "only read its .surplus folder" in problems["outer"]
+    assert "also holds another project" in problems["outer"]
     assert f"{away} does not exist" in problems["moved-away"]
-    assert client.post("/api/chat", json={"message": "x", "project": "moved-away"}).status_code == 200
+
+    # The question itself follows the same limits.
+    def ask(project: str) -> tuple[list[str], str]:
+        assert client.post("/api/chat", json={"message": "x", "project": project}).status_code == 200
+        argv = json.loads((tmp_path / "rec" / "argv.json").read_text())["argv"]
+        return argv, (tmp_path / "rec" / "stdin").read_text()
+
+    for project in ("chart-maker", "outer", "moved-away"):
+        argv, text = ask(project)
+        folder = away if project == "moved-away" else tmp_path / "projects" / project
+        folder = outer if project == "outer" else folder
+        readable = project not in problems
+        assert (f"--add-dir={folder.resolve()}" in argv) is readable
+        assert (f"Source code of {project}: you can read it" in text) is readable
 
 
 def test_cli_failure_is_reported(make_client: MakeClient) -> None:

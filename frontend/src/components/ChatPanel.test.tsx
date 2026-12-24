@@ -118,7 +118,9 @@ describe("ChatPanel", () => {
       });
     await show(panel("/projects/demo"));
     expect(note()).toBe("Claude cannot read the source code of Demo App: the folder /code/demo does not exist.");
+    expect(host.textContent).not.toContain("and the project's source code"); // the welcome text does not promise it
     await choose("other"); // readable
+    expect(host.textContent).toContain("and the project's source code");
     expect(note()).toBeUndefined();
     await choose("");
     expect(note()).toBeUndefined();

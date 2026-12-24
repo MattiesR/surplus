@@ -1,6 +1,6 @@
 # 0041 — Chats about a project, and a short history
 
-- Status: accepted · Date: 2026-12-23 · Extends ADR 0023, 0035 and 0039
+- Status: accepted · Date: 2026-12-23 · Extends ADR 0023, 0035 and 0039 · Amended by ADR 0049
 
 ## Context
 The user wants to ask the chat how a project is going, to have a small chat history, and the chat not to open at once. Until now the
@@ -38,4 +38,4 @@ Option 1 for both: the smaller step, with no new permissions.
 - The phone and the PC each have their own history. Clearing the browser's data clears it; the CLI's session files stay.
 - Conversations from before this change keep their old system prompt, but they do get the new progress lines.
 - The panel says when, and why, the chosen project's source code cannot be read (T-109, `chat/source.py`). It checks the project
-  folder against the folders the CLI is really given, so if a later decision adds a project's source code, the line goes away by itself.
+  folder against the folders the CLI is really given, which since ADR 0049 include the source code of the project the question is about.
