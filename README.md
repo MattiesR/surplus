@@ -27,8 +27,9 @@ working, and every change waits for your review.
   - Automatic runs are off until you run `surplus auto on`.
   - `surplus pause 4h` and the Pause button stop all runs.
   - A run stops on its own when you become active, unless you turn on `surplus while-active on`.
-  - After a reset, Surplus may send one short Haiku message to learn the new reset time, so that automatic runs can go
-    on. `surplus reset-message off` stops that.
+  - After a reset that leaves the new reset time unknown, Surplus sends one short Haiku message to learn it, also when
+    automatic runs are off or paused. It costs a little quota and starts the 5-hour window. `surplus reset-message off`
+    stops that.
   - `surplus parallel 2` lets two runs work at once. They share one budget.
   - `surplus forecast balanced` plans for a typical busy week instead of your busiest one. This fills more
     of the week, but a week with a late deadline can run short: pause Surplus before a deadline.

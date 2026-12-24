@@ -45,6 +45,16 @@
 - The daily backtest scores v2 with your days off and calendar, so v2 is still live only while it beats v1.
 - It uses the same two new packages as T-042 below.
 
+## Unreleased — ask for the reset time after every reset (T-106) · 2026-12-23
+
+**Changed**
+- Surplus now sends its short Haiku message after every reset that leaves the reset time unknown, also when automatic runs
+  are off or paused, in quiet hours, while you work, or when no task is ready (ADR 0040). The dashboard then keeps showing
+  a reset time. It costs a little quota and starts the 5-hour window, so part of that window may be over when you come back.
+- Still at most one an hour, never on an API-key login, and never when the free check already shows the reset time. New:
+  nothing is sent while your 5-hour or weekly limit is at 100%, instead of from your weekly target on.
+- It is on until you turn it off, on the dashboard ("Ask Claude for the reset time") or with `surplus reset-message off`.
+
 ## Unreleased — the forecast can use your calendar (T-042) · 2026-12-23
 
 **Added**
