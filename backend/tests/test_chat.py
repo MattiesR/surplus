@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import uuid
 from collections.abc import Callable, Iterator
@@ -200,6 +201,21 @@ def test_source_problem_follows_the_folders_the_cli_may_read(tmp_path: Path) -> 
     link = tmp_path / "link"
     link.symlink_to(code)
     assert source_problem(link, [code]) is None
+
+
+def test_a_project_whose_source_code_is_given_to_the_cli_has_no_problem(tmp_path: Path) -> None:
+    """With the code folders among the given ones, only the projects that are really broken keep a reason."""
+    repo, code, gone = tmp_path / "repo", tmp_path / "code", tmp_path / "gone"
+    for folder in (repo, code / ".surplus"):
+        folder.mkdir(parents=True)
+    svc = ChatService("claude", repo)
+    assert svc.source_problem(code, [code, gone], None) is None
+    problem = svc.source_problem(gone, [code, gone], None)
+    assert "does not exist" in str(problem)
+    only_meta = [code / ".surplus", gone / ".surplus"]
+    assert "only read its .surplus folder" in str(svc.source_problem(code, only_meta, None))
+    # The folder's own problem is the more useful reason, also when the folder was refused.
+    assert svc.source_problem(gone, only_meta, "that folder is missing") == problem
 
 
 # ---------------------------------------------------------------- context
@@ -603,6 +619,50 @@ def test_chat_info_says_whose_source_code_cannot_be_read(make_client: MakeClient
         readable = project not in problems
         assert (f"--add-dir={folder.resolve()}" in argv) is readable
         assert (f"Source code of {project}: you can read it" in text) is readable
+
+
+def test_the_chat_names_exactly_the_projects_a_turn_cannot_read(
+    make_client: MakeClient, tmp_path: Path
+) -> None:
+    """T-128: the reasons must match the command of a real turn about each project."""
+    client = make_client()
+    names = ("Ordinary", "Moved", "Replaced", "Locked")
+    for name in names:
+        assert client.post("/api/projects", json={"name": name, "description": "x"}).status_code == 201
+    src = tmp_path / "surplus-src"
+    own = {"name": "Surplus", "mode": "existing", "path": str(src), "git_init": True}
+    assert client.post("/api/projects", json=own).status_code == 201
+    folders = {n.lower(): tmp_path / "projects" / n.lower() for n in names} | {"surplus": src}
+    folders["moved"].rename(tmp_path / "moved-elsewhere")
+    folders["replaced"].rename(tmp_path / "replaced-elsewhere")
+    folders["replaced"].write_text("a file now")
+
+    def readable(project: str) -> list[Path]:
+        """The folders the CLI is given for a question about this project."""
+        assert client.post("/api/chat", json={"message": "x", "project": project}).status_code == 200
+        rec = json.loads((tmp_path / "rec" / "argv.json").read_text())
+        added = [a.removeprefix("--add-dir=") for a in rec["argv"] if a.startswith("--add-dir=")]
+        return [Path(d).resolve() for d in (rec["cwd"], *added)]
+
+    folders["locked"].chmod(0)
+    try:
+        locked = not os.access(folders["locked"], os.R_OK)  # root may open it anyway
+        problems = client.get("/api/chat").json()["source_problems"]
+        given = {pid: readable(pid) for pid in folders}
+    finally:
+        folders["locked"].chmod(0o755)
+
+    assert set(problems) == {"moved", "replaced"} | ({"locked"} if locked else set())
+    for pid, folder in folders.items():
+        covered = any(folder.resolve().is_relative_to(d) for d in given[pid])
+        assert (pid in problems) == (not covered), (pid, problems.get(pid), given[pid])
+
+    assert problems["moved"] == (
+        f"the folder {folders['moved']} does not exist. It may have been moved, renamed or deleted."
+    )
+    assert problems["replaced"] == f"{folders['replaced']} is not a folder."
+    if locked:
+        assert problems["locked"] == f"Surplus has no permission to open {folders['locked']}."
 
 
 def test_cli_failure_is_reported(make_client: MakeClient) -> None:

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync } from "node:fs";
 
 const E2E = "/tmp/surplus-e2e";
 const token = () => readFileSync(`${E2E}/config/api_token`, "utf8").trim();
@@ -129,4 +129,29 @@ test("the phone shows the PC's chat, continues it, and deletes it everywhere", a
   await phone.getByRole("button", { name: "Delete chat: Shared progress question" }).click();
   await expect(pc.getByText("That chat was deleted.")).toBeVisible();
   await context.close();
+});
+
+test("the chat says why source code cannot be read, and says nothing when it can", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const csrf = (await page.context().cookies()).find((c) => c.name === "surplus_csrf")!.value;
+  const create = async (data: Record<string, unknown>) => {
+    const r = await page.request.post("/api/projects", { headers: { "x-csrf-token": csrf }, data });
+    expect(r.status(), await r.text()).toBe(201);
+  };
+  // The folder the chat itself runs in is always readable.
+  await create({ name: "Readable Source", mode: "existing", path: `${E2E}/surplus-src`, git_init: true });
+  await create({ name: "Moved Source", description: "Was here." });
+  const folder = `${E2E}/projects/moved-source`;
+  renameSync(folder, `${E2E}/moved-source-elsewhere`);
+
+  await page.goto("/projects/moved-source");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  const chat = page.getByRole("region", { name: "Ask about Surplus" });
+  await expect(chat.getByRole("note")).toContainText(
+    `the folder ${folder} does not exist. It may have been moved, renamed or deleted.`,
+  );
+  // The reasons are loaded now, so no line here means "readable", not "not known yet".
+  await chat.getByLabel("What the chat is about").selectOption({ label: "Readable Source" });
+  await expect(chat.getByText("What do you want to know about Readable Source?")).toBeVisible();
+  await expect(chat.getByRole("note")).toHaveCount(0);
 });
