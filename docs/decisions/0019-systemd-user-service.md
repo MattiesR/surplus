@@ -21,3 +21,6 @@ Phase 5 asks for `surplus install`, so Surplus runs unattended without a termina
    drive that mounts late.
 6. `surplus install` refuses to start when something already listens on the port (a manual `surplus serve`),
    `--dry-run` prints the unit, and `surplus uninstall` removes it and keeps all data.
+7. **Packages are synced before each start** (added 2026-12-24). `ExecStartPre=-uv sync --frozen` installs what a merge
+   added to `uv.lock`, without changing the lock file. The network is only needed when something is missing; a failed
+   sync is ignored, so an offline start still works with the packages that are there. Without `uv` the step is left out.
