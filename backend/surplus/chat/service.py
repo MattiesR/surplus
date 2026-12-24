@@ -29,9 +29,11 @@ from surplus.chat.prompt import SYSTEM_PROMPT
 from surplus.chat.stream import ChatEvent, ChatStreamState, handle_line
 
 ChatModel = Literal["haiku", "sonnet", "opus"]
+SaveFn = Callable[[Sequence[ChatEvent], bool], None]  # the events so far, and whether the turn has ended
 CHAT_TOOLS = "Read,Glob,Grep"
 STDERR_TAIL = 500
 SEEN_GRACE_SECONDS = 4.0  # time for an open page to say it showed the answer
+SAVE_SECONDS = 3.0  # how often a running answer is stored, so a crash loses little of it
 log = structlog.get_logger(__name__)
 
 
@@ -95,6 +97,7 @@ class ChatTurn:
     """One question's answer, kept by the server so a phone can lose its connection and pick it up again."""
 
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    chat_id: str = ""  # the stored chat it belongs to (ADR 0049)
     events: list[ChatEvent] = field(default_factory=list)
     done: bool = False
     seen: bool = False
@@ -139,7 +142,8 @@ class ChatService:
     def __post_init__(self) -> None:
         self._lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
-        self.current: ChatTurn | None = None  # the running or last turn; in memory only
+        self._save: SaveFn | None = None
+        self.current: ChatTurn | None = None  # the running or last turn, with its events; in memory only
 
     @property
     def available(self) -> str | None:
@@ -158,19 +162,48 @@ class ChatService:
         model: ChatModel,
         session_id: uuid.UUID | None,
         meta_dirs: Sequence[Path] = (),
+        chat_id: str = "",
+        save: SaveFn | None = None,
     ) -> ChatTurn:
-        """Answer in the background: the turn outlives the request (ADR 0035). `stop` ends it early."""
+        """Answer in the background: the turn outlives the request (ADR 0035). `stop` ends it early.
+
+        `save` stores the events so far: now and then while the answer runs, and once when it has ended.
+        """
         if self.busy:
             raise ChatBusyError("Claude is still answering the previous question")
-        turn = self.current = ChatTurn()
+        turn = self.current = ChatTurn(chat_id=chat_id)
+        self._save = save
         self._task = asyncio.create_task(self._drive(turn, self.turn(message, model, session_id, meta_dirs)))
         return turn
 
+    def running_in(self, chat_id: str) -> ChatTurn | None:
+        """The turn that is answering in this chat now."""
+        turn = self.current
+        return turn if turn is not None and not turn.done and turn.chat_id == chat_id else None
+
+    def _store(self, turn: ChatTurn, ended: bool) -> None:
+        """The history must never cost the user the answer itself."""
+        if self._save is None:
+            return
+        try:
+            self._save(turn.events, ended)
+        except Exception:
+            log.exception("chat.save_failed", chat=turn.chat_id)
+
+    def _end(self, turn: ChatTurn) -> None:
+        self._store(turn, ended=True)
+        turn.finish()
+
     async def _drive(self, turn: ChatTurn, events: AsyncGenerator[ChatEvent]) -> None:
+        now = asyncio.get_running_loop().time
+        saved = now()
         try:
             async with contextlib.aclosing(events):
                 async for ev in events:
                     turn.add(ev)
+                    if now() - saved >= SAVE_SECONDS:
+                        self._store(turn, ended=False)
+                        saved = now()
         except asyncio.CancelledError:
             turn.seen = True  # the user stopped it, or Surplus is shutting down: nothing to announce
             turn.add({"type": "error", "message": "Stopped."})
@@ -179,7 +212,7 @@ class ChatService:
             log.exception("chat.turn_failed")
             turn.add({"type": "error", "message": "The answer failed; see the Surplus log."})
         finally:
-            turn.finish()
+            self._end(turn)
         asyncio.get_running_loop().call_later(SEEN_GRACE_SECONDS, self._announce, turn)
 
     def _announce(self, turn: ChatTurn) -> None:
@@ -192,7 +225,9 @@ class ChatService:
             self._task.cancel()
             await asyncio.wait([self._task])
             if self.current is not None and not self.current.done:  # cancelled before it began
-                self.current.finish()
+                self.current.seen = True
+                self.current.add({"type": "error", "message": "Stopped."})
+                self._end(self.current)
 
     def read_dirs(self, meta_dirs: Sequence[Path]) -> list[Path]:
         """Project `.surplus/` folders to add, minus duplicates and folders inside the repo."""

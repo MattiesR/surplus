@@ -2833,6 +2833,155 @@
         }
       }
     },
+    "/api/chats": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "List Chats",
+        "description": "The stored chats, newest first.",
+        "operationId": "list_chats_api_chats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Chats Api Chats Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats/{chat_id}": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get Chat",
+        "operationId": "get_chat_api_chats__chat_id__get",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$",
+              "title": "Chat Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Delete Chat",
+        "description": "Forget a chat on every device; an answer that is still running in it stops. Fine when it is gone.",
+        "operationId": "delete_chat_api_chats__chat_id__delete",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$",
+              "title": "Chat Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats/import": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Import Chat",
+        "description": "Take over one chat that was kept in a browser. Sending it twice adds it once.",
+        "operationId": "import_chat_api_chats_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserChatIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserChatOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/push": {
       "get": {
         "tags": [
@@ -3295,6 +3444,63 @@
   },
   "components": {
     "schemas": {
+      "Answer": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "const": "assistant",
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolUse"
+            },
+            "type": "array",
+            "title": "Tools"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done",
+            "description": "False while Claude is still answering"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "text",
+          "tools",
+          "error",
+          "done",
+          "model"
+        ],
+        "title": "Answer"
+      },
       "AnswerIn": {
         "properties": {
           "project_id": {
@@ -3463,6 +3669,137 @@
           "calendar"
         ],
         "title": "BacktestOut"
+      },
+      "BrowserChatIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$",
+            "title": "Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "haiku",
+              "sonnet",
+              "opus"
+            ],
+            "title": "Model",
+            "default": "sonnet"
+          },
+          "updated_at": {
+            "type": "number",
+            "maximum": 253402300799000.0,
+            "minimum": 0.0,
+            "title": "Updated At",
+            "description": "Unix time in ms, as browsers count"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/BrowserMessageIn"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "updated_at",
+          "messages"
+        ],
+        "title": "BrowserChatIn",
+        "description": "A chat from before chats were stored in Surplus."
+      },
+      "BrowserChatOut": {
+        "properties": {
+          "added": {
+            "type": "boolean",
+            "title": "Added",
+            "description": "False when Surplus already had it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added"
+        ],
+        "title": "BrowserChatOut"
+      },
+      "BrowserMessageIn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolUse"
+            },
+            "type": "array",
+            "title": "Tools",
+            "default": []
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "BrowserMessageIn"
       },
       "BucketBacktestOut": {
         "properties": {
@@ -3693,18 +4030,24 @@
             "title": "Model",
             "default": "sonnet"
           },
-          "session_id": {
+          "chat_id": {
             "anyOf": [
               {
                 "type": "string",
-                "format": "uuid"
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Session Id",
-            "description": "continue this conversation"
+            "title": "Chat Id",
+            "description": "The chat to ask in; null = new"
+          },
+          "new_chat": {
+            "type": "boolean",
+            "title": "New Chat",
+            "description": "Start the chat `chat_id` when it does not exist yet",
+            "default": false
           },
           "page": {
             "type": "string",
@@ -3768,6 +4111,11 @@
           "repo": {
             "type": "string",
             "title": "Repo"
+          },
+          "max_chats": {
+            "type": "integer",
+            "title": "Max Chats",
+            "description": "How many chats are kept; the oldest go first"
           }
         },
         "type": "object",
@@ -3777,9 +4125,150 @@
           "busy",
           "models",
           "default_model",
-          "repo"
+          "repo",
+          "max_chats"
         ],
         "title": "ChatInfoOut"
+      },
+      "ChatOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "haiku",
+              "sonnet",
+              "opus"
+            ],
+            "title": "Model"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Id",
+            "description": "Set while Claude is answering in this chat"
+          },
+          "messages": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/surplus__chat__history__Question"
+                },
+                {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "role",
+                "mapping": {
+                  "assistant": "#/components/schemas/Answer",
+                  "user": "#/components/schemas/surplus__chat__history__Question"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "project_id",
+          "model",
+          "updated_at",
+          "turn_id",
+          "messages"
+        ],
+        "title": "ChatOut"
+      },
+      "ChatSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "haiku",
+              "sonnet",
+              "opus"
+            ],
+            "title": "Model"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn Id",
+            "description": "Set while Claude is answering in this chat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "project_id",
+          "model",
+          "updated_at",
+          "turn_id"
+        ],
+        "title": "ChatSummaryOut"
       },
       "CoefficientOut": {
         "properties": {
@@ -5876,46 +6365,6 @@
         ],
         "title": "PushSubscriptionIn"
       },
-      "Question": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^Q\\d{1,3}$",
-            "title": "Id"
-          },
-          "text": {
-            "type": "string",
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Text"
-          },
-          "options": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 6,
-            "title": "Options"
-          },
-          "recommended": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recommended"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "text"
-        ],
-        "title": "Question"
-      },
       "QuestionOut": {
         "properties": {
           "project_id": {
@@ -7092,7 +7541,7 @@
           },
           "questions": {
             "items": {
-              "$ref": "#/components/schemas/Question"
+              "$ref": "#/components/schemas/surplus__runner__report__Question"
             },
             "type": "array",
             "maxItems": 10,
@@ -7892,6 +8341,24 @@
         ],
         "title": "TelegramTestOut"
       },
+      "ToolUse": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "is_error": {
+            "type": "boolean",
+            "title": "Is Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "is_error"
+        ],
+        "title": "ToolUse"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -8250,6 +8717,65 @@
           "detail"
         ],
         "title": "ErrorOut"
+      },
+      "surplus__chat__history__Question": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "const": "user",
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "text"
+        ],
+        "title": "Question"
+      },
+      "surplus__runner__report__Question": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^Q\\d{1,3}$",
+            "title": "Id"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Options"
+          },
+          "recommended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "Question"
       }
     }
   }
