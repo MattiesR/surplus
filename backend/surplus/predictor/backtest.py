@@ -5,14 +5,15 @@ Protocol, the same for both models:
   whose forecast sets agents' hard stops. Every observed target slot before `now` counts once per origin.
 - **No look-ahead**: v1 (seasonal baseline) is refitted at the start of every day on the observations before
   it; v2 (contextual booster) at the start of every week, because fitting it costs more. v2's lag features
-  are taken at the origin, which is known when the forecast is made.
+  are taken at the origin, which is known when the forecast is made. Exception: days off and calendars are
+  used as they are known today, also for past origins (ADR 0049).
 - **Score**: the mean pinball loss at q = 0.5 and q = 0.9 (in percentage points of the bucket), and their
   sum. Lower is better. v2 "beats" v1 only with a lower sum over at least MIN_POINTS points.
 
-With the user's calendar (opt-in, ADR 0048) v2 is scored twice: `v2` without it, as always, and `v2_calendar`
-with it, on the same slots. The better of the two is the v2 that may be live (`BacktestReport.v2_variant`).
-A calendar only shows what it says today, so for past slots `v2_calendar` also knows appointments that were
-added late: a small look-ahead.
+With the user's hourly calendar (opt-in, ADR 0048) v2 is scored twice: `v2` without it, as always, and
+`v2_calendar` with it, on the same slots. The better of the two is the v2 that may be live
+(`BacktestReport.v2_variant`). A calendar only shows what it says today, so for past slots `v2_calendar`
+also knows appointments that were added late: a small look-ahead.
 
 `stored_loss` scores the forecasts Surplus actually made and stored (the latest stored forecast per slot),
 so the live models can be checked without refitting: `v1_stored`, and `v2_stored` for the time v2 was live.
@@ -38,6 +39,7 @@ from surplus.predictor.baseline import (
     slot_floor,
 )
 from surplus.predictor.busy import BusyTimes
+from surplus.predictor.context import NO_CONTEXT, ForecastContext
 from surplus.predictor.contextual import (
     DEFAULT_BOOST,
     HORIZON_SLOTS,
@@ -137,13 +139,15 @@ def backtest(
     weeks: int = BACKTEST_WEEKS,
     boost: BoostConfig = DEFAULT_BOOST,
     busy: BusyTimes | None = None,
+    context: ForecastContext = NO_CONTEXT,
 ) -> BacktestReport:
-    """v1 against v2 on the observations, with origins over the `weeks` weeks before `now`. With `busy`, the
-    user's calendar, v2 is also scored with that input."""
+    """v1 against v2 on the observations, with origins over the `weeks` weeks before `now`. v2 also sees the
+    user's days off and on-demand calendar (`context`), as the live model does. With `busy`, the calendar that
+    is read every hour, v2 is also scored with that input."""
     now = ensure_utc(now)
     end = slot_floor(now)
     start = end - timedelta(weeks=weeks)
-    series = UsageSeries.build(observations, end, tz)
+    series = UsageSeries.build(observations, end, tz, context)
     cum = series.cumulative()
 
     v1_models: dict[datetime, SeasonalBaseline] = {}

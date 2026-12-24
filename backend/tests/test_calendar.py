@@ -415,14 +415,14 @@ def test_cli_never_echoes_the_link(paths: Paths, monkeypatch: pytest.MonkeyPatch
         assert SECRET not in result.output
         return result.output
 
-    assert "off" in run("status")
+    assert "calendar: off" in run("status")
     run("test", code=1)
     monkeypatch.setattr("getpass.getpass", lambda prompt: f"http://calendar.example/{SECRET}")
     run("url", code=2)
     assert read_secret(paths.secrets_file, CALENDAR_URL) is None
     monkeypatch.setattr("getpass.getpass", lambda prompt: URL.replace("https", "webcal"))
     run("url")
-    assert read_secret(paths.secrets_file, CALENDAR_URL) == URL and "on" in run("status")
+    assert read_secret(paths.secrets_file, CALENDAR_URL) == URL and "calendar: on" in run("status")
 
     tomorrow = datetime.now(UTC) + timedelta(days=1)
     event = ical(f"DTSTART:{tomorrow:%Y%m%dT%H%M%SZ};;DURATION:PT90M;;SUMMARY:Private title")

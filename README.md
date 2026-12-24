@@ -32,6 +32,10 @@ working, and every change waits for your review.
   - `surplus parallel 2` lets two runs work at once. They share one budget.
   - `surplus forecast balanced` plans for a typical busy week instead of your busiest one. This fills more
     of the week, but a week with a late deadline can run short: pause Surplus before a deadline.
+- **Knows your days off.** For the optional v2 forecast you can list days off, past ones too, on the dashboard or with
+  `surplus days-off 2026-12-24 2026-12-31`. It can also fetch busy times from your calendar only when you ask: store
+  its private ICS link with `surplus calendar url --on-demand`, then press *Refresh calendar*. Surplus keeps only the times,
+  and this calendar never lowers its P90 forecast. `surplus calendar off` removes the link and the times.
 - **Reaches your phone.** An optional Telegram bot sends run reports, questions and alerts. From the phone you
   can rate a run 👍/👎, merge or discard it (with a confirmation), answer questions, accept proposed tasks, and
   `/pause 3h`. It can send a daily digest (`/digest 08:00`). Create a bot with @BotFather, then run `surplus telegram token` and `surplus telegram pair`.
@@ -56,9 +60,10 @@ working, and every change waits for your review.
   It contains no project names, and replies are not read. Surplus keeps the password in `secrets.env` and never logs
   it. `surplus email off` stops the e-mails and removes the login.
 - **Knows when you are in meetings, if you want.** Run `surplus calendar url` and paste your calendar's private ICS link
-  (Google Calendar: *Settings → your calendar → Secret address in iCal format*), then `surplus calendar test`. Surplus only
-  reads the calendar and keeps only the times you are busy. The v2 forecast uses them only while the backtest shows that it
+  (Google Calendar: *Settings → your calendar → Secret address in iCal format*), then `surplus calendar test`. Surplus reads
+  the calendar every hour, never changes it, and keeps only the times you are busy. The v2 forecast uses them only while the backtest shows that it
   helps. The link stays in `secrets.env` and is never logged. `surplus calendar off` removes it.
+  To have it fetched only when you ask, use `--on-demand` instead (see *Knows your days off* above).
 
 ## Requirements
 

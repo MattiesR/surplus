@@ -770,6 +770,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forecast/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Context
+         * @description What v2 knows about your days: days off and on-demand calendar busy times.
+         */
+        get: operations["get_context_api_forecast_context_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forecast/days-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Days Off
+         * @description Tell v2 about days off, past or coming. They do not start or stop agents: that is holiday mode.
+         */
+        post: operations["add_days_off_api_forecast_days_off_post"];
+        /** Remove Days Off */
+        delete: operations["remove_days_off_api_forecast_days_off_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forecast/calendar/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Calendar
+         * @description Fetch your calendar now and keep only its busy times. Surplus never fetches it by itself. After a
+         *     failed fetch the busy times of the last one stay.
+         */
+        post: operations["refresh_calendar_api_forecast_calendar_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/export": {
         parameters: {
             query?: never;
@@ -1826,6 +1888,21 @@ export interface components {
              */
             git_init: boolean;
         };
+        /** DayRangeModel */
+        DayRangeModel: {
+            /**
+             * First Day
+             * Format: date
+             * @description local date, included
+             */
+            first_day: string;
+            /**
+             * Last Day
+             * Format: date
+             * @description local date, included
+             */
+            last_day: string;
+        };
         /** DecisionOut */
         DecisionOut: {
             /** Heading */
@@ -1875,6 +1952,14 @@ export interface components {
          * @enum {string}
          */
         ExportFormat: "csv" | "json";
+        /** ForecastContextOut */
+        ForecastContextOut: {
+            /** Days Off */
+            days_off: components["schemas"]["DayRangeModel"][];
+            calendar: components["schemas"]["OnDemandCalendarOut"];
+            /** Timezone */
+            timezone: string;
+        };
         /** ForecastModelIn */
         ForecastModelIn: {
             /**
@@ -2090,6 +2175,32 @@ export interface components {
             size?: ("S" | "M" | "L") | null;
             /** Acceptance */
             acceptance?: string | null;
+        };
+        /**
+         * OnDemandCalendarOut
+         * @description The calendar that is fetched only when the user asks. `CalendarOut` is the hourly one (ADR 0048).
+         */
+        OnDemandCalendarOut: {
+            /**
+             * Configured
+             * @description a calendar link is stored; the link itself is never returned
+             */
+            configured: boolean;
+            /**
+             * Fetched At
+             * @description when you last fetched it; it never updates by itself
+             */
+            fetched_at: string | null;
+            /**
+             * Covers Until
+             * @description busy times are known up to here
+             */
+            covers_until: string | null;
+            /**
+             * Busy Hours Next Week
+             * @description busy hours in the coming 7 days
+             */
+            busy_hours_next_week: number | null;
         };
         /** PairCodeOut */
         PairCodeOut: {
@@ -5178,6 +5289,125 @@ export interface operations {
             };
             /** @description too soon */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_context_api_forecast_context_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastContextOut"];
+                };
+            };
+        };
+    };
+    add_days_off_api_forecast_days_off_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DayRangeModel"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastContextOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_days_off_api_forecast_days_off_delete: {
+        parameters: {
+            query: {
+                first_day: string;
+                last_day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastContextOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_calendar_api_forecast_calendar_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastContextOut"];
+                };
+            };
+            /** @description no calendar link stored */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the fetch failed */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
