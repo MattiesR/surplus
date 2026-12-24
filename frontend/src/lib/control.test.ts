@@ -115,6 +115,7 @@ describe("resetMessageText", () => {
   const now = new Date("2026-11-26T10:00:00Z");
   it("says what the switch does", () => {
     expect(resetMessageText(base, now)).toMatch(/one short Haiku message/);
+    expect(resetMessageText({ ...base, auto_enabled: false }, now)).toMatch(/also when automatic runs are off/);
     expect(resetMessageText(base, now)).not.toMatch(/Last sent/);
     expect(resetMessageText({ ...base, reset_message: false }, now)).toMatch(/^Off:/);
   });

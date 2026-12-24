@@ -47,7 +47,7 @@ class ControlOut(BaseModel):
     parallel_runs: int  # runs that may work at once (ADR 0024)
     max_parallel_runs: int
     reset_message: bool = Field(
-        description="may send Claude one short message when it reports no reset time after a reset (ADR 0040)"
+        description="sends Claude one short message when it reports no reset time after a reset (ADR 0040)"
     )
     reset_message_at: datetime | None = Field(description="when the last such message was sent")
     reset_message_error: str | None = Field(description="why the last one did not help; null = it did")

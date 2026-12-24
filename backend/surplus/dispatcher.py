@@ -202,27 +202,10 @@ class Dispatcher:
     async def loop_tick(self) -> GuardDecision:
         await self.runs.advance_merges()  # work the user approved goes before new automatic runs
         decision = await self.tick(allow_start=True)
-        if self._may_ask_reset_time() and await self.collector.ask_reset_time():
+        # Whatever the guard rails decided: the user wants a reset time after every reset (ADR 0040).
+        if await self.collector.ask_reset_time():
             decision = await self.tick(allow_start=True)  # the plan can now see the new window
         return decision
-
-    def _may_ask_reset_time(self) -> bool:
-        """Is an unreported reset time all that keeps an automatic run from starting (ADR 0040)? Only then
-        is a message to Claude worth its quota. Uses what the tick just before it found."""
-        st = self.status
-        active = bool(st.activity and st.activity.active)
-        if not st.auto_enabled or st.pause is not None or (active and not st.run_while_active):
-            return False
-        if st.modes is None or st.modes.blocked is not None:
-            return False
-        if self.runs.active_runs():
-            return False  # a run's own messages open the window and report the reset times
-        with self.sm() as session:
-            if not preferences.reset_message_enabled(session):
-                return False
-        if not self.collector.resets_to_ask():
-            return False
-        return select_task(self._startable(), 100.0, self.spend_7d()).choice is not None
 
     # ------------------------------------------------------------------ automatic runs (ADR 0017)
 
