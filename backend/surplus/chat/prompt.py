@@ -6,13 +6,17 @@ resume. Live state therefore travels in each user message, as a `<surplus_state>
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
+from typing import Literal
 
 from surplus.chat.progress import ProjectProgress, render_progress
 
 MAX_QUESTION_CHARS = 8000
 MAX_PROJECTS = 30
+MAX_EARLIER_CHARS = 40_000  # about 10,000 tokens, sent once when a session is gone
+MAX_EARLIER_MESSAGE_CHARS = 8000
 
 SYSTEM_PROMPT = """\
 You are the assistant built into Surplus, shown in a side panel of its dashboard. You answer two kinds of \
@@ -161,6 +165,12 @@ class ChatContext:
     focus: ProjectProgress | None = None  # the project the conversation is about
 
 
+@dataclass(frozen=True)
+class EarlierMessage:
+    role: Literal["user", "assistant"]
+    text: str
+
+
 def page_project(page: str) -> str | None:
     parts = [p for p in page.split("/") if p]
     if len(parts) >= 2 and parts[0] == "projects" and parts[1] != "new":
@@ -222,5 +232,33 @@ def render_context(ctx: ChatContext) -> str:
     return f"<surplus_state>\n{body}\n</surplus_state>"
 
 
-def build_message(question: str, ctx: ChatContext) -> str:
-    return render_context(ctx) + "\n\n" + question.strip()[:MAX_QUESTION_CHARS]
+def render_earlier(messages: Sequence[EarlierMessage]) -> str:
+    """The conversation so far as text, for a new session. The newest messages win when it is too long."""
+    kept: list[str] = []
+    size = 0
+    said = [m for m in messages if m.text.strip()]
+    for m in reversed(said):
+        text = m.text.strip()
+        if len(text) > MAX_EARLIER_MESSAGE_CHARS:
+            text = text[:MAX_EARLIER_MESSAGE_CHARS] + "\n[… the rest of this message is left out]"
+        if size + len(text) > MAX_EARLIER_CHARS:
+            break
+        size += len(text)
+        kept.append(f"[{'User' if m.role == 'user' else 'You'}]\n{text}")
+    if not kept:
+        return ""
+    out = [
+        "This conversation continues in a new session, because the session it started in is gone. These are "
+        "its earlier messages, oldest first, for context: answer only the question after this block. The "
+        "files you read then are not included, so read them again when you need them. A draft in these "
+        "messages may or may not have been applied."
+    ]
+    if len(kept) < len(said):
+        out.append(f"[{len(said) - len(kept)} older messages are left out]")
+    body = "\n\n".join([*out, *reversed(kept)]).replace("earlier_messages>", "earlier_messages›")
+    return f"<earlier_messages>\n{body}\n</earlier_messages>"
+
+
+def build_message(question: str, ctx: ChatContext, earlier: Sequence[EarlierMessage] = ()) -> str:
+    parts = [render_context(ctx), render_earlier(earlier), question.strip()[:MAX_QUESTION_CHARS]]
+    return "\n\n".join(p for p in parts if p)

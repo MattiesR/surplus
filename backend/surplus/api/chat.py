@@ -37,6 +37,7 @@ from surplus.chat.prompt import (
     MAX_QUESTION_CHARS,
     BucketState,
     ChatContext,
+    EarlierMessage,
     ProjectState,
     build_message,
     page_project,
@@ -406,12 +407,18 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
         )
     except ChatNotFoundError:
         raise HTTPException(404, GONE) from None
+    restart = None  # the question for a new session, when the CLI no longer has this chat's (ADR 0041)
+    if asked.session_id is not None:
+        before = store.get(asked.chat_id)[1][:-2]  # without this question and the place of its answer
+        if earlier := [EarlierMessage(m.role, m.text) for m in before if m.text.strip()]:
+            restart = build_message(body.message, ctx, earlier)
     # Nothing awaits between the busy check above and here, so this turn cannot meet another one.
     turn = svc.start(
         build_message(body.message, ctx),
         body.model,
         asked.session_id,
         folders,
+        restart,
         chat_id=asked.chat_id,
         save=lambda events, ended: store.save_answer(asked, events, ended=ended),
     )

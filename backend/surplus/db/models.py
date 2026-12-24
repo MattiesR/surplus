@@ -308,3 +308,4 @@ class ChatMessageRow(Base):
     tools_json: Mapped[str] = mapped_column(Text, default="[]")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     model: Mapped[str | None] = mapped_column(String, nullable=True)
+    notice: Mapped[str | None] = mapped_column(Text, nullable=True)  # such as: it goes on in a new session
