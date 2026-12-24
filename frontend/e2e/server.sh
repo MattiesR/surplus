@@ -12,4 +12,7 @@ SH
 chmod +x "$E2E_DIR/claude-fake"
 export SURPLUS_DATA_DIR="$E2E_DIR/data" SURPLUS_CONFIG_DIR="$E2E_DIR/config" SURPLUS_CLAUDE_DIR="$E2E_DIR/claude"
 export SURPLUS_CLAUDE_BIN="$E2E_DIR/claude-fake" SURPLUS_PROJECTS_ROOT="$E2E_DIR/projects"
+# Stand-in for the Surplus source folder the chat runs in, so a test can register it without touching this repository.
+mkdir -p "$E2E_DIR/surplus-src/backend/surplus"
+export SURPLUS_CHAT_REPO="$E2E_DIR/surplus-src"
 cd "$ROOT" && exec uv run surplus serve --port 8799
