@@ -190,31 +190,85 @@ async def test_a_page_load_never_sends_one(env: Env, paths: Paths) -> None:
     assert (claude.probes, claude.messages) == (0, 0)
 
 
-@pytest.mark.parametrize(
-    "blocker", ["auto off", "switched off", "paused", "quiet", "active", "no task", "week full"]
-)
-async def test_nothing_is_sent_when_no_run_could_start_anyway(env: Env, paths: Paths, blocker: str) -> None:
+@pytest.mark.parametrize("state", ["auto off", "paused", "quiet", "active", "no task", "week at target"])
+async def test_sent_also_when_no_automatic_run_could_start(env: Env, paths: Paths, state: str) -> None:
+    """The user wants a reset time after every reset (r53 Q1 and Q2), whatever the agents may do."""
     d, claude, col = await after_reset(env, paths)
     with env.sm.begin() as s:
-        if blocker == "auto off":
+        if state == "auto off":
             preferences.set_auto_runs(s, False)
-        if blocker == "switched off":
-            preferences.set_reset_message(s, False)
-        if blocker == "paused":
+        if state == "paused":
             control.set_pause(s, env.clock.now(), None)
-        if blocker == "quiet":
+        if state == "quiet":
             preferences.set_quiet_hours(s, "mon-sun 00:00-24:00")
-    if blocker == "active":
+    if state == "active":
         manual_event(env)
-    if blocker == "no task":
+    if state == "no task":
         _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
         env.projects.update_task("demo", "T-001", h, done=True)
-    if blocker == "week full":
+    if state == "week at target":
         claude.week_used = 95
+    await d.loop_tick()
+    assert claude.messages == 1
+    five = next(r for r in col.latest() if r.bucket == "five_hour")
+    assert claude.opened_at and five.resets_at == claude.opened_at + timedelta(hours=5)
+    await d.loop_tick()
+    assert claude.messages == 1
+    assert env.svc.active_runs() == []  # it only asks for the time: the guard rails still hold the runs
+
+
+async def test_every_reset_gets_its_own_message(env: Env, paths: Paths) -> None:
+    d, claude, col = await after_reset(env, paths)
+    with env.sm.begin() as s:
+        preferences.set_auto_runs(s, False)
+    await d.loop_tick()
+    assert claude.messages == 1
+    env.clock.advance(timedelta(hours=5, minutes=3))
+    claude.opened_at = None  # that window ended too
+    await col.probe_once()
+    await d.loop_tick()
+    assert claude.messages == 2
+
+
+async def test_at_most_one_an_hour_when_it_does_not_help(env: Env, paths: Paths) -> None:
+    d, claude, _ = await after_reset(env, paths)
+    with env.sm.begin() as s:
+        preferences.set_auto_runs(s, False)
+    claude.message_error = "overloaded"
+    for _ in range(11):  # 55 minutes
+        await d.loop_tick()
+        env.clock.advance(timedelta(minutes=5))
+    assert claude.messages == 1
+    env.clock.advance(timedelta(minutes=5))
+    await d.loop_tick()
+    assert claude.messages == 2
+
+
+@pytest.mark.parametrize("blocker", ["switched off", "week used up"])
+async def test_nothing_is_sent(env: Env, paths: Paths, blocker: str) -> None:
+    d, claude, col = await after_reset(env, paths)
+    if blocker == "switched off":
+        with env.sm.begin() as s:
+            preferences.set_reset_message(s, False)
+    else:
+        claude.week_used = 100  # Claude would refuse the message or bill it as extra usage
         await col.probe_once()
         claude.probes = 0
     await d.loop_tick()
     assert (claude.probes, claude.messages) == (0, 0)
+
+
+async def test_switched_off_during_the_check_sends_nothing(env: Env, paths: Paths) -> None:
+    d, claude, col = await after_reset(env, paths)
+
+    async def probe() -> UsageSnapshot:
+        with env.sm.begin() as s:
+            preferences.set_reset_message(s, False)
+        return await claude.probe()
+
+    col._probe = probe
+    await d.loop_tick()
+    assert (claude.probes, claude.messages) == (1, 0)
 
 
 async def test_nothing_is_sent_when_the_probe_already_knows(env: Env, paths: Paths) -> None:
@@ -228,9 +282,12 @@ async def test_nothing_is_sent_when_the_probe_already_knows(env: Env, paths: Pat
 
 
 @pytest.mark.parametrize("why", ["probe fails", "no subscription"])
-async def test_an_unconfirmed_need_sends_nothing(env: Env, paths: Paths, why: str) -> None:
+@pytest.mark.parametrize("auto", [True, False])
+async def test_an_unconfirmed_need_sends_nothing(env: Env, paths: Paths, why: str, auto: bool) -> None:
     """An API-key login has no windows to open: a message there would cost money and change nothing."""
     d, claude, _ = await after_reset(env, paths)
+    with env.sm.begin() as s:
+        preferences.set_auto_runs(s, auto)
     claude.probe_fails = why == "probe fails"
     claude.subscription = None
     await d.loop_tick()
@@ -274,7 +331,8 @@ def test_cli_switch(paths: Paths, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SURPLUS_DATA_DIR", str(paths.data_dir))
     monkeypatch.setenv("SURPLUS_CONFIG_DIR", str(paths.config_dir))
     run = CliRunner().invoke
-    assert "one short Haiku message" in run(app, ["reset-message"]).output
+    by_default = run(app, ["reset-message"]).output
+    assert "one short Haiku message" in by_default and "also when automatic runs are off" in by_default
     assert "never sends" in run(app, ["reset-message", "off"]).output
     assert "never sends" in run(app, ["reset-message"]).output
     assert run(app, ["reset-message", "maybe"]).exit_code != 0

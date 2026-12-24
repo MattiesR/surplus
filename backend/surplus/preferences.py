@@ -124,7 +124,7 @@ RESET_MESSAGE_KEY = "reset_message"
 
 def reset_message_enabled(session: Session) -> bool:
     """May Surplus send one short message when Claude reports no reset time after a reset (ADR 0040)? On
-    unless the user turned it off; it only ever happens for automatic runs, which are opt-in themselves."""
+    until the user turns it off, also when automatic runs are off."""
     row = session.get(SettingRow, RESET_MESSAGE_KEY)
     return row is None or json.loads(row.value_json) is True
 

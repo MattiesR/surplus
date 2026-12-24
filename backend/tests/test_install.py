@@ -49,6 +49,9 @@ def test_unit_installs_missing_packages_before_each_start() -> None:
     text = inst.render_unit(*args, "/opt/u v/uv")
     # "-" lets Surplus start even when the sync fails, e.g. offline
     assert "ExecStartPre=-'/opt/u v/uv' sync --frozen\nExecStart=" in text
+    lines = inst.render_unit(*args, "/home/x/.local/bin/uv").splitlines()
+    pre = lines.index("ExecStartPre=-/home/x/.local/bin/uv sync --frozen")
+    assert lines[pre + 1].startswith("ExecStart=") and "WorkingDirectory=/repo" in lines
     assert "ExecStartPre" not in inst.render_unit(*args)  # uv not found
 
 
