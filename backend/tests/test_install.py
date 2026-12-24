@@ -40,7 +40,16 @@ def test_unit_syncs_packages_before_the_start() -> None:
     text = inst.render_unit(*args, uv="/opt/uv")
     assert "ExecStartPre=-/opt/uv sync --frozen\n" in text  # "-": an offline start must still work
     assert text.index("ExecStartPre=") < text.index("ExecStart=")
+    assert "TimeoutStartSec=300\n" in text  # a slow download must not end the start
     assert "ExecStartPre" not in inst.render_unit(*args)
+
+
+def test_unit_installs_missing_packages_before_the_start() -> None:
+    args = (Path("/repo/.venv/bin/surplus"), Path("/repo"), "/usr/bin:/bin", {}, 8765)
+    lines = inst.render_unit(*args, "/home/x/.local/bin/uv").splitlines()
+    pre = lines.index("ExecStartPre=-/home/x/.local/bin/uv sync --frozen")
+    assert lines[pre + 1].startswith("ExecStart=/repo/.venv/bin/surplus serve")
+    assert "ExecStartPre" not in inst.render_unit(*args)  # no uv on this machine
 
 
 def test_path_env_contains_the_basics() -> None:
