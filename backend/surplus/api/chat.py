@@ -12,7 +12,7 @@ import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
-from typing import get_args
+from typing import Literal, get_args
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
@@ -33,6 +33,7 @@ from surplus.chat.prompt import (
     MAX_QUESTION_CHARS,
     BucketState,
     ChatContext,
+    EarlierMessage,
     ProjectState,
     build_message,
     page_project,
@@ -62,10 +63,19 @@ class ChatInfoOut(BaseModel):
     )
 
 
+class EarlierMessageIn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str  # no limit here: a long answer must not block the chat, `render_earlier` shortens it
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
     model: ChatModel = DEFAULT_MODEL
     session_id: uuid.UUID | None = Field(default=None, description="continue this conversation")
+    earlier: list[EarlierMessageIn] = Field(
+        default=[],
+        description="The conversation before this question, oldest first; only used when its session is gone",
+    )
     page: str = Field(default="/", max_length=300, pattern=r"^/[^\s]*$")
     project: str | None = Field(
         default=None,
@@ -285,8 +295,10 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
     if svc.busy:
         raise HTTPException(409, "Claude is still answering the previous question")
     ctx, meta_dirs = build_context(request, body.page, body.project)
+    earlier = [EarlierMessage(m.role, m.text) for m in body.earlier if m.text.strip()]
+    restart = build_message(body.message, ctx, earlier) if earlier and body.session_id else None
     try:
-        turn = svc.start(build_message(body.message, ctx), body.model, body.session_id, meta_dirs)
+        turn = svc.start(build_message(body.message, ctx), body.model, body.session_id, meta_dirs, restart)
     except ChatBusyError as exc:
         raise HTTPException(409, str(exc)) from None
     return _stream(turn)
