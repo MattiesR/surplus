@@ -35,6 +35,14 @@ def test_unit_text_and_no_secrets() -> None:
     assert text.startswith("[Unit]") and "WantedBy=default.target" in text
 
 
+def test_unit_installs_missing_packages_before_each_start() -> None:
+    args = (Path("/opt/surplus"), Path("/repo"), "/usr/bin:/bin", dict[str, str](), 8765)
+    lines = inst.render_unit(*args, "/home/x/.local/bin/uv").splitlines()
+    pre = lines.index("ExecStartPre=-/home/x/.local/bin/uv sync --frozen")  # "-": a failure is no blocker
+    assert lines[pre + 1].startswith("ExecStart=") and "WorkingDirectory=/repo" in lines
+    assert "ExecStartPre" not in inst.render_unit(*args)  # uv not found
+
+
 def test_path_env_contains_the_basics() -> None:
     parts = inst.service_path_env().split(":")
     assert "/usr/bin" in parts and str(Path.home() / ".local/bin") in parts
