@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — the chat reads your project's source code (T-108) · 2026-12-23
+
+**Added**
+- A chat about a project can now read that project's source code, so it can answer questions about the code and check what a
+  report claims (ADR 0049). It still only reads. Of all other projects it sees only the `.surplus` folder.
+
+**Changed**
+- The chat can no longer open secret files in any folder, Surplus's own included: `.env` files, keys, credentials and `.git`.
+- When a project's folder also holds another project, your home folder or Surplus's own data, the chat keeps to `.surplus` and
+  says why.
+
 ## Unreleased — the service installs missing packages itself · 2026-12-24
 
 **Fixed**
