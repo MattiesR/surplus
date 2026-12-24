@@ -49,6 +49,9 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Forecast truth and risk (ADR 0025): the user's share never exceeds a reading's rise; the 5-hour → weekly
   conversion is measured from paired readings (0.138 here, prior 0.2); `surplus forecast` picks the need quantile
   (cautious = default; the user chose balanced = P75). `deadline-weeks` is a stress profile, not a 0-incident contract.
+- Session in progress (ADR 0046, `predictor/session.py`, pure): while the user is active, their pace of the last hour is a
+  floor under the forecast for the next 3 h (`PlanInputs.session_pace`). It only lowers agent room. Simulator seeds 19-21 pin it;
+  rare incidents (3 in 200 seeds) remain where a session exceeds target 100's 2 pp reserve, also with one run.
 - Phase 6 started: Telegram bot (ADR 0026, `notify/`). Long polling; token `TELEGRAM_BOT_TOKEN` in secrets.env
   (`surplus telegram token`), one-time pairing code, only the paired chat/user is answered. Merge/discard need
   a 5-minute confirmation. Timer (`notify/schedule.py`): opt-in daily digest, question reminders, stale-reading
