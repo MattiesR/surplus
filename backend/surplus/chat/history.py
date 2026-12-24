@@ -41,6 +41,7 @@ class Answer(BaseModel):
     error: str | None
     done: bool = Field(description="False while Claude is still answering")
     model: str | None
+    notice: str | None = Field(default=None, description="What the user should know about this answer")
 
 
 ChatMessage = Annotated[Question | Answer, Field(discriminator="role")]
@@ -65,6 +66,7 @@ def fold_answer(events: Iterable[ChatEvent]) -> Answer:
     tools: list[ToolUse] = []
     error: str | None = None
     model: str | None = None
+    notice: str | None = None
     done = False
     for ev in events:
         match ev["type"]:
@@ -74,6 +76,8 @@ def fold_answer(events: Iterable[ChatEvent]) -> Answer:
                 text.append(ev["text"])
             case "tool":
                 tools.append(ToolUse(text=ev["text"], is_error=ev["is_error"]))
+            case "notice":
+                notice = ev["text"]
             case "done":
                 done = True
                 if ev["is_error"] and not error and ev["subtype"] == "error_max_turns":
@@ -89,6 +93,7 @@ def fold_answer(events: Iterable[ChatEvent]) -> Answer:
             error=error if done else INTERRUPTED,
             done=True,
             model=model,
+            notice=notice,
         )
     )
 

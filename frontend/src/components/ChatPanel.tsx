@@ -553,6 +553,7 @@ function Answer({ message }: { message: Extract<ChatMessage, { role: "assistant"
   const reading = !message.done && !message.text;
   return (
     <div className="space-y-1.5">
+      {message.notice ? <p className="text-xs muted">{message.notice}</p> : null}
       {message.tools.length > 0 ? (
         <details className="text-xs muted">
           <summary className="cursor-pointer">

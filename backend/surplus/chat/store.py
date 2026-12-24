@@ -54,7 +54,13 @@ def _row(chat_id: str, m: ChatMessage) -> ChatMessageRow:
     a = clip_answer(m)
     tools = json.dumps([t.model_dump() for t in a.tools])
     return ChatMessageRow(
-        chat_id=chat_id, role="assistant", text=a.text, tools_json=tools, error=a.error, model=a.model
+        chat_id=chat_id,
+        role="assistant",
+        text=a.text,
+        tools_json=tools,
+        error=a.error,
+        model=a.model,
+        notice=a.notice,
     )
 
 
@@ -68,6 +74,7 @@ def _message(row: ChatMessageRow) -> ChatMessage:
         error=row.error,
         done=True,
         model=row.model,
+        notice=row.notice,
     )
 
 
@@ -128,6 +135,7 @@ class ChatStore:
                     tools_json=json.dumps([t.model_dump() for t in answer.tools]),
                     error=answer.error,
                     model=answer.model,
+                    notice=answer.notice,
                 )
             )
             values: dict[str, object] = {}
