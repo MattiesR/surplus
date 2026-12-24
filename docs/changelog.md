@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — agents leave room for the session you are in (T-100) · 2026-12-23
+
+**Fixed**
+- When you start working at an unusual time, the plan now assumes you go on at the same pace for 3 hours and keeps that room
+  free (ADR 0046). Before, several agents working next to you could use it up, and in rare weeks you were blocked for the last 15
+  minutes before the weekly reset. The week ends as full as before (0.1 pp difference at most).
+- The plan's reasons say so while you work: "your pace of 3.0 pp per 15 min is kept free for the next 3 h".
+
+**Known**
+- With a weekly target of 100, a long unexpected session in the last hours before the reset can still need more than the 2 pp
+  kept for you: 3 of 200 simulations of the irregular user.
+
 ## Unreleased — the chat reads your project's source code (T-108) · 2026-12-23
 
 **Added**

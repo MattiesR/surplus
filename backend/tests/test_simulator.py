@@ -90,6 +90,18 @@ def test_parallel_runs_regression_seed() -> None:
         assert res.incidents == [], res.summary()
 
 
+@pytest.mark.parametrize("seed", [19, 20, 21])
+def test_an_unexpected_session_before_the_reset_is_not_blocked(seed: int) -> None:
+    """ADR 0046: the irregular user starts 2-3 h before the weekly reset, at an hour the forecast has hardly
+    seen. Four runs that share the window took the room the forecast released slot by slot, and the user was
+    blocked in the last 15 minutes. Their pace is now kept free; without it the gap is still there."""
+    cfg = SimConfig(weeks=2, seed=seed, budget=BudgetConfig.for_target(100), parallel=4, while_active=True)
+    res, blind = (simulate(PROFILES["irregular"], replace(cfg, session_pace=on)) for on in (True, False))
+    assert res.incidents == [], res.summary()
+    assert len(blind.incidents) == 1, blind.summary()  # the seed still tests something
+    assert res.utilisation > blind.utilisation - 0.01
+
+
 def test_while_active_helps_the_busy_user() -> None:
     """The heavy weekday user leaves most room during their own hours: sharing it fills the week fuller.
     The gain is under 1 pp of the week since runs already going no longer stop either way (ADR 0038)."""
