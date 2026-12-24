@@ -81,8 +81,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   keeps only times; `collector/calendar_feed.py` has its own loop, in memory. The backtest scores `v2_calendar` next to `v2`, and
   the live v2 uses the calendar only if that same calendar (fingerprint in `calendar_scored`) scored better. Never log the URL.
 - Reset message (ADR 0040): after a reset with no reported reset time, the dispatcher's loop has the collector send one
-  Haiku message (`collector/sources/message.py`), only if that is all that blocks an automatic run, at most hourly
-  (`surplus reset-message off`). Never save its session: it would look like the user and trip the kill switch.
+  Haiku message (`collector/sources/message.py`), at most hourly, also when automatic runs are off or
+  paused (T-106); only the switch (`surplus reset-message off`), a limit at 100% or an API-key login holds it back. Never save its session: it would look like the user and trip the kill switch.
 
 ## Commands
 - `make install` · `make check` (ruff, ruff format, mypy --strict, tsc --strict, pytest, vitest) · `make e2e`
