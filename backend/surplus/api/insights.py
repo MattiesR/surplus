@@ -1,8 +1,8 @@
-"""Insights API (ADR 0046): agent work per project and week."""
+"""Insights API: agent work per project and week (ADR 0046), and how full each week got (ADR 0049)."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
@@ -13,6 +13,7 @@ from surplus.collector.service import Collector
 from surplus.config import Settings
 from surplus.db.models import ProjectRow, RunRow
 from surplus.insights import RunFacts, agent_work, report_weeks, week_start
+from surplus.utilisation import average_used
 
 router = APIRouter(prefix="/api", tags=["insights"])
 
@@ -91,4 +92,53 @@ def get_insights(
             )
             for p in data.projects
         ],
+    )
+
+
+class WeekSplitOut(BaseModel):
+    """In % of the weekly limit; adds up to the week's `used_pct`."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    manual: float = Field(description="You, in Claude Code")
+    agent: float = Field(description="Surplus agents")
+    invisible: float = Field(description="You, in chat and other apps")
+
+
+class WeekUseOut(BaseModel):
+    start: datetime
+    end: datetime = Field(description="The weekly reset Claude reported; earlier if Claude moved it")
+    current: bool
+    used_pct: float = Field(description="Highest reading of the week, in % of the weekly limit")
+    last_reading_at: datetime
+    may_be_higher: bool = Field(description="The last reading was more than 5 hours before the week ended")
+    split: WeekSplitOut | None = Field(description="null when who used it was never measured")
+
+
+class UtilisationOut(BaseModel):
+    weeks: list[WeekUseOut] = Field(description="Oldest first; weeks without a reading are left out")
+    average_used_pct: float | None = Field(description="Mean of the finished weeks; null before the first")
+
+
+@router.get("/insights/utilisation")
+def get_utilisation(
+    request: Request, weeks: Annotated[int, Query(ge=1, le=MAX_WEEKS)] = DEFAULT_WEEKS
+) -> UtilisationOut:
+    """How much of the weekly limit was used, from one weekly reset to the next, and by whom."""
+    collector: Collector = request.app.state.collector
+    history = collector.utilisation_history(weeks)
+    return UtilisationOut(
+        weeks=[
+            WeekUseOut(
+                start=week.start,
+                end=week.end,
+                current=week.current,
+                used_pct=week.used_pct,
+                last_reading_at=week.last_reading_at,
+                may_be_higher=week.may_be_higher,
+                split=None if split is None else WeekSplitOut.model_validate(split),
+            )
+            for week, split in history
+        ],
+        average_used_pct=average_used([week for week, _ in history]),
     )

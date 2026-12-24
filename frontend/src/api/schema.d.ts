@@ -844,6 +844,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/insights/utilisation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Utilisation
+         * @description How much of the weekly limit was used, from one weekly reset to the next, and by whom.
+         */
+        get: operations["get_utilisation_api_insights_utilisation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/chat": {
         parameters: {
             query?: never;
@@ -2814,6 +2834,19 @@ export interface components {
              */
             sent_to: string;
         };
+        /** UtilisationOut */
+        UtilisationOut: {
+            /**
+             * Weeks
+             * @description Oldest first; weeks without a reading are left out
+             */
+            weeks: components["schemas"]["WeekUseOut"][];
+            /**
+             * Average Used Pct
+             * @description Mean of the finished weeks; null before the first
+             */
+            average_used_pct: number | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -2857,6 +2890,60 @@ export interface components {
              * @description projects with proposed tasks
              */
             proposed_projects: string[];
+        };
+        /**
+         * WeekSplitOut
+         * @description In % of the weekly limit; adds up to the week's `used_pct`.
+         */
+        WeekSplitOut: {
+            /**
+             * Manual
+             * @description You, in Claude Code
+             */
+            manual: number;
+            /**
+             * Agent
+             * @description Surplus agents
+             */
+            agent: number;
+            /**
+             * Invisible
+             * @description You, in chat and other apps
+             */
+            invisible: number;
+        };
+        /** WeekUseOut */
+        WeekUseOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             * @description The weekly reset Claude reported; earlier if Claude moved it
+             */
+            end: string;
+            /** Current */
+            current: boolean;
+            /**
+             * Used Pct
+             * @description Highest reading of the week, in % of the weekly limit
+             */
+            used_pct: number;
+            /**
+             * Last Reading At
+             * Format: date-time
+             */
+            last_reading_at: string;
+            /**
+             * May Be Higher
+             * @description The last reading was more than 5 hours before the week ended
+             */
+            may_be_higher: boolean;
+            /** @description null when who used it was never measured */
+            split: components["schemas"]["WeekSplitOut"] | null;
         };
         /** WeeklyOut */
         WeeklyOut: {
@@ -5076,6 +5163,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InsightsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_utilisation_api_insights_utilisation_get: {
+        parameters: {
+            query?: {
+                weeks?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UtilisationOut"];
                 };
             };
             /** @description Validation Error */

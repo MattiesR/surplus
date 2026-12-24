@@ -46,6 +46,7 @@ from surplus.collector.store import (
     cost_model_buckets,
     cost_model_history,
     cost_model_inputs,
+    fullest_breakdown,
     ingest_logs,
     insert_events,
     insert_readings,
@@ -58,6 +59,8 @@ from surplus.collector.store import (
     mark_source,
     observation_inputs,
     save_cost_model,
+    usage_totals,
+    weekly_readings,
     weekly_reset_reports,
 )
 from surplus.config import Paths, Settings
@@ -101,7 +104,7 @@ from surplus.predictor.observations import (
     user_slot_observations,
 )
 from surplus.predictor.span import UsageHistory
-from surplus.predictor.spend import SpendSource, split_weights
+from surplus.predictor.spend import SpendSource, Weigh, split_weights
 from surplus.predictor.template import WorkingHours, template_for
 from surplus.preferences import (
     calendar_scored,
@@ -111,6 +114,7 @@ from surplus.preferences import (
     set_last_reset_message,
     weekly_target,
 )
+from surplus.utilisation import WeekUse, recorded_since, scaled_split, week_use
 
 log = structlog.get_logger(__name__)
 
@@ -733,8 +737,8 @@ class Collector:
                 return reset - timedelta(days=7), reset
         return None
 
-    def _weighted_events(self, session: Session, start: datetime, end: datetime) -> list[WeightedEvent]:
-        """Usage events weighed by the fitted cost model if it is trustworthy, else by price (ADR 0045)."""
+    def _split_weigh(self, session: Session) -> Weigh:
+        """Weighs tokens by the fitted cost model if it is trustworthy, else by price (ADR 0045)."""
         five, weekly = latest_cost_model(session, FIVE_HOUR), latest_cost_model(session, SEVEN_DAY)
         weigh, source = split_weights(five, weekly)
         if source is not self._split_source:
@@ -745,6 +749,10 @@ class Collector:
                 five_low_confidence=five.low_confidence if five else None,
                 weekly_low_confidence=weekly.low_confidence if weekly else None,
             )
+        return weigh
+
+    def _weighted_events(self, session: Session, start: datetime, end: datetime) -> list[WeightedEvent]:
+        weigh = self._split_weigh(session)
         stmt = select(
             UsageEventRow.ts,
             UsageEventRow.model,
@@ -808,6 +816,24 @@ class Collector:
             events = self._weighted_events(session, start, end)
             latest, points = self._surface_history(session, start)
         return _window_series(events, latest, points, start, end, step)
+
+    def utilisation_history(self, count: int) -> list[tuple[WeekUse, Split | None]]:
+        """How full each of the last `count` weeks got and who filled it, oldest first (ADR 0049).
+
+        The split is None for a week without a surface breakdown: it was never measured.
+        """
+        now = self.clock.now()
+        out: list[tuple[WeekUse, Split | None]] = []
+        with self.sm() as session:
+            weigh = self._split_weigh(session)
+            for week in week_use(weekly_readings(session, recorded_since(now, count)), now, count):
+                weight = {True: 0.0, False: 0.0}
+                for model, agent, tokens in usage_totals(session, week.start, week.end):
+                    weight[agent] += weigh(model, tokens)
+                breakdown = fullest_breakdown(session, week.start, week.end)
+                split = weekly_split(breakdown, manual_wt=weight[False], agent_wt=weight[True])
+                out.append((week, scaled_split(split, week.used_pct)))
+        return out
 
     def split_history(self) -> list[SeriesPoint]:
         """The hourly split of every recorded week, oldest first, for the data export (ADR 0042).
