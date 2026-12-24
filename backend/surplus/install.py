@@ -52,8 +52,12 @@ def _quote(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def render_unit(exe: Path, workdir: Path, path_env: str, env: dict[str, str], port: int = 8765) -> str:
-    """The unit file text (pure)."""
+def render_unit(
+    exe: Path, workdir: Path, path_env: str, env: dict[str, str], port: int = 8765, uv: str | None = None
+) -> str:
+    """The unit file text (pure). With `uv`, missing packages are installed before each start."""
+    # "-": when that fails (no network), start anyway with the packages that are there.
+    sync = [f"ExecStartPre=-{shlex.quote(uv)} sync --frozen"] if uv else []
     lines = [
         "[Unit]",
         "Description=Surplus: put unused Claude subscription capacity to work",
@@ -63,6 +67,7 @@ def render_unit(exe: Path, workdir: Path, path_env: str, env: dict[str, str], po
         "",
         "[Service]",
         "Type=simple",
+        *sync,
         f"ExecStart={shlex.quote(str(exe))} serve --host 127.0.0.1 --port {port}",
         f"WorkingDirectory={workdir}",
         f"Environment=PATH={_quote(path_env)}",
