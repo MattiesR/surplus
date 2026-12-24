@@ -1668,7 +1668,7 @@ export interface components {
             max_parallel_runs: number;
             /**
              * Reset Message
-             * @description may send Claude one short message when it reports no reset time after a reset (ADR 0040)
+             * @description sends Claude one short message when it reports no reset time after a reset (ADR 0040)
              */
             reset_message: boolean;
             /**

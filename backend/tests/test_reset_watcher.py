@@ -116,14 +116,25 @@ def test_a_passed_reset_is_unreported_only_after_a_later_probe() -> None:
 
 def test_reset_message_at_most_once_an_hour() -> None:
     latest = [reading("five_hour", None), reading("seven_day", WEEK_RESET)]
-    assert reset_message_due(T0, latest, T0, None, 90) == ("five_hour",)
-    assert reset_message_due(T0, latest, T0, T0 - timedelta(minutes=59), 90) == ()
-    assert reset_message_due(T0, latest, T0, T0 - timedelta(minutes=60), 90) == ("five_hour",)
+    assert reset_message_due(T0, latest, T0, None) == ("five_hour",)
+    assert reset_message_due(T0, latest, T0, T0 - timedelta(minutes=59)) == ()
+    assert reset_message_due(T0, latest, T0, T0 - timedelta(minutes=60)) == ("five_hour",)
 
 
-def test_no_reset_message_when_the_week_is_full() -> None:
-    latest = [reading("five_hour", None), reading("seven_day", WEEK_RESET)]  # the week is at 10%
-    assert reset_message_due(T0, latest, T0, None, 10) == ()
+def test_no_reset_message_while_a_limit_is_used_up() -> None:
+    """Claude would refuse it, or bill it as paid extra usage."""
+
+    def full(bucket: str, resets_at: datetime | None) -> LimitReading:
+        return reading(bucket, resets_at).model_copy(update={"used_pct": 100})
+
+    five = reading("five_hour", None)
+    assert reset_message_due(T0, [five, full("seven_day", WEEK_RESET)], T0, None) == ()
+    assert reset_message_due(T0, [full("five_hour", None), reading("seven_day", WEEK_RESET)], T0, None) == ()
+    almost = reading("seven_day", WEEK_RESET).model_copy(update={"used_pct": 99})
+    assert reset_message_due(T0, [five, almost], T0, None) == ("five_hour",)
     # The full week is over: that percentage says nothing about the new one.
     after = WEEK_RESET + timedelta(minutes=5)
-    assert reset_message_due(after, latest, after, None, 10) == ("five_hour", "seven_day")
+    assert reset_message_due(after, [five, full("seven_day", WEEK_RESET)], after, None) == (
+        "five_hour",
+        "seven_day",
+    )
