@@ -71,7 +71,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   this repo. Never add write or Bash tools to `chat/service.py`; project writes are user-applied proposals
   (description, goals, and new backlog tasks: ADR 0039). Project progress (ADR 0041, `chat/progress.py`, pure) travels in the
   `<surplus_state>` block; the server stores the chats (ADR 0049, `chat/store.py`, limits in `chat/history.py`), the
-  browser only which one it showed last. The panel never opens by itself and never takes focus on a touch device.
+  browser only which one it showed last. If the CLI session is gone, a new one gets the stored earlier messages.
+  The panel never opens by itself and never takes focus on a touch device.
   It also reads the source of the one project the chat is about (ADR 0050, `chat/source.py`): `SECRET_NAMES` become deny rules for
   every readable folder. `test_chat_source.py` checks them with the real CLI against a scripted API on localhost (no quota).
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the

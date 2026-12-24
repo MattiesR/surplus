@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — an old chat goes on when Claude has lost it (T-129) · 2026-12-24
+
+**Fixed**
+- Asking in a chat whose Claude session no longer exists gave an empty answer. Claude now gets the earlier messages from the chat stored
+  in Surplus and answers in a new session (ADR 0049). The same happens for a chat that never had a session, where Claude did not
+  know the messages you saw. Very long chats bring only their newest part.
+
 ## Unreleased — the chat reads your project's source code (T-108) · 2026-12-23
 
 **Added**

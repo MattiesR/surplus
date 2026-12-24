@@ -46,6 +46,7 @@ class Asked:
     chat_id: str
     answer_id: int
     session_id: uuid.UUID | None
+    earlier: list[ChatMessage]  # what was said before this question, oldest first
 
 
 def _row(chat_id: str, m: ChatMessage) -> ChatMessageRow:
@@ -86,10 +87,14 @@ class ChatStore:
             chat = s.get(ChatRow, chat_id)
             if chat is None:
                 raise ChatNotFoundError(chat_id)
-            rows = s.scalars(
-                select(ChatMessageRow).where(ChatMessageRow.chat_id == chat_id).order_by(ChatMessageRow.id)
-            )
-            return chat, [_message(r) for r in rows]
+            return chat, self._messages(s, chat_id)
+
+    @staticmethod
+    def _messages(s: Session, chat_id: str) -> list[ChatMessage]:
+        rows = s.scalars(
+            select(ChatMessageRow).where(ChatMessageRow.chat_id == chat_id).order_by(ChatMessageRow.id)
+        )
+        return [_message(r) for r in rows]
 
     def ask(self, chat_id: str, question: str, model: str, project_id: str | None, *, new: bool) -> Asked:
         """Store a question before Claude gets it. A chat deleted elsewhere is never started again."""
@@ -104,13 +109,14 @@ class ChatStore:
             chat.project_id = project_id
             chat.updated_at = self.clock.now()
             s.flush()
+            earlier = self._messages(s, chat_id)
             s.add(_row(chat_id, Question(role="user", text=question)))
             s.flush()
             answer = ChatMessageRow(chat_id=chat_id, role="assistant", text="", error=INTERRUPTED)
             s.add(answer)
             s.flush()
             session = as_session(chat.session_id)
-            asked = Asked(chat_id, answer.id, uuid.UUID(session) if session else None)
+            asked = Asked(chat_id, answer.id, uuid.UUID(session) if session else None, earlier)
             self._trim(s, chat_id)
             self._forget_oldest(s, keep=chat_id)
         self._changed(chat_id)

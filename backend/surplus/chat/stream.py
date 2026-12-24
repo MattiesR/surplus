@@ -19,6 +19,7 @@ from typing import Any
 
 ChatEvent = dict[str, Any]
 MAX_TOOL_TEXT = 300
+SESSION_GONE = "Claude no longer has this conversation. Start a new chat."
 
 
 @dataclass
@@ -31,6 +32,7 @@ class ChatStreamState:
     current_id: str | None = None
     finished: bool = False
     is_error: bool = False
+    session_gone: bool = False  # the session to resume does not exist, so Claude got nothing
 
 
 def _rel(state: ChatStreamState, text: str) -> str:
@@ -55,6 +57,19 @@ def tool_summary(state: ChatStreamState, name: str, inp: Any) -> str:
 def _separator(state: ChatStreamState) -> list[ChatEvent]:
     """A blank line between text blocks of different messages (text before and after a tool call)."""
     return [{"type": "text", "text": "\n\n"}] if state.has_text else []
+
+
+def _session_gone(rec: dict[str, Any]) -> bool:
+    """The CLI could not find the `--resume` session: it says so before it asks the model anything."""
+    if rec.get("startup_failure_reason") == "resume_target_not_found":
+        return True
+    errors = rec.get("errors")
+    return (
+        bool(rec.get("is_error"))
+        and not rec.get("num_turns")
+        and isinstance(errors, list)
+        and any(str(e).startswith("No conversation found with session ID") for e in errors)
+    )
 
 
 def handle_line(state: ChatStreamState, line: str | bytes) -> list[ChatEvent]:
@@ -123,7 +138,10 @@ def handle_line(state: ChatStreamState, line: str | bytes) -> list[ChatEvent]:
         state.finished = True
         state.is_error = bool(rec.get("is_error"))
         state.session_id = str(rec.get("session_id") or "") or state.session_id
-        if state.is_error and not state.has_text and rec.get("result"):
+        state.session_gone = _session_gone(rec)
+        if state.session_gone:
+            out.append({"type": "error", "message": SESSION_GONE})
+        elif state.is_error and not state.has_text and rec.get("result"):
             out.append({"type": "error", "message": str(rec["result"])[:1000]})
         out.append(
             {
