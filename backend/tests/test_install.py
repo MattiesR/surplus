@@ -64,6 +64,14 @@ def test_unit_installs_missing_packages_first() -> None:
     assert "ExecStartPre" not in inst.render_unit(*args)
 
 
+def test_unit_installs_missing_packages_before_the_start() -> None:
+    args = (Path("/repo/.venv/bin/surplus"), Path("/repo"), "/usr/bin:/bin", {}, 8765)
+    lines = inst.render_unit(*args, "/home/x/.local/bin/uv").splitlines()
+    pre = lines.index("ExecStartPre=-/home/x/.local/bin/uv sync --frozen")
+    assert lines[pre + 1].startswith("ExecStart=/repo/.venv/bin/surplus serve")
+    assert "ExecStartPre" not in inst.render_unit(*args)  # no uv on this machine
+
+
 def test_path_env_contains_the_basics() -> None:
     parts = inst.service_path_env().split(":")
     assert "/usr/bin" in parts and str(Path.home() / ".local/bin") in parts

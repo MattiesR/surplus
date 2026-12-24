@@ -3,7 +3,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import type { SeriesPoint } from "../api/client";
 import { cumulative, pct } from "../lib/format";
 
-const SERIES = [
+export const SERIES = [
   { key: "manual", label: "You · Claude Code", color: "var(--series-manual)" },
   { key: "invisible", label: "You · chat & other apps", color: "var(--series-invisible)" },
   { key: "agent", label: "Surplus agents", color: "var(--series-agent)" },
