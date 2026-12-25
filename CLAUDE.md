@@ -149,4 +149,5 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   RFC 3339 with a colon in the offset.
 - The runner image has `ffmpeg`/`ffprobe` (ADR 0051); Claude cannot open video, only frames taken from it. A change in
   `runner-image/` reaches users only after `surplus runner build`: say so in the changelog.
+  The build labels the image with the Containerfile's hash and `surplus doctor` compares it (ADR 0052, `runner/image.py`).
 - TypeScript is pinned to 5.x because `openapi-typescript` needs the JS compiler API (TS 7 has none).
