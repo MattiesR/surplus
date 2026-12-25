@@ -43,6 +43,7 @@ from surplus.api.auth import (
 )
 from surplus.chat.service import ChatService, ChatTurn, default_repo
 from surplus.chat.store import ChatStore
+from surplus.cleanup import MediaCleanup
 from surplus.clock import Clock, SystemClock
 from surplus.collector.calendar_feed import CalendarFeed
 from surplus.collector.contextual import CollectorContextual
@@ -195,6 +196,7 @@ def create_app(
         sm, clock, bus, collector, runs, project_service, settings.max_concurrent_runs, planner, inbox
     )
     collector.after_ingest.append(dispatcher.loop_tick)
+    collector.after_ingest.append(MediaCleanup(clock, runs, inbox, registry).tick)
     telegram = TelegramBot(
         sm,
         clock,
