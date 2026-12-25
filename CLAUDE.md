@@ -143,4 +143,6 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   container. Run containers carry an instance label; only touch containers of your own instance.
 - Rootless Podman: `--tmpfs /home/agent:U` gives the keep-id user a writable home; `podman logs --since` needs
   RFC 3339 with a colon in the offset.
+- The runner image has `ffmpeg`/`ffprobe` (ADR 0051); Claude cannot open video, only frames taken from it. A change in
+  `runner-image/` reaches users only after `surplus runner build`: say so in the changelog.
 - TypeScript is pinned to 5.x because `openapi-typescript` needs the JS compiler API (TS 7 has none).

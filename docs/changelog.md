@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — agents have ffmpeg (T-139) · 2026-12-25
+
+**Added**
+- The runner image has `ffmpeg` and `ffprobe`, so agents can take still frames from a video, which Claude cannot open itself,
+  and make short recordings of their work (ADR 0051). The image grows by about 220 MB. Rebuild it with
+  `surplus runner build`; until then agents keep using the old image, without ffmpeg.
+
+**Known**
+- Prompts do not mention videos yet: tasks cannot have reference files so far.
+
 ## Unreleased — see which runs kept going while you worked (T-023) · 2026-12-25
 
 **Added**
