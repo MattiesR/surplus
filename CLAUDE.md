@@ -89,6 +89,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   `run.md.j2` explains taking frames with ffmpeg. When tasks get a list of reference files, it must look there too.
 - Restart note (ADR 0053): `surplus/source.py` hashes the package's `*.py`/`*.j2` and `uv.lock` at startup; `/api/status` compares
   (`restart`) and the Dashboard page shows it. Any new kind of file that is read once at startup belongs in `LOADED`.
+- Build note (ADR 0056): `make build` writes `static/built-from.json` (`frontend/build/builtFrom.ts`: the files the pages were really made
+  from, with hashes); `BuiltPages` in `surplus/source.py` compares it for `rebuild` in `/api/status`.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and
