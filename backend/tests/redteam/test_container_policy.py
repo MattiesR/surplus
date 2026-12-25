@@ -148,3 +148,17 @@ def test_proxy_logs_refusals(box: RunBox) -> None:
     ).stdout
     events = [json.loads(line) for line in logs.splitlines() if line.startswith("{")]
     assert any(e["event"] == "refused" and "192.168.77.1" in e.get("reason", "") for e in events)
+
+
+def test_ffmpeg_records_a_clip_and_takes_frames_from_it(box: RunBox) -> None:
+    # Not an attack: the tools must work under the same limits (read-only system, no capabilities, tmpfs).
+    res = box.sh(
+        "set -e; mkdir -p /tmp/video; cd /tmp/video; "
+        "ffmpeg -v error -f lavfi -i testsrc=duration=10:size=640x360:rate=10 -pix_fmt yuv420p clip.mp4; "
+        "ffprobe -v error -show_entries format=duration -of csv=p=0 clip.mp4; "
+        "ffmpeg -v error -i clip.mp4 -vf fps=1/2 -frames:v 3 frame-%02d.png; ls frame-*.png | wc -l"
+    )
+    assert res.returncode == 0, res.stderr
+    duration, frames = res.stdout.split()
+    assert float(duration) == pytest.approx(10, abs=0.5)
+    assert frames == "3"

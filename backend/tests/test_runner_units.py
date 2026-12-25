@@ -37,6 +37,7 @@ from surplus.secrets import parse_env, read_secret
 
 TS = datetime(2026, 11, 25, 21, 0, tzinfo=UTC)
 FIXTURES = Path(__file__).parent / "fixtures"
+CONTAINERFILE = Path(__file__).parents[2] / "runner-image" / "Containerfile"
 
 # ---------------------------------------------------------------- state machine
 
@@ -451,3 +452,15 @@ def test_read_secret_refuses_loose_permissions(tmp_path: Path) -> None:
 async def test_missing_podman_is_a_problem_not_a_crash() -> None:
     problem = await image_problem(PodmanRuntime("/nonexistent/podman"), "img")
     assert problem is not None and "Podman is not installed" in problem
+
+
+# ---------------------------------------------------------------- runner image
+
+
+def test_runner_image_installs_ffmpeg_and_checks_both_tools() -> None:
+    # The redteam suite uses the tools in the built image; this only guards the recipe, without Podman.
+    steps = CONTAINERFILE.read_text().replace("\\\n", " ").splitlines()
+    (step,) = [s for s in steps if s.startswith("RUN") and "ffmpeg" in s]
+    assert "apt-get install -y --no-install-recommends ffmpeg " in step
+    assert "ffmpeg -version" in step
+    assert "ffprobe -version" in step
