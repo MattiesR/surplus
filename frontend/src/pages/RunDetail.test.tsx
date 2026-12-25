@@ -30,12 +30,13 @@ it("says that an ended run kept going while you worked", async () => {
   expect(screen.getByText(/Kept going while you worked/).textContent).toContain("first seen active 5 min ago");
 });
 
-it("uses the present tense while the agent works", async () => {
+it("does not claim that you still work while the agent does", async () => {
   await show({ state: "running", kept_going_at: at });
-  expect(screen.getByText(/Keeps going while you work/)).toBeTruthy();
+  expect(screen.getByText(/Kept going while you worked/)).toBeTruthy();
+  expect(screen.queryByText(/Keeps going/)).toBeNull();
 });
 
 it("says nothing about a run you did not work next to", async () => {
   await show({});
-  expect(screen.queryByText(/going while you work/)).toBeNull();
+  expect(screen.queryByText(/going while you work/i)).toBeNull();
 });
