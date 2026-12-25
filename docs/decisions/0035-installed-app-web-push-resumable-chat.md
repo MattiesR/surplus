@@ -3,8 +3,8 @@
 - Status: accepted · Date: 2026-12-22 · Amends ADR 0023 (closing the page no longer stops an answer)
 
 ## Context
-With phone access over Tailscale (ADR 0034) the user asked for an app with chat and notifications and "a connection
-that is always open". Phones suspend a closed app and cut its connections, so no web or Tailscale connection can
+With phone access over Tailscale (ADR 0034) the user asked for an app with chat and notifications, always
+connected. Phones suspend a closed app and cut its connections, so no web or Tailscale connection can
 stay open in the background.
 
 ## Decision

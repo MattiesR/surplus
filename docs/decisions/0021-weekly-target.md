@@ -40,5 +40,5 @@ weekday use leaves few free 5-hour windows. Agents use at most about 60% of a wi
 at a time.
 
 ## Consequences
-- The default stays 90 (the safer option for anyone else). The user chose 100 for their own install.
+- The default stays 90 (the safer option for anyone else). Users who want the whole week used set 100.
 - `make check` simulates target 100 for all profiles, and any incident fails CI.

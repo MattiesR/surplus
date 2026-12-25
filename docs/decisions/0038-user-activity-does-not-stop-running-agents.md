@@ -7,8 +7,8 @@
 The kill switch (ADR 0014) wrapped up every automatic run as soon as the activity detector saw manual
 Claude use: any Claude Code event in the last 10 minutes, or a 5-hour jump the logs cannot explain (claude.ai
 chat). Asking Claude one question was enough to stop an agent in the middle of its task. Its work was kept,
-but it then waited for review or a continuation. The user asked: "Asking chat should come from manual budget.
-However it shouldn't stop work of current surplus agents."
+but it then waited for review or a continuation. The user asked that a chat question
+counts as their own use, but does not stop the agents already at work.
 
 An automatic run already leaves the user's room free. Its 5-hour hard stop is absolute: usage at its start
 + `allowed_now` (ADR 0017). `allowed_now` is what is left after the user's P90 forecast for the window, the

@@ -57,7 +57,7 @@ def _irregular(start: datetime, slots: int, rng: random.Random) -> list[float]:
 
 
 def _deadline_weeks(start: datetime, slots: int, rng: random.Random) -> list[float]:
-    """Like this machine's user (ADR 0025): busy weekdays (~30-45% of the week), and in about one week in
+    """A user with deadlines (ADR 0025): busy weekdays (~30-45% of the week), and in about one week in
     three a deadline that fills the last two days before the Wednesday 20:00 reset (~85-100% of that week).
     The hard case for a forecast that learns from past weeks: the heavy part comes at the end."""
     out = []

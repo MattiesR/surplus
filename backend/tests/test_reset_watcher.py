@@ -17,8 +17,8 @@ from surplus.domain.models import LimitReading, ReadingSource
 
 from conftest import T0
 
-FIVE_RESET = datetime(2026, 11, 26, 0, 30, tzinfo=UTC)
-WEEK_RESET = datetime(2026, 12, 2, 19, 0, tzinfo=UTC)
+FIVE_RESET = datetime(2026, 11, 25, 23, 0, tzinfo=UTC)
+WEEK_RESET = datetime(2026, 11, 29, 8, 0, tzinfo=UTC)
 
 
 def reading(bucket: str, resets_at: datetime | None, ts: datetime = T0) -> LimitReading:

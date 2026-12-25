@@ -3,12 +3,12 @@
 - Status: accepted · Date: 2026-12-16
 
 ## Context
-The user chose Telegram as the phone channel (ADR 0015). On 2026-12-16 the agents sat idle for a whole
-afternoon while the plan allowed 17.7 pp of the 5-hour window. Every open task was blocked by the user:
+The user chose Telegram as the phone channel (ADR 0015). Agents could sit idle for hours while the
+plan had room for them, because every open task was blocked by the user:
 
-- 10 runs waited for review;
-- the 3 open tasks each had a run waiting;
-- 17 tasks were still `proposed`.
+- runs waited for review;
+- the open tasks each had a run waiting;
+- the other tasks were still `proposed`.
 
 The dispatcher's reason named only the first skipped task. It never mentioned proposals, so the stall looked
 like a planning problem. What the user needed was to review and accept from wherever they were.

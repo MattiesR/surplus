@@ -41,7 +41,7 @@ from surplus.db.models import ChatMessageRow, ChatRow
 from surplus.domain.events import EventBus
 
 MakeClient = Callable[..., TestClient]
-SID = "fa36a427-e345-41f6-8a6c-a5c938690c3b"
+SID = "00000000-0000-4000-8000-000000000012"
 DONE: ChatEvent = {"type": "done", "session_id": SID, "is_error": False, "subtype": "success", "turns": 1}
 
 

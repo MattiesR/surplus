@@ -1,8 +1,8 @@
 """What the user used in the same stretch of past weeks (ADR 0022) — pure.
 
 Summing a P90 per 15-min slot over a whole week over-estimates a bursty user many times over: every slot's
-P90 is close to its busiest week, and no real week has all its busy moments at once (day one on this machine:
-128% of the week predicted for the remaining six days, while no past week used more than 64%). The remaining
+P90 is close to its busiest week, and no real week has all its busy moments at once (on a real
+install this predicted more than 100% of the week, about twice what any past week had used). The remaining
 week's need is therefore taken from whole past weeks: the usage in `[now - k weeks, reset - k weeks)` for each
 past week `k` that was observed, and the highest of those totals (a P90 once there are ten or more weeks).
 

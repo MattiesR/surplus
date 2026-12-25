@@ -16,8 +16,8 @@ STATUS = {
     "cwd": "/home/me/secret-project",
     "transcript_path": "/home/me/.claude/projects/x.jsonl",
     "rate_limits": {
-        "five_hour": {"used_percentage": 23.4, "resets_at": 1795653000},
-        "seven_day": {"used_percentage": 41.0, "resets_at": 1796238000},
+        "five_hour": {"used_percentage": 23.4, "resets_at": 1795647600},
+        "seven_day": {"used_percentage": 41.0, "resets_at": 1795939200},
     },
 }
 

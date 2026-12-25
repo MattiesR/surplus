@@ -16,7 +16,7 @@ ADR 0029 built the promotion path behind the `ContextualForecaster` seam, but no
    models were scored on (`scored_start`, `scored_end`). Migration 0009 adds them as nullable columns to
    `forecast_backtest`.
 2. **Gate input** (`promotion.score_from_report`, pure). The window is the scored stretch. Points are the
-   (origin, slot) pairs both models were scored on (the owner's "at least 500 points"). The losses are the
+   (origin, slot) pairs both models were scored on (the owner's minimum of 500 points). The losses are the
    mean of the P50 and P90 pinball losses. A report without both scores maps to no score. A report stored
    before migration 0009 gets an empty window. It cannot qualify, so v2 is held until the next daily
    backtest (the safer choice).

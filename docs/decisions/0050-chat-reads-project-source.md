@@ -4,7 +4,7 @@
 
 ## Context
 The chat could tell how far a project is, but it saw only the project's `.surplus/` folder and could not check the code. Asked in
-r54 (Q1), the user chose: "Let it read the source code of the project the chat is about, read-only". A project folder holds more
+r54 (Q1), the user chose read-only access to the source code of the project the chat is about. A project folder holds more
 than source code: `.env` files, keys, and a `.git` folder with old commits and sometimes a token in a remote URL. `--restricted`
 alone lets the chat read all of those.
 

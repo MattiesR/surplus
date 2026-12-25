@@ -25,9 +25,9 @@ def test_stream_rate_limit_event_gives_both_buckets() -> None:
     assert len(events) == 1
     readings = {r.bucket: r for r in parse_rate_limit_event(events[0], TS)}
     assert set(readings) == {"five_hour", "seven_day"}
-    assert readings["five_hour"].used_pct == 45.0
-    assert readings["seven_day"].used_pct == 6.0
-    assert readings["five_hour"].resets_at == datetime.fromtimestamp(1795653000, UTC)
+    assert readings["five_hour"].used_pct == 40.0
+    assert readings["seven_day"].used_pct == 8.0
+    assert readings["five_hour"].resets_at == datetime.fromtimestamp(1795647600, UTC)
 
 
 def test_stream_result_reports_success() -> None:

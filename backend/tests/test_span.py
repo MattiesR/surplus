@@ -61,11 +61,11 @@ def test_estimated_history_ends_cold_start_but_counts_half_for_confidence() -> N
 
 
 def test_span_need_quantiles_for_the_forecast_risk() -> None:
-    """ADR 0025: the user's own weeks on this machine; cautious = busiest, balanced = P75, aggressive = median."""
+    """ADR 0025, with made-up weeks: cautious = busiest, balanced = P75, aggressive = median."""
     from surplus.preferences import RISK_QUANTILE
 
-    weeks = [29.1, 36.1, 18.9, 26.4, 49.6, 48.5, 99.3]
-    assert span_need(weeks, quantile=RISK_QUANTILE["cautious"]) == 99.3
-    assert span_need(weeks, quantile=RISK_QUANTILE["balanced"]) == 49.6  # 6th of 7
-    assert span_need(weeks, quantile=RISK_QUANTILE["aggressive"]) == 36.1  # 4th of 7
+    weeks = [30.0, 35.0, 20.0, 25.0, 55.0, 45.0, 90.0]
+    assert span_need(weeks, quantile=RISK_QUANTILE["cautious"]) == 90.0
+    assert span_need(weeks, quantile=RISK_QUANTILE["balanced"]) == 55.0  # 6th of 7
+    assert span_need(weeks, quantile=RISK_QUANTILE["aggressive"]) == 35.0  # 4th of 7
     assert span_need([10.0], quantile=0.5) is None  # still needs two weeks

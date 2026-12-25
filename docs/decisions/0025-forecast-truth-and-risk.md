@@ -3,11 +3,11 @@
 - Status: accepted · Date: 2026-12-16
 
 ## Context
-With target 100, the week of Dec 9–16 left agents nothing:
-- The plan's `weekly_surplus` was 0 from the reset on Wednesday until Tuesday.
-- At the start of the week the forecast said the user would need **115–120%** of the week. The user actually
-  used about 50%.
-- On Wednesday morning, 49% of the week was still free with only three 5-hour windows before the 20:00 reset.
+With target 100, a normal week after a heavy one left agents nothing:
+- The plan's `weekly_surplus` was 0 from the weekly reset until the last day.
+- At the start of the week the forecast said the user would need **more than 100%** of the week. The user
+  actually used far less.
+- On the last day, a large part of the week was still free with only a few 5-hour windows before the reset.
 
 The user's complaint: room that waits until the end of the week cannot be caught up, because each 5-hour
 window can only move the week so far.
@@ -17,15 +17,15 @@ There were two bugs and one policy behind this.
 1. **The user's share was over-counted.**
    - Between two readings, every manual event added the cost model's estimate, with no ceiling.
    - An unexplained rise during an agent run counted entirely as the user's.
-   - The weekly cost model is low-confidence (R² 0.60) and over-estimates, so the Dec 2–9 week came out at
-     **122%** of the week for the user alone. The bucket itself only reached 99%.
+   - The weekly cost model is low-confidence and over-estimates, so a heavy week came out at **more than
+     100%** of the week for the user alone, which the bucket itself never reached.
 2. **The 5-hour → weekly conversion was the prior.**
    - The plan assumed 1 pp of the 5-hour window costs 0.2 pp of the week.
-   - On this machine, 645 pairs of readings show 1386 pp of 5-hour rises with 191 pp of weekly rises: **0.138**.
-   - The prior overstated how far each window can move the week by 45%. It also turned a weekly surplus into
+   - Paired readings of a real account gave a clearly lower ratio, about **0.14**.
+   - The prior overstated how far each window can move the week by almost half. It also turned a weekly surplus into
      too few 5-hour points, so about a third of any surplus went unspent.
 3. **Policy: the remaining week needs as much as the busiest past week** (ADR 0022, the maximum until 10
-   weeks of history). One deadline week (Dec 2–9, 99%) left the whole next week to the user. By the time the
+   weeks of history). One deadline week that used almost everything left the whole next week to the user. By the time the
    week turned out light, the 5-hour windows left could no longer take the room.
 
 ## Options
@@ -44,8 +44,7 @@ For the policy:
      to their estimates. An under-estimated agent is far likelier than the user on claude.ai at that moment,
      and the live jump detector still catches the latter.
    - Without an agent in the interval, the whole rest stays the user's, as before.
-   - The weekly history after the fix: 29.1, 36.1, 18.9, 26.4, 49.6, 48.5, 99.3, 50.1%. The 99.3% week was
-     really the user: agents spent one 14 pp5 run that week.
+   - After the fix no past week exceeds 100%, and a heavy week that really was the user's stays heavy.
 2. **Measured conversion** (`budget.weekly_per_five_measured`, `observations.paired_rises`).
    - The ratio is the weekly bucket's total rise over the 5-hour bucket's, in intervals where both were read
      at the same moment, within one window and one week.
@@ -63,7 +62,6 @@ For the policy:
    - `balanced`: the 75th-percentile week.
    - `aggressive`: the median week.
 
-   The user chose **balanced**.
 5. **A stress profile, `deadline-weeks`** (`simulator/profiles.STRESS_PROFILES`). It has busy weekdays
    (about 40% of the week), and in about one week in three a deadline fills the last two days before the
    reset (about 90% of that week). It shows the trade-off and is **not** held to 0 incidents, because no
@@ -100,10 +98,10 @@ So balanced pays off mainly in weeks after a heavy one, which is exactly the sit
 from. Its cost is concentrated in deadline weeks.
 
 ## Consequences
-- With `balanced`, a deadline week like Dec 2–9 can run short near the end, because agents will already
+- With `balanced`, a deadline week can run short near the end, because agents will already
   have used part of that week. When a deadline is coming, `surplus pause` keeps the rest of the week for the
   user. It cannot give back what agents already spent.
-- Filling the week also needs work to do. On Dec 16 the plan allowed runs, but there was "nothing to run":
-  most backlog items were `proposed` (they wait for the user's OK), and T-010 waited for review.
-- The live plan now plans with the measured 0.138 instead of 0.2. A surplus therefore becomes about 45% more
+- Filling the week also needs work to do. When every backlog item is `proposed` (it waits for the user's OK) or
+  waits for review, there is "nothing to run", whatever the plan allows.
+- The live plan now plans with the measured ratio instead of 0.2. At 0.14, a surplus becomes about 40% more
   5-hour points, and the windows' real limit shows sooner.

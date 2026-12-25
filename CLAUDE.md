@@ -17,9 +17,9 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Phase 5 built: task selection (ADR 0016), automatic runs (ADR 0017, opt-in via `surplus auto on`, off by
   default), the Inbox (ADR 0018; answers live in decisions.md) and `surplus install` (ADR 0019, systemd user
   service). DoD still needs a week of real unattended running, which the user starts. Phase 6 (Telegram) is in progress.
-- Plan §16 answered (ADR 0015): project model for auto runs, working hours mon-fri 09-18 (`surplus hours`),
+- Plan §16 answered (ADR 0015): project model for auto runs, working hours set by the user (`surplus hours`),
   Telegram for Phase 6, no apt in agent containers.
-- Weekly target (ADR 0021): the user wants the week to end at 100% (`surplus target 100`); above 90 only in
+- Weekly target (ADR 0021): `surplus target 100` lets the week end at 100% (default 90); above 90 only in
   the last 48 h, and the simulator must stay at 0 incidents for target 100. When quiet hours or a holiday close most of
   those, the sweep starts earlier, at most 96 h before the reset (ADR 0047, `planner.sweep_length`).
 - Forecast backtest (ADR 0028): v1 fits store their next 5 h (`forecast` table, kept 8 weeks); a daily backtest scores v1
@@ -47,8 +47,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   (1-4). Parallel runs share one absolute hard stop; the dispatcher stops automatic runs when the plan runs
   out. Target-100 sweep floor is 0.20; the simulator must stay at 0 incidents for 4 runs + while-active.
 - Forecast truth and risk (ADR 0025): the user's share never exceeds a reading's rise; the 5-hour → weekly
-  conversion is measured from paired readings (0.138 here, prior 0.2); `surplus forecast` picks the need quantile
-  (cautious = default; the user chose balanced = P75). `deadline-weeks` is a stress profile, not a 0-incident contract.
+  conversion is measured from paired readings (it can be well below the prior of 0.2); `surplus forecast` picks the need quantile
+  (cautious = default, balanced = P75, aggressive = median). `deadline-weeks` is a stress profile, not a 0-incident contract.
 - Session in progress (ADR 0046, `predictor/session.py`, pure): while the user is active, their pace of the last hour is a
   floor under the forecast for the next 3 h (`PlanInputs.session_pace`). It only lowers agent room. Simulator seeds 19-21 pin it;
   rare incidents (3 in 200 seeds) remain where a session exceeds target 100's 2 pp reserve, also with one run.
@@ -132,13 +132,13 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Conventional commits; small commits per phase step.
 - Never read, copy, log or send subscription tokens; only the official CLI uses them (plan §9.4, `docs/compliance.md`).
 
-## Facts learned on this machine (see `docs/spikes/`)
+## Facts learned on real machines (see `docs/spikes/`)
 - Log dedup key is the global `message.id` (ADR 0001); one response = several identical-usage lines.
 - Primary percent/reset source: the zero-quota `get_usage` control request (ADR 0002). It is marked experimental:
   keep `test_limits.py` contract tests green against recorded fixtures.
 - `rate_limit_event` utilisation is a 0–1 fraction; probe and status line use 0–100.
-- The repo is on an NTFS (`fuseblk`) mount: `chmod` is a no-op there and `sed -i` prints a harmless
-  "preserving permissions" warning. Secrets and the API token live in `~/.config/surplus/` (ext4, 0600).
+- The repo may be on an NTFS (`fuseblk`) mount: `chmod` is a no-op there and `sed -i` prints a harmless
+  "preserving permissions" warning. Secrets and the API token live in `~/.config/surplus/` (0600; keep it on a Linux file system).
 - Ubuntu 24.04 blocks unprivileged user namespaces for `bwrap` (AppArmor) → see ADR 0003.
 - Never `pkill -f`/`pgrep -f` a pattern that also appears in your own command line: it kills the shell running it.
   Stop background servers by PID file.

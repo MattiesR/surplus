@@ -10,9 +10,9 @@ Plan §16 lists questions to answer before Phase 5. The user answered them on 20
    upgrade to Opus for large tasks. The Surplus project itself is set to Opus with high effort (ADR 0008).
 2. **Projects root:** unchanged. New projects go to `~/surplus-projects` (`SURPLUS_PROJECTS_ROOT`), and any
    existing folder can be registered.
-3. **Working hours:** weekdays 09:00-18:00, local time (the system zone unless `SURPLUS_TZ` is set). They are
-   stored as a preference (`setting` table) and can be set from the dashboard, `PUT /api/preferences` or
-   `surplus hours "mon-fri 09:00-18:00"`.
+3. **Working hours:** each user enters their own, in local time (the system zone unless `SURPLUS_TZ` is set). They
+   are stored as a preference (`setting` table) and can be set from the dashboard, `PUT /api/preferences` or, for
+   example, `surplus hours "mon-fri 09:00-18:00"`.
 4. **Phone channel (Phase 6):** Telegram.
 5. **System packages in agent containers:** no. The runner image stays fixed; agents install project
    dependencies with npm/uv as before.

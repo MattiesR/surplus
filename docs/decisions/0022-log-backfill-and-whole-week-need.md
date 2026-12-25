@@ -3,15 +3,14 @@
 - Status: accepted · Date: 2026-11-26 · Closes backlog T-021
 
 ## Context
-On its first day on a real machine, Surplus predicted the user would still use **655%** of the week before
+On a new install, Surplus could predict that the user would still use several times the whole week before
 the reset, so agents got nothing. There were two causes:
-1. **No history.** The forecast learns from percent readings, which only exist since Surplus started (0.3
-   days). In cold start, the busiest moment seen so far was projected onto every day of the week.
+1. **No history.** The forecast learns from percent readings, which only exist since Surplus started. In cold start, the busiest moment seen so far was projected onto every day of the week.
 2. **Summed per-slot P90s.** Even with history, adding up a P90 per 15-minute slot assumes a bursty user has
-   every busy moment in the same week. That gave 128% for six days, while no past week had used more than
-   64%.
+   every busy moment in the same week. That gave more than 100% for the rest of the week, about twice what any
+   past week had used.
 
-Yet the machine had six weeks of Claude Code logs (from 14 Oct, CLI and desktop app), already ingested as
+Yet such a machine often has weeks of Claude Code logs (CLI and desktop app), already ingested as
 token counts.
 
 ## Decision
@@ -38,8 +37,7 @@ token counts.
 ## Evidence
 - The simulator (`make check`) gives 0 user-blocked incidents for all profiles at targets 90 and 100, for
   more seeds, and for the light-to-heavy switch.
-- On the user's machine: history 42.8 days (21.6 for confidence), need for the rest of the week 18.6 (next
-  5 h) + 51.3 (the highest past week), down from 655.
+- On a real install with weeks of logs, the predicted need fell from several times the week to well below 100%.
 
 ## Consequences
 - Logs from other machines and claude.ai use are not in the backfill. Live readings and the jump detector

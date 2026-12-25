@@ -123,7 +123,7 @@ def tool(name: str, **inp: str) -> str:
     )
 
 
-def limits(five: float, week: float, resets_5h: int = 1795653000, resets_7d: int = 1796238000) -> str:
+def limits(five: float, week: float, resets_5h: int = 1795647600, resets_7d: int = 1795939200) -> str:
     return json.dumps(
         {
             "type": "rate_limit_event",

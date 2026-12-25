@@ -200,7 +200,7 @@ def test_recorded_container_stream_parses() -> None:
     for line in (FIXTURES / "runner" / "container_stream.jsonl").read_text().splitlines():
         handle_line(st_, line, TS)
     assert st_.result_subtype == "success" and st_.final_text == "OK"
-    assert st_.readings["five_hour"].used_pct == 45.0
+    assert st_.readings["five_hour"].used_pct == 40.0
 
 
 def test_tool_results_are_clipped() -> None:
