@@ -6997,6 +6997,20 @@
         ],
         "title": "RatingIn"
       },
+      "RebuildOut": {
+        "properties": {
+          "install": {
+            "type": "boolean",
+            "title": "Install",
+            "description": "True \u2192 the npm packages changed too, so `make install` comes first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "install"
+        ],
+        "title": "RebuildOut"
+      },
       "ReorderIn": {
         "properties": {
           "base_hash": {
@@ -8545,6 +8559,17 @@
               }
             ],
             "description": "set when Surplus's own code changed since this server started (ADR 0053)"
+          },
+          "rebuild": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RebuildOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "set when `frontend/` changed after the pages were built: run `make build` (ADR 0056)"
           }
         },
         "type": "object",
@@ -8555,7 +8580,8 @@
           "week_split",
           "resets_fresh",
           "sources",
-          "restart"
+          "restart",
+          "rebuild"
         ],
         "title": "StatusOut"
       },

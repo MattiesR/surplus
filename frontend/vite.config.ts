@@ -1,11 +1,12 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { builtFrom } from "./build/builtFrom.ts";
 
 const backend = "http://127.0.0.1:8765";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), builtFrom()],
   build: { outDir: "../backend/surplus/static", emptyOutDir: true },
   server: {
     port: 5173,
@@ -14,5 +15,5 @@ export default defineConfig({
       "/favicon.svg": { target: backend, changeOrigin: true },
     },
   },
-  test: { environment: "jsdom", include: ["src/**/*.test.ts?(x)"] },
+  test: { environment: "jsdom", include: ["{src,build}/**/*.test.ts?(x)"] },
 });

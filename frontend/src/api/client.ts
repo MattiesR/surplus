@@ -5,6 +5,7 @@ import type { components } from "./schema";
 type S = components["schemas"];
 export type Status = S["StatusOut"];
 export type Restart = NonNullable<Status["restart"]>;
+export type Rebuild = NonNullable<Status["rebuild"]>;
 export type Bucket = S["BucketOut"];
 export type SeriesPoint = S["SeriesPointOut"];
 export type Source = S["SourceOut"];
