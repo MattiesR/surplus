@@ -49,3 +49,5 @@ the `rate_limit_event`s in the run's own stream.
 - If the user wants their spend not to shorten the agent's run (raise the agent's stop by the manual spend
   since it started, up to the user's reserved room), that is a follow-up. It spends more of the window, so
   it is not done without the user's say.
+- Every run, automatic or started by hand, that goes on next to an active user is marked (T-023, `run.kept_going_at`): the first
+  sign of activity since its agent started. The run page and the dashboard show it; no decision reads it.

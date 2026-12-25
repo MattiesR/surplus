@@ -1,0 +1,41 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { api, type RunDetail } from "../api/client";
+import { RunDetailPage } from "./RunDetail";
+
+async function show(run: Partial<RunDetail>) {
+  vi.spyOn(api, "run").mockResolvedValue({
+    id: 7, name: "r7", project_id: "demo", state: "awaiting_feedback", resolution: null, trigger: "auto", mode: "work",
+    max_turns: 10, commits: 0, kept_going_at: null, ...run,
+  } as RunDetail);
+  vi.spyOn(api, "runLog").mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RunDetailPage id={7} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("heading", { name: /Run r7/ });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const at = new Date(Date.now() - 5 * 60_000).toISOString();
+
+it("says that an ended run kept going while you worked", async () => {
+  await show({ kept_going_at: at });
+  expect(screen.getByText(/Kept going while you worked/).textContent).toContain("first seen active 5 min ago");
+});
+
+it("uses the present tense while the agent works", async () => {
+  await show({ state: "running", kept_going_at: at });
+  expect(screen.getByText(/Keeps going while you work/)).toBeTruthy();
+});
+
+it("says nothing about a run you did not work next to", async () => {
+  await show({});
+  expect(screen.queryByText(/going while you work/)).toBeNull();
+});

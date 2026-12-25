@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from surplus.predictor.activity import Activity
 from surplus.runner.state import ExitReason
@@ -40,6 +41,7 @@ PLAN_EMPTY = "the plan has no room left for agents in this 5-hour window"
 class ActiveRun:
     id: int
     trigger: str  # "manual" | "auto"
+    working_since: datetime | None = None  # when its agent started; None: it does not work now
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,21 @@ def guard(
     share = "" if not active else f", {room:.1f} for a run next to {len(active)} running"
     return GuardDecision(
         (), True, note + f"{allowed_now:.1f} pp of the 5-hour window allowed now{share}", room
+    )
+
+
+def kept_going(activity: Activity, active: Sequence[ActiveRun], stops: Sequence[Stop]) -> tuple[int, ...]:
+    """The runs, started by hand or automatically, whose agent works on while the user works too (T-023).
+
+    Use from before a run started does not count: the user stays "active" for a while after it."""
+    seen = activity.last_seen
+    if not activity.active or seen is None:
+        return ()
+    stopped = {s.run_id for s in stops}
+    return tuple(
+        r.id
+        for r in active
+        if r.working_since is not None and seen >= r.working_since and r.id not in stopped
     )
 
 

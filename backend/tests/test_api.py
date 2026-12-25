@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +11,7 @@ from surplus.api.auth import CSRF_COOKIE, CSRF_HEADER, load_or_create_token
 from surplus.clock import FakeClock
 from surplus.collector.limits import parse_get_usage
 from surplus.config import Paths, Settings
+from surplus.db.models import RunRow
 from surplus.domain.models import UsageSnapshot
 
 from conftest import assistant_line, load_fixture
@@ -149,6 +150,41 @@ def test_run_while_active_and_parallel_runs_via_api(authed: TestClient) -> None:
     assert authed.get("/api/control").json()["parallel_runs"] == 3
     for bad in (0, 5):
         assert authed.post("/api/control/parallel", json={"runs": bad}, headers=h).status_code == 422
+
+
+def test_control_lists_runs_that_kept_going_while_the_user_worked(
+    authed: TestClient, clock: FakeClock
+) -> None:
+    assert authed.get("/api/control").json()["kept_going"] == []
+    now = clock.now()
+
+    def row(task: str, ended: timedelta, seen: datetime | None) -> RunRow:
+        return RunRow(
+            project_id="demo",
+            task_id=task,
+            task_title="Add x",
+            state="awaiting_feedback",
+            model="opus",
+            max_turns=10,
+            created_at=now - ended,
+            ended_at=now - ended,
+            updated_at=now,
+            kept_going_at=seen,
+        )
+
+    seen = now - timedelta(hours=26)
+    with authed.app.state.runs.sm.begin() as s:  # type: ignore[attr-defined]
+        s.add_all(
+            [
+                row("T-001", timedelta(hours=25), seen),  # ended too long ago
+                row("T-002", timedelta(hours=23), seen),
+                row("T-003", timedelta(hours=1), None),  # the user did not work next to it
+            ]
+        )
+    (kept,) = authed.get("/api/control").json()["kept_going"]
+    assert (kept["name"], kept["task_id"], kept["state"]) == ("r2", "T-002", "awaiting_feedback")
+    assert authed.get("/api/runs/2").json()["kept_going_at"] == kept["kept_going_at"]
+    assert authed.get("/api/runs/3").json()["kept_going_at"] is None
 
 
 def test_reset_message_switch_via_api(authed: TestClient) -> None:

@@ -34,6 +34,7 @@ from surplus.optimizer.guard_rails import (
     GuardDecision,
     breaker_trips,
     guard,
+    kept_going,
 )
 from surplus.optimizer.quiet import Holiday, ModeState, check_modes
 from surplus.optimizer.selection import Candidate, Idle, Selection, idle, select_task
@@ -115,7 +116,10 @@ class Dispatcher:
             quiet = preferences.get_quiet_hours(session)
             holiday = preferences.get_holiday(session, now)
         modes = check_modes(now, self.collector.settings.tz(), quiet, holiday)
-        active = [ActiveRun(r.id, r.trigger) for r in self.runs.active_runs()]
+        active = [
+            ActiveRun(r.id, r.trigger, r.started_at if r.state == RunState.RUNNING.value else None)
+            for r in self.runs.active_runs()
+        ]
         fresh = self.runs.resets_fresh()
         allowed: float | None = None
         week_cap: float | None = None
@@ -151,6 +155,9 @@ class Dispatcher:
                 log.info("dispatcher.stop", run=stop.run_id, reason=stop.reason.value, detail=stop.detail)
             except RunActionError:
                 pass  # it ended or is already wrapping up
+        if activity.last_seen is not None:
+            for run_id in kept_going(activity, active, decision.stops):
+                self.runs.mark_kept_going(run_id, activity.last_seen)
         self._check_breakers()
         started: RunRow | None = None
         if not decision.auto_start or allowed is None:

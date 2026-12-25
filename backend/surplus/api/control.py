@@ -15,6 +15,7 @@ from surplus.domain.events import Event
 from surplus.optimizer import control
 from surplus.optimizer.budget import MIN_WEEKLY_TARGET
 from surplus.optimizer.quiet import holiday_from_dates
+from surplus.runner.service import run_name
 
 router = APIRouter(prefix="/api", tags=["control"])
 log = structlog.get_logger(__name__)
@@ -28,6 +29,21 @@ class WaitingOut(BaseModel):
     proposed: int = Field(description="tasks an agent proposed that you have not accepted yet")
     review_runs: list[int] = Field(description="runs awaiting review that hold a task back, oldest first")
     proposed_projects: list[str] = Field(description="projects with proposed tasks")
+
+
+KEPT_GOING_FOR = timedelta(hours=24)  # how long after its end the dashboard still shows such a run
+
+
+class KeptGoingOut(BaseModel):
+    """A run that kept going while the user worked (T-023)."""
+
+    id: int
+    name: str
+    task_id: str | None
+    task_title: str | None
+    state: str
+    resolution: str | None
+    kept_going_at: datetime = Field(description="when you were first seen working during this run")
 
 
 class ControlOut(BaseModel):
@@ -63,6 +79,9 @@ class ControlOut(BaseModel):
     holiday_now: bool
     modes_block: str | None = Field(description="why quiet hours or holiday mode block automatic runs now")
     timezone: str
+    kept_going: list[KeptGoingOut] = Field(
+        description="runs that kept going while you worked, active or ended in the last 24 h; newest first"
+    )
     waiting: WaitingOut | None = Field(
         default=None,
         description="set only when automatic runs could start but are idle because they wait on you",
@@ -119,8 +138,25 @@ def _out(d: Dispatcher) -> ControlOut:
         holiday_now=bool(modes and modes.holiday_now),
         modes_block=modes.blocked if modes else None,
         timezone=str(getattr(tz, "key", tz)),
+        kept_going=_kept_going(d),
         waiting=_waiting(st.waiting),
     )
+
+
+def _kept_going(d: Dispatcher) -> list[KeptGoingOut]:
+    return [
+        KeptGoingOut(
+            id=r.id,
+            name=run_name(r.id),
+            task_id=r.task_id,
+            task_title=r.task_title,
+            state=r.state,
+            resolution=r.resolution,
+            kept_going_at=r.kept_going_at,
+        )
+        for r in d.runs.kept_going(d.clock.now() - KEPT_GOING_FOR)
+        if r.kept_going_at is not None
+    ]
 
 
 def _waiting(w: Waiting | None) -> WaitingOut | None:

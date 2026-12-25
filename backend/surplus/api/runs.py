@@ -64,6 +64,9 @@ class RunOut(BaseModel):
     )
     can_continue: bool = Field(description="Stopped by its cap, turns or time; the user may let it continue")
     rating: Rating | None = Field(description="What you thought of it")
+    kept_going_at: datetime | None = Field(
+        description="When you were first seen working while this run kept going; null: never"
+    )
     created_at: datetime
     started_at: datetime | None
     ended_at: datetime | None
@@ -155,6 +158,7 @@ def _out(row: RunRow) -> RunOut:
         mode=row.mode,
         can_continue=can_continue(row),
         rating=as_rating(row.rating),
+        kept_going_at=row.kept_going_at,
         created_at=row.created_at,
         started_at=row.started_at,
         ended_at=row.ended_at,

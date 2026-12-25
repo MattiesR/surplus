@@ -16,6 +16,7 @@ from test_runner_service import Env, env, git_identity, hello_agent, run_to_end 
 from typer.testing import CliRunner
 
 from surplus import preferences
+from surplus.clock import FakeClock
 from surplus.collector.service import Collector
 from surplus.config import Paths, Settings
 from surplus.db.models import RunRow, SettingRow
@@ -499,6 +500,8 @@ async def test_control_api_carries_the_waiting_counts(sm: sessionmaker[Session])
         sm=sm,
         status=DispatcherStatus(waiting=Waiting(1, 2, 3, (7,), ("demo",))),
         collector=SimpleNamespace(settings=Settings()),
+        clock=FakeClock(datetime(2026, 11, 25, 12, tzinfo=UTC)),
+        runs=SimpleNamespace(kept_going=lambda since: []),
     )
     out = _out(d).model_dump()  # type: ignore[arg-type]
     assert out["waiting"] == {

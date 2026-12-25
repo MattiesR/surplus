@@ -4755,6 +4755,14 @@
             "type": "string",
             "title": "Timezone"
           },
+          "kept_going": {
+            "items": {
+              "$ref": "#/components/schemas/KeptGoingOut"
+            },
+            "type": "array",
+            "title": "Kept Going",
+            "description": "runs that kept going while you worked, active or ended in the last 24 h; newest first"
+          },
           "waiting": {
             "anyOf": [
               {
@@ -4797,7 +4805,8 @@
           "holiday_allow_runs",
           "holiday_now",
           "modes_block",
-          "timezone"
+          "timezone",
+          "kept_going"
         ],
         "title": "ControlOut"
       },
@@ -5582,6 +5591,73 @@
           "projects"
         ],
         "title": "InsightsOut"
+      },
+      "KeptGoingOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Title"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "kept_going_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Kept Going At",
+            "description": "when you were first seen working during this run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "task_id",
+          "task_title",
+          "state",
+          "resolution",
+          "kept_going_at"
+        ],
+        "title": "KeptGoingOut",
+        "description": "A run that kept going while the user worked (T-023)."
       },
       "LogEntryOut": {
         "properties": {
@@ -7321,6 +7397,19 @@
             "title": "Rating",
             "description": "What you thought of it"
           },
+          "kept_going_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Going At",
+            "description": "When you were first seen working while this run kept going; null: never"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7419,6 +7508,7 @@
           "mode",
           "can_continue",
           "rating",
+          "kept_going_at",
           "created_at",
           "started_at",
           "ended_at",
@@ -7751,6 +7841,19 @@
             "title": "Rating",
             "description": "What you thought of it"
           },
+          "kept_going_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Going At",
+            "description": "When you were first seen working while this run kept going; null: never"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7812,6 +7915,7 @@
           "mode",
           "can_continue",
           "rating",
+          "kept_going_at",
           "created_at",
           "started_at",
           "ended_at"
