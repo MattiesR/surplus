@@ -305,6 +305,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/media/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run Media
+         * @description A file the run handed over, by the `file` name in its report. HTML and SVG come with a CSP sandbox: no
+         *     access to the dashboard's origin, and none to the network. Scripts in HTML only run in a frame of the
+         *     dashboard. Supports Range requests, for video.
+         */
+        get: operations["run_media_api_runs__run_id__media__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/preflight": {
         parameters: {
             query?: never;
@@ -2199,6 +2221,24 @@ export interface components {
             /** Used Pct */
             used_pct: number;
         };
+        /**
+         * Media
+         * @description A file handed over with the run (ADR 0056). In a finished run's report, `file` is its stored name.
+         */
+        Media: {
+            /** File */
+            file: string;
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /**
+             * Option
+             * @description The option of the question it belongs to, if one
+             */
+            option?: string | null;
+        };
         /** NearTermOut */
         NearTermOut: {
             /** Bucket */
@@ -2962,6 +3002,8 @@ export interface components {
             questions?: components["schemas"]["surplus__runner__report__Question"][];
             /** Next Suggestions */
             next_suggestions?: components["schemas"]["Suggestion"][];
+            /** Media */
+            media?: components["schemas"]["Media"][];
         };
         /** ScoreOut */
         ScoreOut: {
@@ -3457,6 +3499,8 @@ export interface components {
             options?: string[];
             /** Recommended */
             recommended?: string | null;
+            /** Media */
+            media?: components["schemas"]["Media"][];
         };
     };
     responses: never;
@@ -4475,6 +4519,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiffOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+        };
+    };
+    run_media_api_runs__run_id__media__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
+                    "image/gif": unknown;
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                    "image/webp": unknown;
+                    "text/html": unknown;
+                    "video/mp4": unknown;
+                    "video/webm": unknown;
                 };
             };
             /** @description Not Found */

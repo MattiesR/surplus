@@ -7,11 +7,13 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from surplus.db.models import RunRow
 from surplus.projects.service import NotFoundError
 from surplus.runner.container import image_problem
+from surplus.runner.media import MEDIA_TYPES, response_headers
 from surplus.runner.report import RunReport
 from surplus.runner.service import (
     PreflightError,
@@ -226,6 +228,27 @@ def run_diff(request: Request, run_id: int) -> DiffOut:
     except NotFoundError:
         raise HTTPException(404, "the project is gone") from None
     return DiffOut(text=text, truncated=truncated)
+
+
+@router.get(
+    "/runs/{run_id}/media/{name}",
+    response_class=FileResponse,
+    responses={**ERRORS, 200: {"content": {t.split(";")[0]: {} for t in sorted(set(MEDIA_TYPES.values()))}}},
+)
+def run_media(request: Request, run_id: int, name: str) -> FileResponse:
+    """A file the run handed over, by the `file` name in its report. HTML and SVG come with a CSP sandbox: no
+    access to the dashboard's origin, and none to the network. Scripts in HTML only run in a frame of the
+    dashboard. Supports Range requests, for video."""
+    svc = _svc(request)
+    _get(svc, run_id)
+    try:
+        path = svc.media_file(run_id, name)
+    except NotFoundError:
+        raise HTTPException(404, "the project is gone") from None
+    if path is None:
+        raise HTTPException(404, "no such file in this run")
+    framed = request.headers.get("sec-fetch-dest") == "iframe"
+    return FileResponse(path, media_type=MEDIA_TYPES[path.suffix], headers=response_headers(name, framed))
 
 
 @router.post("/runs/preflight", responses=ERRORS)

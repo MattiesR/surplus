@@ -63,6 +63,7 @@ from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
 from surplus.runner.container import ContainerRuntime, PodmanRuntime
+from surplus.runner.media import DASHBOARD_CSP
 from surplus.runner.service import RunService
 from surplus.secrets import (
     CALENDAR_URL,
@@ -425,10 +426,12 @@ def create_app(
             raise HTTPException(404)
         candidate = (STATIC_DIR / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(STATIC_DIR):
-            return FileResponse(candidate)
+            headers = {"Content-Security-Policy": DASHBOARD_CSP} if candidate.suffix == ".html" else None
+            return FileResponse(candidate, headers=headers)
         index = STATIC_DIR / "index.html"
         if index.is_file():
-            return FileResponse(index)
+            # Files from agents are shown in frames; those must not go to other addresses (ADR 0056).
+            return FileResponse(index, headers={"Content-Security-Policy": DASHBOARD_CSP})
         return Response("Frontend not built. Run `make build`.", media_type="text/plain", status_code=503)
 
     return app

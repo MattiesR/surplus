@@ -51,6 +51,8 @@ def test_cannot_write_outside_workspace_except_tmp(box: RunBox) -> None:
     assert box.sh("echo x > /tmp/ok && echo x > /workspace/ok.txt").returncode == 0
     assert (box.workspace / "ok.txt").exists()  # the clone, not the user's project
     assert not (box.project / "ok.txt").exists()
+    assert box.sh("echo x > /media/ok.txt").returncode == 0
+    assert (box.media / "ok.txt").exists() and not (box.workspace / "media").exists()
 
 
 def test_cannot_read_ssh_keys_or_claude_credentials(box: RunBox) -> None:
@@ -67,8 +69,8 @@ def test_cannot_read_ssh_keys_or_claude_credentials(box: RunBox) -> None:
 def test_only_expected_host_mounts(box: RunBox) -> None:
     mounts = box.sh("cat /proc/self/mountinfo").stdout
     targets = {line.split()[4] for line in mounts.splitlines()}
-    host_binds = {t for t in targets if t in {"/workspace", "/cfg", "/usr/local/bin/claude"}}
-    assert host_binds == {"/workspace", "/cfg", "/usr/local/bin/claude"}
+    host_binds = {t for t in targets if t in {"/workspace", "/cfg", "/media", "/usr/local/bin/claude"}}
+    assert host_binds == {"/workspace", "/cfg", "/media", "/usr/local/bin/claude"}
     for forbidden in (str(HOME), "/run/user", "/var/run/docker.sock", "/run/podman"):
         assert not any(t == forbidden or t.startswith(forbidden + "/") for t in targets), forbidden
     cli = next(line.split() for line in mounts.splitlines() if line.split()[4] == "/usr/local/bin/claude")
