@@ -1,4 +1,6 @@
-"""Contract tests against formats recorded on 2026-11-25 (spike 2; ids and values are made up). If the CLI changes them, these fail first."""
+"""Contract tests against formats recorded on 2026-11-25 (spike 2). If the CLI changes them, these fail first.
+
+The ids and values are made up (see fixtures/README.md)."""
 
 from __future__ import annotations
 

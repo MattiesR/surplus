@@ -377,7 +377,7 @@ async def test_idle_alert_only_when_the_user_can_help_and_at_most_every_six_hour
     env: Env, paths: Paths
 ) -> None:
     bot, api, _, _ = make_bot(env, paths)
-    data = {"allowed_now": 17.7, "review": 3, "answer": 0, "proposed": 17, "user_can_unblock": True}
+    data = {"allowed_now": 12.5, "review": 2, "answer": 0, "proposed": 5, "user_can_unblock": True}
     await bot.on_event(api, Event("dispatcher.idle", data))  # not paired: silent
     assert api.sent == []
     pair(env)

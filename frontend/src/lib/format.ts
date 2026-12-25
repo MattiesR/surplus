@@ -11,7 +11,7 @@ export function countdown(target: Date, now: Date): string {
   return `${m}m`;
 }
 
-/** Local weekday + time, e.g. "Thu 01:30". */
+/** Local weekday + time, e.g. "Mon 14:00". */
 export function localReset(target: Date, locale?: string): string {
   const day = target.toLocaleDateString(locale, { weekday: "short" });
   const time = target.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });

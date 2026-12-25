@@ -5,7 +5,8 @@
 ## Context
 On a new install, Surplus could predict that the user would still use several times the whole week before
 the reset, so agents got nothing. There were two causes:
-1. **No history.** The forecast learns from percent readings, which only exist since Surplus started. In cold start, the busiest moment seen so far was projected onto every day of the week.
+1. **No history.** The forecast learns from percent readings, which only exist since Surplus started. In cold start,
+   the busiest moment seen so far was projected onto every day of the week.
 2. **Summed per-slot P90s.** Even with history, adding up a P90 per 15-minute slot assumes a bursty user has
    every busy moment in the same week. That gave more than 100% for the rest of the week, about twice what any
    past week had used.

@@ -140,7 +140,7 @@ def test_timezone_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
 
     from surplus.config import resolve_timezone
 
-    assert resolve_timezone("Europe/Brussels") == ZoneInfo("Europe/Brussels")
+    assert resolve_timezone("Europe/Berlin") == ZoneInfo("Europe/Berlin")
     monkeypatch.setenv("TZ", "America/New_York")
     assert resolve_timezone("") == ZoneInfo("America/New_York")
     assert resolve_timezone("Not/AZone") == ZoneInfo("America/New_York")  # bad name: fall through

@@ -19,7 +19,7 @@ def _own_data_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_unit_text_and_no_secrets() -> None:
     env = {
-        "SURPLUS_TZ": "Europe/Brussels",
+        "SURPLUS_TZ": "Europe/Berlin",
         "SURPLUS_EGRESS_ALLOW": "api.anthropic.com,pypi.org",
         "CLAUDE_CODE_OAUTH_TOKEN": "sk-secret",
         "SURPLUS_API_TOKEN": "nope",
@@ -27,7 +27,7 @@ def test_unit_text_and_no_secrets() -> None:
     }
     text = inst.render_unit(Path("/opt/s p/bin/surplus"), Path("/repo"), "/usr/bin:/bin", env, 8765)
     assert "ExecStart='/opt/s p/bin/surplus' serve --host 127.0.0.1 --port 8765" in text
-    assert 'Environment=SURPLUS_TZ="Europe/Brussels"' in text
+    assert 'Environment=SURPLUS_TZ="Europe/Berlin"' in text
     assert 'Environment=SURPLUS_EGRESS_ALLOW="api.anthropic.com,pypi.org"' in text
     assert "sk-secret" not in text and "SURPLUS_API_TOKEN" not in text and "HOME" not in text
     assert "Environment=SURPLUS_SERVICE=1" in text and "UMask=0077" in text
