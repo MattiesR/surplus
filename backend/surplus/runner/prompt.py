@@ -43,6 +43,13 @@ REPORT_EXAMPLE = {
 }
 
 
+# A file name, not a bare extension or a pattern: "docs/demo.mp4" counts; ".mp4", "*.mp4" and "demo.mp4.py"
+# do not.
+_VIDEO_RE = re.compile(
+    r"""[^\s./*(,`"']\.(?:mp4|m4v|mov|webm|mkv|avi|mpe?g|ogv|wmv)(?![\w/]|\.\w)""", re.IGNORECASE
+)
+
+
 @dataclass(frozen=True)
 class RunPrompt:
     prompt: str
@@ -60,6 +67,11 @@ def decision_lines(decisions: list[Decision], task_id: str) -> list[str]:
     related = [d for d in decisions if task_id in d.heading or task_id in d.body]
     rest = [d for d in reversed(decisions) if d not in related]
     return [line(d) for d in [*related, *rest][:MAX_DECISIONS]]
+
+
+def names_video(task: BacklogItem) -> bool:
+    """Whether the task's own text names a video file; tasks have no list of reference files (ADR 0052)."""
+    return any(_VIDEO_RE.search(text) for text in (task.title, task.acceptance or "", *task.notes))
 
 
 _SUMMARY_RE = re.compile(r"^## Summary\s*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
@@ -96,6 +108,7 @@ def compose(
         decisions=decision_lines(decisions, task.id),
         recent_runs=[run_summary(n, t) for n, t in recent_runs[:MAX_RECENT_RUNS]],
         split=split,
+        has_video=names_video(task),
     )
     rules = _env.get_template("rules.md.j2").render(
         branch=branch,

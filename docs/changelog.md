@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — agents know how to look at a video (T-160) · 2026-12-25
+
+**Added**
+- When a task names a video file in its title, acceptance or notes (for example `docs/demo.mp4`), the run prompt explains how to look at
+  it: one overview image of 12 frames first, then single frames where detail is needed (ADR 0052). Other prompts do not change.
+- If the video or ffmpeg is missing, or the sound matters, the agent says so in its report and does not guess.
+
+Restart Surplus to use it. Agents need the image with ffmpeg: run `surplus runner build` if you have not since T-139.
+
+**Known**
+- The video must be committed in the project, or be a link that ends in a video file name. Tasks have no list of reference files yet.
+
 ## Unreleased — ready to decide on open source (T-155) · 2026-12-25
 
 **Added**
