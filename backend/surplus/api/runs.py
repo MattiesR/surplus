@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from surplus.cleanup import KEEP
 from surplus.db.models import RunRow
 from surplus.projects.service import NotFoundError
 from surplus.runner.container import image_problem
@@ -246,7 +247,7 @@ def run_media(request: Request, run_id: int, name: str) -> FileResponse:
     except NotFoundError:
         raise HTTPException(404, "the project is gone") from None
     if path is None:
-        raise HTTPException(404, "no such file in this run")
+        raise HTTPException(404, f"no such file in this run (files are deleted after {KEEP.days} days)")
     framed = request.headers.get("sec-fetch-dest") == "iframe"
     return FileResponse(path, media_type=MEDIA_TYPES[path.suffix], headers=response_headers(name, framed))
 

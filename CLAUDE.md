@@ -86,6 +86,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - Files from a run (ADR 0056): agents save them in `/media` and list them in the report; `runner/media.py` copies the listed ones to
   `.surplus/runs/media/r<id>/`, and `/api/runs/{id}/media/{name}` serves them. Treat them as hostile: never follow links, never serve HTML/SVG
   without their CSP, show HTML only in an `<iframe sandbox="allow-scripts">`, and keep `frame-src 'self'` on the dashboard page.
+  Cleanup (ADR 0058, `cleanup.py`): deleted 90 days after a finished run's last change (`run.updated_at`), never while a question is open.
 - Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
   server; a template change needs a restart.
 - Videos in tasks (ADR 0052): `prompt.names_video` looks for a video file name in the task's title, acceptance and notes; only then

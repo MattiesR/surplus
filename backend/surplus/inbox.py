@@ -133,6 +133,19 @@ class Inbox:
                 )
         return out
 
+    def waits_for_answer(self, row: RunRow) -> bool:
+        """Whether a question of this run is still open, however old it is. True when that cannot be told."""
+        if row.report_json is None:
+            return False
+        try:
+            questions = RunReport.model_validate_json(row.report_json).questions
+        except ValidationError:
+            return True
+        if not questions:
+            return False
+        got = self._decisions(row.project_id)
+        return got is None or not {(row.id, q.id) for q in questions} <= answered_refs(got[1])
+
     def by_task(self) -> dict[tuple[str, str], TaskQuestions]:
         """For task selection: does a task wait for an answer, and when was it last answered?"""
         pending = {(q.project_id, q.task_id) for q in self.pending() if q.task_id}
