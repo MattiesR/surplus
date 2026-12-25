@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — reference files for a project or a task (T-133) · 2026-12-25
+
+**Added**
+- Images (png, jpg, webp, gif), PDF, video (mp4, webm, mov) and text (txt, md) can be stored for a whole project, in `.surplus/references/`, or
+  for one task, in `.surplus/references/T-012/`, each with an optional note on what to use it for. You can also copy files into these
+  folders yourself: they are listed too, and one that cannot be used is listed with the reason (ADR 0057).
+- API: `GET` and `POST /api/projects/{id}/references`, `GET` and `DELETE …/references/{name}`, `PUT …/references/{name}/note`.
+- Limits: 50 MB for an image or PDF, 200 MB for a video, 2 MB for text, and 1 GB per project.
+- Git ignores these files, also in projects that track `.surplus/`.
+
+**Changed**
+- A new task never gets the number of a deleted task that still has reference files.
+
+Restart Surplus to use it.
+
+**Known**
+- The dashboard has no page for these files yet, and agents do not get them yet.
+
 ## Unreleased — agents can hand over images, HTML and video (T-134) · 2026-12-25
 
 **Added**
