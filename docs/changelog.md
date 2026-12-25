@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — a guide for beta testers (T-146) · 2026-12-25
+
+**Added**
+- `docs/beta.md` takes a tester from a fresh copy to a first reviewed run. It covers the requirements, what uses the subscription, the
+  token risk (ADR 0007), pausing, removing Surplus and the known limits. It says that testers use their own subscription and should
+  check its terms first.
+- A test lets the real CLI parse every `surplus` command in the guide, so a renamed command or option fails `make check`.
+
+**Fixed**
+- The README said that a run stops when you become active. Since ADR 0038 only new automatic runs wait; running ones keep to
+  their hard stops.
+
 ## Unreleased — a merge into Surplus no longer breaks runs until the restart (T-171) · 2026-12-25
 
 **Fixed**
