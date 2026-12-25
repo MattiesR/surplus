@@ -4,8 +4,9 @@ Every run gets its own container:
 - rootless Podman, `--userns=keep-id` (the agent is the host user's uid, never root), read-only root fs,
   `--cap-drop=all`, `no-new-privileges`, memory/CPU/pids caps, and a `sleep` entrypoint that ends the
   container by itself if Surplus dies;
-- mounts: the run's git clone at /workspace (rw), the run's own Claude config dir (rw) and the host's Claude
-  CLI binary (ro). Nothing else from the host: no home, no `~/.claude`, no sockets;
+- mounts: the run's git clone at /workspace (rw), the run's own Claude config dir (rw), its folder for files
+  to hand over at /media (rw, ADR 0056) and the host's Claude CLI binary (ro). Nothing else from the host: no
+  home, no `~/.claude`, no sockets;
 - network: the internal `surplus-agents` network only; the `surplus-egress` proxy is the only way out.
 
 Secrets: only `CLAUDE_CODE_OAUTH_TOKEN`, and only for the `claude` exec. It is passed as `-e NAME` (no value),
@@ -42,6 +43,7 @@ RUN_LABEL = "org.surplus.run"
 INSTANCE_LABEL = "org.surplus.instance"
 WORKSPACE = "/workspace"
 CLAUDE_CONFIG = "/cfg"
+MEDIA = "/media"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 - a variable name, not a secret
 
 # Fixed, non-secret environment for every run container.
@@ -74,6 +76,7 @@ class RunContainerSpec:
     image: str
     workspace: Path
     claude_config: Path
+    media: Path
     claude_bin: Path
     lifetime_seconds: int
     memory: str = "4g"
@@ -208,6 +211,8 @@ def run_args(spec: RunContainerSpec) -> list[str]:
         f"{spec.workspace}:{WORKSPACE}:rw",
         "--volume",
         f"{spec.claude_config}:{CLAUDE_CONFIG}:rw",
+        "--volume",
+        f"{spec.media}:{MEDIA}:rw",
         "--volume",
         f"{spec.claude_bin}:/usr/local/bin/claude:ro",
         "--workdir",

@@ -1347,6 +1347,82 @@
         }
       }
     },
+    "/api/runs/{run_id}/media/{name}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Run Media",
+        "description": "A file the run handed over, by the `file` name in its report. HTML and SVG come with a CSP sandbox: no\naccess to the dashboard's origin, and none to the network. Scripts in HTML only run in a frame of the\ndashboard. Supports Range requests, for video.",
+        "operationId": "run_media_api_runs__run_id__media__name__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/pdf": {},
+              "image/gif": {},
+              "image/jpeg": {},
+              "image/png": {},
+              "image/svg+xml": {},
+              "image/webp": {},
+              "text/html": {},
+              "video/mp4": {},
+              "video/webm": {}
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/api/runs/preflight": {
       "post": {
         "tags": [
@@ -5734,6 +5810,37 @@
         ],
         "title": "ManualReadingIn"
       },
+      "Media": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption",
+            "default": ""
+          },
+          "option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option",
+            "description": "The option of the question it belongs to, if one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Media",
+        "description": "A file handed over with the run (ADR 0056). In a finished run's report, `file` is its stored name."
+      },
       "NearTermOut": {
         "properties": {
           "bucket": {
@@ -8000,6 +8107,13 @@
             "type": "array",
             "maxItems": 10,
             "title": "Next Suggestions"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "type": "array",
+            "title": "Media"
           }
         },
         "type": "object",
@@ -9354,6 +9468,13 @@
               }
             ],
             "title": "Recommended"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "type": "array",
+            "title": "Media"
           }
         },
         "type": "object",

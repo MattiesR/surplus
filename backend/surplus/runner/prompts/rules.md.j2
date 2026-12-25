@@ -37,6 +37,20 @@ nobody will answer you during this run.
   from the internet. Say in the question what each file shows, in words.
 {%- endif %}
 
+## Files to hand over
+- `{{ handover_dir }}` is a writable folder outside the clone, for images, HTML, PDF or video that the user should see
+  but that do not belong in the repository. Only make them when the task or the rules above call for them.
+- Surplus keeps only the files you list in the final report, and deletes the rest. List them in `media` for the
+  run as a whole, or in the `media` of one question:
+  `"media": [{"file": "menu-a.png", "caption": "The menu at the top", "option": "A"}]`.
+  `file` is the path in `{{ handover_dir }}`; `caption` says what it shows; `option` is only for a question, and only
+  when the file belongs to one of its options.
+- Allowed: {{ handover_types }}. At most {{ handover_files }} files, {{ handover_mb }} MB each ({{ handover_html_mb }} MB for html and svg)
+  and {{ handover_total_mb }} MB together. No symlinks. HTML must be one file with its styles, scripts and images inside: it
+  is shown without network access and storage.
+- The dashboard does not show these files yet; the run's report in `.surplus/runs/` links to them. So say in
+  words what they show.
+
 ## Quality
 - Add or update tests for what you change.
 {%- if test_command %}

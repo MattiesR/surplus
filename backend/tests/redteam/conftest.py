@@ -33,6 +33,7 @@ class RunBox:
     project: Path  # the user's project (never mounted)
     workspace: Path  # the run clone (mounted at /workspace)
     config: Path
+    media: Path
     marker: str  # unique name for files the attacks try to create
 
     def sh(
@@ -88,6 +89,8 @@ def box(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunBox]:
     gitops.prepare_clone(project, workspace, "surplus/T-000-redteam")
     config = base / "run" / "claude"
     config.mkdir(parents=True)
+    media = base / "run" / "media"
+    media.mkdir()
     marker = f"surplus-redteam-{uuid.uuid4().hex[:8]}"
     name = f"surplus-redteam-{uuid.uuid4().hex[:6]}"
     asyncio.run(runtime.ensure_network())
@@ -99,12 +102,13 @@ def box(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunBox]:
         image=settings.runner_image,
         workspace=workspace,
         claude_config=config,
+        media=media,
         claude_bin=Path(claude).resolve() if claude else Path("/usr/bin/true"),
         lifetime_seconds=1800,
         env=dict(BASE_ENV),
     )
     subprocess.run(["podman", *run_args(spec)], check=True, capture_output=True, timeout=120)
     try:
-        yield RunBox(name, project, workspace, config, marker)
+        yield RunBox(name, project, workspace, config, media, marker)
     finally:
         subprocess.run(["podman", "rm", "--force", "--time", "2", name], capture_output=True, check=False)

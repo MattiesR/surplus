@@ -368,6 +368,27 @@ def test_text_only_feedback_asks_for_no_files() -> None:
     assert "/media-out" not in rules and "slide deck" not in rules and "2-3 mockup images" not in rules
 
 
+@pytest.mark.parametrize("feedback_format", ["automatic", "text_only"])
+def test_rules_explain_the_folder_for_files_to_hand_over(feedback_format: FeedbackFormat) -> None:
+    rules = prompt.compose(
+        name="Demo",
+        description="",
+        goals=[],
+        task=BacklogItem(id="T-007", title="Record a demo"),
+        decisions=[],
+        recent_runs=[],
+        branch="b",
+        test_command=None,
+        max_turns=30,
+        feedback_format=feedback_format,
+    ).system_append
+    section = " ".join(rules.split("## Files to hand over\n")[1].split("\n## Quality")[0].split())
+    assert "`/media` is a writable folder outside the clone" in section
+    example = json.loads("{" + section.split('`"media"')[1].split("`")[0].join(['"media"', "}"]))
+    assert set(example["media"][0]) == {"file", "caption", "option"}
+    assert "png, jpg" in section and "At most 20 files, 50 MB each" in section
+
+
 def test_no_visuals_while_the_dashboard_cannot_show_them() -> None:
     rules = _feedback_rules("automatic", None)
     assert "cannot show files with a question yet" in rules
@@ -551,6 +572,7 @@ def spec(**env: str) -> RunContainerSpec:
         image="img",
         workspace=Path("/w"),
         claude_config=Path("/c"),
+        media=Path("/m"),
         claude_bin=Path("/b/claude"),
         lifetime_seconds=60,
         env={**BASE_ENV, **env},
@@ -570,7 +592,8 @@ def test_run_args_are_locked_down() -> None:
         assert flag in joined
     assert "/b/claude:/usr/local/bin/claude:ro" in args
     mounts = [args[i + 1] for i, a in enumerate(args) if a == "--volume"]
-    assert len(mounts) == 3  # workspace, per-run config, CLI binary: nothing else from the host
+    # Workspace, per-run config, files to hand over, CLI binary: nothing else from the host.
+    assert len(mounts) == 4 and "/m:/media:rw" in mounts
     assert not any(".ssh" in m or m.startswith(str(Path.home())) for m in mounts)
     assert args[-3:] == ["img", "sleep", "60"]
 

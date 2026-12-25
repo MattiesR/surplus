@@ -12,12 +12,14 @@ from jinja2 import DictLoader, Environment, StrictUndefined
 from surplus.projects.backlog import BacklogItem
 from surplus.projects.documents import Decision, Goal
 from surplus.projects.repo import FeedbackFormat
+from surplus.runner import media
+from surplus.runner.container import MEDIA
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 MAX_DECISIONS = 15
 MAX_RECENT_RUNS = 3
-# Folder in the run clone whose files the dashboard shows with the run. None: the dashboard cannot show files
-# yet, so agents ask in text whatever the project's setting. ADR 0051 says what must be true before it is set.
+# Set to `container.MEDIA` once the dashboard shows the files of a run (they are already kept and served, ADR
+# 0056). None: it does not yet, so agents ask in text whatever the project's setting (ADR 0051).
 MEDIA_DIR: str | None = None
 
 # Read once, at import: a merge into Surplus's own source changes the files under a running server, and its
@@ -117,6 +119,12 @@ def compose(
         max_turns=max_turns,
         feedback_format=feedback_format,
         media_dir=media_dir,
+        handover_dir=MEDIA,
+        handover_types=", ".join(t[1:] for t in media.MEDIA_TYPES),
+        handover_files=media.MAX_FILES,
+        handover_mb=media.MAX_FILE_BYTES // 1024**2,
+        handover_html_mb=media.MAX_HTML_BYTES // 1024**2,
+        handover_total_mb=media.MAX_TOTAL_BYTES // 1024**2,
         report_example=json.dumps(REPORT_EXAMPLE, indent=2, ensure_ascii=False),
     )
     return RunPrompt(prompt=prompt, system_append=rules)

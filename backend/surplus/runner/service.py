@@ -43,7 +43,7 @@ from surplus.projects import repo
 from surplus.projects.backlog import Backlog, BacklogItem, Size
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, ProjectService
-from surplus.runner import gitops, prompt, report
+from surplus.runner import gitops, media, prompt, report
 from surplus.runner.container import TOKEN_ENV, ContainerRuntime, RunContainerSpec, image_problem, instance_id
 from surplus.runner.guard import Limits, budget_pct, over_limit
 from surplus.runner.state import ACTIVE, ExitReason, Rating, RunState, recover, transition
@@ -511,6 +511,11 @@ class RunService:
                 await asyncio.to_thread(
                     shutil.copytree, pcfg, self.run_dir(child_id) / "claude", dirs_exist_ok=True
                 )
+            # Its report covers the whole task, so it also needs the files made so far. Moved, not copied: a
+            # copy would follow links the agent made.
+            with contextlib.suppress(OSError):
+                self.run_dir(child_id).mkdir(parents=True, exist_ok=True)
+                (self.run_dir(run_id) / "media").rename(self.run_dir(child_id) / "media")
             self._log(
                 run_id, "surplus", f"continued as {run_name(child_id)} (hard stop {max_five_hour_pct:.0f}%)"
             )
@@ -808,8 +813,8 @@ class RunService:
 
     def _finish_feedback(self, run_id: int, resolution: str) -> None:
         self._update(run_id, state=S.DONE, resolution=resolution)
-        clone = self.run_dir(run_id) / "repo"
-        shutil.rmtree(clone, ignore_errors=True)
+        for name in ("repo", "media"):  # what was handed over is in the project by now
+            shutil.rmtree(self.run_dir(run_id) / name, ignore_errors=True)
 
     async def recover(self) -> None:
         """At startup: runs that were active when Surplus stopped are marked interrupted; work is salvaged."""
@@ -1000,6 +1005,8 @@ class RunService:
             base_sha = await asyncio.to_thread(gitops.prepare_clone, folder, clone, branch)
             update_branch = False
         cfg.mkdir(parents=True, exist_ok=True)
+        handed_over = rdir / "media"
+        handed_over.mkdir(exist_ok=True)
         recent = _recent_runs(repo.ProjectFiles(folder).runs_dir)
         composed = prompt.compose(
             name=snap.meta.name,
@@ -1046,6 +1053,7 @@ class RunService:
                 image=self.settings.runner_image,
                 workspace=clone,
                 claude_config=cfg,
+                media=handed_over,
                 claude_bin=claude_bin,
                 lifetime_seconds=lifetime,
                 memory=self.settings.run_memory,
@@ -1175,6 +1183,7 @@ class RunService:
             source = "repaired"
         if rep is None:
             rep, source = report.fallback_report(commits, files, verified), "fallback"
+        rep = await asyncio.to_thread(self._collect_media, run_id, folder, rep)
         ended = self.clock.now()
         facts = report.RunFacts(
             run_id=run_name(run_id),
@@ -1292,6 +1301,33 @@ class RunService:
                 is_error=True,
             )
         return extraction.report
+
+    def _collect_media(self, run_id: int, folder: Path, rep: report.RunReport) -> report.RunReport:
+        """Keep the files the report lists (ADR 0056). One that cannot be kept is logged, never an error."""
+        listed = [*rep.media, *(m for q in rep.questions for m in q.media)]
+        if not listed:
+            return rep
+        try:
+            got = media.collect(
+                self.run_dir(run_id) / "media", repo.ProjectFiles(folder).runs_dir, run_name(run_id), rep
+            )
+        except Exception as exc:
+            log.exception("run.media_failed", run=run_id)
+            self._log(run_id, "error", f"the files handed over could not be kept: {exc}", is_error=True)
+            questions = [q.model_copy(update={"media": []}) for q in rep.questions]
+            return rep.model_copy(update={"media": [], "questions": questions})
+        for r in got.refused:
+            log.warning("run.media_refused", run=run_id, file=r.file, reason=r.reason)
+            self._log(run_id, "surplus", f"file not kept: {r.file or '(no name)'}: {r.reason}", is_error=True)
+        if got.kept:
+            log.info("run.media_kept", run=run_id, files=got.kept)
+            self._log(run_id, "surplus", f"kept {len(got.kept)} file(s): {', '.join(got.kept)}")
+        return got.report
+
+    def media_file(self, run_id: int, name: str) -> Path | None:
+        """A file this run handed over, by the name in its stored report."""
+        runs_dir = repo.ProjectFiles(self.projects.folder(self.get(run_id).project_id)).runs_dir
+        return media.stored_file(runs_dir, run_name(run_id), name)
 
     def _write_report(
         self, folder: Path, row: RunRow, facts: report.RunFacts, rep: report.RunReport, test_out: str

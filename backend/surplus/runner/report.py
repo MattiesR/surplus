@@ -6,9 +6,9 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
 
 MAX_TEXT = 2000
 
@@ -17,12 +17,45 @@ def _one_line(text: str, limit: int = 300) -> str:
     return " ".join(text.split())[:limit]
 
 
+class Media(BaseModel):
+    """A file handed over with the run (ADR 0056). In a finished run's report, `file` is its stored name."""
+
+    model_config = ConfigDict(extra="ignore")
+    file: str
+    caption: str = ""
+    option: str | None = Field(default=None, description="The option of the question it belongs to, if one")
+
+
+def _lenient_media(value: object) -> list[object]:
+    """A malformed entry must not cost the run its report: it becomes one that is refused and logged later."""
+    items = value if isinstance(value, list) else [] if value is None else [value]
+    out: list[object] = []
+    for item in items:
+        if isinstance(item, Media):
+            out.append(item)
+            continue
+        data = item if isinstance(item, dict) else {"file": item}
+        file, caption, option = (data.get(k) for k in ("file", "caption", "option"))
+        out.append(
+            {
+                "file": file if isinstance(file, str) else "",
+                "caption": _one_line(caption) if isinstance(caption, str) else "",
+                "option": option if isinstance(option, str) else None,
+            }
+        )
+    return out
+
+
+MediaList = Annotated[list[Media], BeforeValidator(_lenient_media)]
+
+
 class Question(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str = Field(pattern=r"^Q\d{1,3}$")
     text: str = Field(min_length=1, max_length=MAX_TEXT)
     options: list[str] = Field(default_factory=list, max_length=6)
     recommended: str | None = None
+    media: MediaList = Field(default_factory=list)
 
 
 class Suggestion(BaseModel):
@@ -51,6 +84,7 @@ class RunReport(BaseModel):
     tests: Literal["pass", "fail", "none"] = "none"
     questions: list[Question] = Field(default_factory=list, max_length=10)
     next_suggestions: list[Suggestion] = Field(default_factory=list, max_length=10)
+    media: MediaList = Field(default_factory=list)
 
 
 def report_json_schema() -> dict[str, object]:
@@ -119,7 +153,8 @@ def repair_prompt(error: str) -> str:
     return (
         "Your final message did not contain a valid report: "
         f"{error}. Reply with ONLY the report as one ```json fenced block that matches the schema "
-        "from the run rules (summary, done, not_done, tests, questions, next_suggestions). "
+        "from the run rules (summary, done, not_done, tests, questions, next_suggestions, and `media` if you "
+        "handed over files). "
         "Do not run any tools."
     )
 
@@ -162,6 +197,15 @@ def _list(items: list[str]) -> str:
     return "\n".join(f"- {_one_line(i, 500)}" for i in items) if items else "_none_"
 
 
+def _media_lines(run_id: str, items: list[Media], indent: str = "") -> list[str]:
+    return [
+        f"{indent}- [{m.file}](media/{run_id}/{m.file})"
+        + (f" — {m.caption}" if m.caption else "")
+        + (f" (option: {_one_line(m.option)})" if m.option else "")
+        for m in items
+    ]
+
+
 def render_run_md(facts: RunFacts, report: RunReport, test_output: str = "") -> str:
     """Human-readable `.surplus/runs/<stamp>-<id>.md`."""
 
@@ -188,6 +232,7 @@ def render_run_md(facts: RunFacts, report: RunReport, test_output: str = "") -> 
         "",
         report.summary.strip(),
         "",
+        *([*_media_lines(facts.run_id, report.media), ""] if report.media else []),
         "## Done",
         "",
         _list(report.done),
@@ -205,6 +250,7 @@ def render_run_md(facts: RunFacts, report: RunReport, test_output: str = "") -> 
             lines.extend(f"  - {_one_line(o, 300)}" for o in q.options)
             if q.recommended:
                 lines.append(f"  - recommended: {_one_line(q.recommended, 300)}")
+            lines.extend(_media_lines(facts.run_id, q.media, "  "))
     else:
         lines.append("_none_")
     lines += ["", "## Suggestions", ""]
