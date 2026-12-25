@@ -7,6 +7,7 @@ __pycache__/
 .hypothesis/
 node_modules/
 frontend/dist/
+*.tsbuildinfo
 backend/surplus/static/
 *.sqlite3
 *.db
