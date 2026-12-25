@@ -229,6 +229,25 @@ def test_runner_overrides_set_and_reset(client: TestClient) -> None:
     assert (d["effort"], d["max_five_hour_pct"], d["max_turns"]) == (None, None, 80)
 
 
+def test_feedback_format_defaults_to_automatic(client: TestClient) -> None:
+    _create(client)
+    url = "/api/projects/my-cool-idea"
+    d = client.get(url).json()
+    assert d["feedback_format"] == "automatic"
+    body = {"base_hash": d["docs"]["project"]["hash"], "feedback_format": "text_only"}
+    assert client.patch(f"{url}/settings", json=body).status_code == 200
+    d = client.get(url).json()
+    assert d["feedback_format"] == "text_only"
+    assert "feedback_format: text_only" in d["docs"]["project"]["content"]
+    # Other settings leave it alone, and an unknown format is refused.
+    body = {"base_hash": d["docs"]["project"]["hash"], "priority": 1}
+    assert client.patch(f"{url}/settings", json=body).status_code == 200
+    d = client.get(url).json()
+    assert d["feedback_format"] == "text_only"
+    body = {"base_hash": d["docs"]["project"]["hash"], "feedback_format": "hologram"}
+    assert client.patch(f"{url}/settings", json=body).status_code == 422
+
+
 def test_unknown_project_404(client: TestClient) -> None:
     assert client.get("/api/projects/nope").status_code == 404
 

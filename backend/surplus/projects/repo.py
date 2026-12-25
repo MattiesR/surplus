@@ -45,6 +45,8 @@ class ProjectStatus(StrEnum):
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
+# How agents ask this project's user for feedback (ADR 0051).
+FeedbackFormat = Literal["automatic", "text_only"]
 
 
 class ProjectMeta(BaseModel):
@@ -63,6 +65,7 @@ class ProjectMeta(BaseModel):
     run_timeout_minutes: int | None = Field(default=None, ge=5, le=240)
     max_five_hour_pct: float | None = Field(default=None, ge=10, le=95)
     max_weekly_pct: float | None = Field(default=None, ge=10, le=95)
+    feedback_format: FeedbackFormat = "automatic"
 
 
 class ConflictError(Exception):

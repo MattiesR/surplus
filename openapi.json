@@ -6413,6 +6413,15 @@
             ],
             "title": "Max Weekly Pct"
           },
+          "feedback_format": {
+            "type": "string",
+            "enum": [
+              "automatic",
+              "text_only"
+            ],
+            "title": "Feedback Format",
+            "default": "automatic"
+          },
           "description_md": {
             "type": "string",
             "title": "Description Md"
@@ -8132,6 +8141,21 @@
               }
             ],
             "title": "Max Weekly Pct"
+          },
+          "feedback_format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "automatic",
+                  "text_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Format"
           },
           "reset": {
             "items": {

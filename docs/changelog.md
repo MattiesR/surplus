@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — agents know how to ask for your feedback (T-138) · 2026-12-25
+
+**Added**
+- The run rules tell agents how to ask: in text for small choices, and for a large or hard-to-reverse decision they ask before
+  they build anything and make no commits. Every question must make sense as text, for Telegram and e-mail (ADR 0051).
+- Project settings have *Feedback format*: automatic (default) or text only (`feedback_format` in `project.md`).
+
+**Known**
+- Agents do not make mockups, animations, videos or presentations yet. The rules for them are ready, but stay off until the
+  dashboard can show files of a run.
+
 ## Unreleased — agents leave room for the session you are in (T-100) · 2026-12-23
 
 **Fixed**

@@ -103,6 +103,7 @@ class ProjectDetail(BaseModel):
     run_timeout_minutes: int | None = None
     max_five_hour_pct: float | None = None
     max_weekly_pct: float | None = None
+    feedback_format: repo.FeedbackFormat = "automatic"
     description_md: str
     goals: list[GoalOut]
     backlog: list[TaskOut] | None
@@ -159,6 +160,7 @@ class SettingsIn(BaseModel):
     run_timeout_minutes: int | None = Field(default=None, ge=5, le=240)
     max_five_hour_pct: float | None = Field(default=None, ge=10, le=95)
     max_weekly_pct: float | None = Field(default=None, ge=10, le=95)
+    feedback_format: repo.FeedbackFormat | None = None
     reset: list[
         Literal["effort", "max_turns", "run_timeout_minutes", "max_five_hour_pct", "max_weekly_pct"]
     ] = Field(default_factory=list)
@@ -247,6 +249,7 @@ def _detail(pid: str, snap: repo.ProjectSnapshot) -> ProjectDetail:
         run_timeout_minutes=meta.run_timeout_minutes if meta else None,
         max_five_hour_pct=meta.max_five_hour_pct if meta else None,
         max_weekly_pct=meta.max_weekly_pct if meta else None,
+        feedback_format=meta.feedback_format if meta else "automatic",
         description_md=snap.description_md,
         goals=[GoalOut(id=g.id, title=g.title, acceptance=g.acceptance) for g in snap.goals.goals],
         backlog=None
