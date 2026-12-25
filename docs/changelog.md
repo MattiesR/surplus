@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — the dashboard says when its pages need `make build` (T-186) · 2026-12-25
+
+**Added**
+- After a merge that changes the pages (`frontend/`), the Dashboard page shows that they must be built again, and the command for it. When
+  the npm packages changed too, the command starts with `make install`. The note goes away after the build (ADR 0056).
+- Changes to tests or other files that are not in the pages show no note.
+
+**Upgrade**
+- Run `make install && make build` once and restart Surplus. The pages you have now cannot show the note yet.
+
+**Fixed**
+- `make check` is green again: one line was too long, and a test took a feature name in a recorded file for a real id.
+
 ## Unreleased — old files from runs are cleaned up (T-207) · 2026-12-25
 
 **Added**
@@ -65,9 +78,6 @@ Restart Surplus to use it. The runner image does not change.
 **Added**
 - After a merge into Surplus's own repository, or any other change to its code, the Dashboard page shows that the running server still
   uses the old code, and the command that restarts it. It also warns when a restart would end active agent runs (ADR 0053).
-
-**Known**
-- A merge that changes the pages (`frontend/`) also needs `make build`. The dashboard does not say so yet.
 
 ## Unreleased — agents know how to look at a video (T-160) · 2026-12-25
 
