@@ -25,6 +25,7 @@ from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
+from surplus.runner import prompt as run_prompt
 from surplus.runner.container import TOKEN_ENV
 from surplus.runner.service import PreflightError, RunActionError, RunService
 
@@ -463,6 +464,28 @@ async def test_project_overrides_set_effort_caps_and_turns(env: Env) -> None:
     assert argv[argv.index("--max-turns") + 1] == "80"
     assert run.exit_reason == "completed" and not env.runtime.signals
     assert (run.effort, run.cap_five_hour_pct, run.timeout_minutes) == ("high", 90, 90)
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        ({}, "look or layout: 2-3 mockup images"),
+        ({"feedback_format": "automatic"}, "look or layout: 2-3 mockup images"),
+        ({"feedback_format": "text_only"}, "feedback questions as text only"),
+    ],
+)
+async def test_feedback_format_reaches_the_prompt(
+    env: Env, monkeypatch: pytest.MonkeyPatch, setting: dict[str, str], expected: str
+) -> None:
+    # As it will be once the dashboard shows files: see prompt.MEDIA_DIR.
+    monkeypatch.setattr(run_prompt, "MEDIA_DIR", "/media-out")
+    set_runner(env, **setting)
+    env.runtime.agents.append(hello_agent())
+    await run_to_end(env)
+    argv = next(c.args for c in env.runtime.calls if c.kind == "exec_stream")["argv"]
+    rules = argv[argv.index("--append-system-prompt") + 1]
+    assert expected in rules
+    assert ("/media-out" in rules) is (setting.get("feedback_format") != "text_only")
 
 
 async def test_no_effort_flag_by_default(env: Env) -> None:

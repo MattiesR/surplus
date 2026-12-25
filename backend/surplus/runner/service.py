@@ -1012,6 +1012,8 @@ class RunService:
             test_command=snap.meta.test_command,
             max_turns=row.max_turns,
             split=row.mode == "split",
+            feedback_format=snap.meta.feedback_format,
+            media_dir=prompt.MEDIA_DIR,
         )
         (rdir / "prompt.md").write_text(
             composed.prompt + "\n\n---\n\n" + composed.system_append, encoding="utf-8"

@@ -24,6 +24,7 @@ export type RunReport = S["RunReport"];
 export type Preflight = S["PreflightOut"];
 export type RunIn = S["RunIn"];
 export type Effort = NonNullable<RunIn["effort"]>;
+export type FeedbackFormat = ProjectDetail["feedback_format"];
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 export type Control = S["ControlOut"];
 export type PlanOut = S["PlanOut"];

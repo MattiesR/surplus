@@ -2479,6 +2479,12 @@ export interface components {
             max_five_hour_pct?: number | null;
             /** Max Weekly Pct */
             max_weekly_pct?: number | null;
+            /**
+             * Feedback Format
+             * @default automatic
+             * @enum {string}
+             */
+            feedback_format: "automatic" | "text_only";
             /** Description Md */
             description_md: string;
             /** Goals */
@@ -3006,6 +3012,8 @@ export interface components {
             max_five_hour_pct?: number | null;
             /** Max Weekly Pct */
             max_weekly_pct?: number | null;
+            /** Feedback Format */
+            feedback_format?: ("automatic" | "text_only") | null;
             /** Reset */
             reset?: ("effort" | "max_turns" | "run_timeout_minutes" | "max_five_hour_pct" | "max_weekly_pct")[];
         };

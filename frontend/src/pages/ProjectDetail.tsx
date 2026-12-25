@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { api, ApiError, EFFORTS, type Effort, type ProjectDetail } from "../api/client";
+import { api, ApiError, EFFORTS, type Effort, type FeedbackFormat, type ProjectDetail } from "../api/client";
 import { Backlog } from "../components/Backlog";
 import { DocEditor } from "../components/DocEditor";
 import { Markdown } from "../components/Markdown";
@@ -230,6 +230,7 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
     timeout: p.run_timeout_minutes != null ? String(p.run_timeout_minutes) : "",
     cap5: p.max_five_hour_pct != null ? String(p.max_five_hour_pct) : "",
     capw: p.max_weekly_pct != null ? String(p.max_weekly_pct) : "",
+    feedback_format: p.feedback_format,
   });
   const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
   const reset = (
@@ -259,6 +260,7 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
         run_timeout_minutes: num(form.timeout),
         max_five_hour_pct: num(form.cap5),
         max_weekly_pct: num(form.capw),
+        feedback_format: form.feedback_format,
         reset,
       }),
     onSettled: () => {
@@ -326,6 +328,24 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
           placeholder="uv run pytest -q"
         />
       </label>
+      <div>
+        <label className="flex flex-col items-start text-xs muted">
+          Feedback format
+          <select
+            className="field mt-1"
+            value={form.feedback_format}
+            onChange={(e) => set("feedback_format", e.target.value as FeedbackFormat)}
+            aria-describedby="feedback-format-hint"
+          >
+            <option value="automatic">automatic</option>
+            <option value="text_only">text only</option>
+          </select>
+        </label>
+        <p id="feedback-format-hint" className="mt-1 text-xs muted">
+          How agents ask for your feedback. Automatic: in text, or with a mockup, animation, video or presentation when
+          that makes the choice clearer. Until the dashboard can show such files, agents always ask in text.
+        </p>
+      </div>
       <fieldset className="space-y-2 rounded-md border p-3" style={{ borderColor: "var(--border)" }}>
         <legend className="px-1 text-xs muted">Agent runs (empty = Surplus default)</legend>
         <div className="flex flex-wrap gap-3">
