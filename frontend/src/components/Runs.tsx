@@ -51,13 +51,13 @@ export function RunStateBadge({ run }: { run: Pick<Run, "state" | "resolution"> 
   );
 }
 
-/** Says that the agent worked on while the user used Claude too (ADR 0038); nothing for other runs. */
-export function KeptGoing({ run }: { run: Pick<Run, "state" | "kept_going_at"> }) {
+/** Says that the agent worked on while the user used Claude too (ADR 0038); nothing for other runs. Past tense also for an
+ * active run: Surplus stores only when the user was first seen, not whether they still work. */
+export function KeptGoing({ run }: { run: Pick<Run, "kept_going_at"> }) {
   if (!run.kept_going_at) return null;
   return (
     <p className="mt-1 text-xs muted">
-      <span aria-hidden>⇉</span> {isActive(run) ? "Keeps going while you work" : "Kept going while you worked"} (you
-      were first seen active {since(run.kept_going_at)}).
+      <span aria-hidden>⇉</span> Kept going while you worked (you were first seen active {since(run.kept_going_at)}).
     </p>
   );
 }
