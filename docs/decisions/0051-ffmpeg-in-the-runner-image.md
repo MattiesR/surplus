@@ -1,6 +1,6 @@
 # 0051 — ffmpeg in the runner image
 
-- Status: accepted · Date: 2026-12-25 · Task: T-139
+- Status: accepted (point 4 replaced by ADR 0052) · Date: 2026-12-25 · Task: T-139
 
 ## Context
 Claude opens images but not video. An agent that gets a screen recording as a reference, or should show its work in motion, needs a
