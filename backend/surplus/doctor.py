@@ -74,8 +74,22 @@ def check_podman() -> Check:
     return Check("podman (rootless)", Level.OK if rootless else Level.FAIL, f"rootless={rootless}")
 
 
+def _image_outdated(podman: str, image: str) -> str | None:
+    from surplus.runner.image import CONTAINERFILE, outdated, parse_label, source_id
+
+    if not CONTAINERFILE.is_file():
+        return None  # nothing to compare the image with
+    res = _run([podman, "image", "inspect", image, "--format", "{{json .Labels}}"])
+    if res.returncode != 0:
+        return f"image {image} could not be inspected: {res.stderr.strip()[:300]}"
+    return outdated(image, parse_label(res.stdout), source_id(CONTAINERFILE))
+
+
 def check_runner(paths: Paths, settings: Settings) -> Check:
-    """Runner image, agent network and setup token (only its presence; the value is never read out)."""
+    """Runner image (present and up to date), agent network and setup token.
+
+    Only the token's presence is checked; its value is never read out.
+    """
     from surplus.runner.container import AGENT_NETWORK
     from surplus.secrets import CLAUDE_TOKEN, has_secret
 
@@ -87,6 +101,8 @@ def check_runner(paths: Paths, settings: Settings) -> Check:
     try:
         if _run([podman, "image", "exists", settings.runner_image]).returncode != 0:
             problems.append(f"image {settings.runner_image} missing (`surplus runner build`)")
+        elif outdated := _image_outdated(podman, settings.runner_image):
+            problems.append(outdated)
         net = _run([podman, "network", "inspect", AGENT_NETWORK, "--format", "{{.Internal}}"])
         if net.returncode == 0 and net.stdout.strip() != "true":
             problems.append(f"network {AGENT_NETWORK} exists but is NOT internal: remove it")
