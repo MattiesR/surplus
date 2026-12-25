@@ -2646,6 +2646,19 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** RestartOut */
+        RestartOut: {
+            /**
+             * Service
+             * @description True → runs as the systemd user service, so systemctl can restart it
+             */
+            service: boolean;
+            /**
+             * Active Runs
+             * @description agent runs a restart would end early
+             */
+            active_runs: number;
+        };
         /** ReviewOut */
         ReviewOut: {
             /** Projects */
@@ -3058,6 +3071,8 @@ export interface components {
             resets_fresh: boolean;
             /** Sources */
             sources: components["schemas"]["SourceOut"][];
+            /** @description set when Surplus's own code changed since this server started (ADR 0053) */
+            restart: components["schemas"]["RestartOut"] | null;
         };
         /** Suggestion */
         Suggestion: {

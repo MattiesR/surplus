@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -72,6 +73,7 @@ from surplus.secrets import (
     read_secret,
     read_secrets,
 )
+from surplus.source import RunningSource
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ICON = Path(__file__).resolve().parent.parent / "icon.svg"
@@ -113,6 +115,11 @@ class SourceOut(BaseModel):
     last_error: str | None
 
 
+class RestartOut(BaseModel):
+    service: bool = Field(description="True → runs as the systemd user service, so systemctl can restart it")
+    active_runs: int = Field(description="agent runs a restart would end early")
+
+
 class StatusOut(BaseModel):
     version: str
     now: datetime
@@ -120,6 +127,9 @@ class StatusOut(BaseModel):
     week_split: SplitOut | None
     resets_fresh: bool = Field(description="False → agent runs would pause (no reset time read for > 1 h)")
     sources: list[SourceOut]
+    restart: RestartOut | None = Field(
+        description="set when Surplus's own code changed since this server started (ADR 0053)"
+    )
 
 
 class SeriesPointOut(BaseModel):
@@ -142,7 +152,9 @@ def create_app(
     background: bool = True,
     runtime: ContainerRuntime | None = None,
     contextual: ContextualForecaster | None = None,
+    source: RunningSource | None = None,
 ) -> FastAPI:
+    source = source or RunningSource()
     paths = paths or Paths.from_env()
     settings = settings or Settings()
     clock = clock or SystemClock()
@@ -352,6 +364,11 @@ def create_app(
             else SplitOut(manual=split.manual, agent=split.agent, invisible=split.invisible),
             resets_fresh=collector.resets_fresh(),
             sources=[SourceOut.model_validate(s) for s in collector.source_health()],
+            restart=RestartOut(
+                service=bool(os.environ.get("SURPLUS_SERVICE")), active_runs=runs.active_count()
+            )
+            if source.changed()
+            else None,
         )
 
     @app.get("/api/usage/week")
