@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — agents can hand over images, HTML and video (T-134) · 2026-12-25
+
+**Added**
+- Every run has a folder `/media`, outside the git clone. Files the agent lists in its report, for the whole run, for a question or for one
+  of its options, are kept in the project's `.surplus/runs/media/r<id>/` and linked from the run's report. Allowed are png, jpg, webp, gif, svg,
+  pdf, mp4, webm and self-contained html: at most 20 files, 50 MB each and 100 MB together. A file that cannot be kept is named in the
+  run's log with the reason, and never fails the run (ADR 0056).
+- `GET /api/runs/{id}/media/{name}` serves these files. HTML and SVG cannot reach the dashboard, your sign-in or the network.
+
+Restart Surplus to use it. The runner image does not change.
+
+**Known**
+- The dashboard does not show the files yet, so agents still ask their questions in text. Old files are not cleaned up.
+
 ## Unreleased — send tasks from a run that changed nothing (T-185) · 2026-12-25
 
 **Changed**
