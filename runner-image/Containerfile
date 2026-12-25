@@ -19,6 +19,13 @@ RUN apt-get update \
       libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
  && rm -rf /var/lib/apt/lists/*
 
+# ffmpeg and ffprobe: Claude cannot open video, so agents take still frames from one, and turn frames or browser
+# recordings into short clips (ADR 0051). About 220 MB, nearly all of it codec libraries.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/* \
+ && ffmpeg -version && ffprobe -version
+
 # Node 22 LTS from the official image (Debian's Node 18 is too old for current Vite/Vitest).
 COPY --from=docker.io/library/node:22-trixie-slim /usr/local/bin/node /usr/local/bin/
 COPY --from=docker.io/library/node:22-trixie-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
