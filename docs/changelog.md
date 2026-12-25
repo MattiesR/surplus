@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — a merge into Surplus no longer breaks runs until the restart (T-171) · 2026-12-25
+
+**Fixed**
+- Surplus reads the prompt templates once, when it starts. Before, merging a change to them into Surplus's own repository made
+  every new run fail with "internal error: 'feedback_format' is undefined", and three failures in a row paused the project.
+- Changed templates now take effect at the next restart, together with the code that belongs to them.
+
 ## Unreleased — agents know how to ask for your feedback (T-138) · 2026-12-25
 
 **Added**

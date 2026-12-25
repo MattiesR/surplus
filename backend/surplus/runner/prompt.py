@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from jinja2 import DictLoader, Environment, StrictUndefined
 
 from surplus.projects.backlog import BacklogItem
 from surplus.projects.documents import Decision, Goal
@@ -20,8 +20,12 @@ MAX_RECENT_RUNS = 3
 # yet, so agents ask in text whatever the project's setting. ADR 0051 says what must be true before it is set.
 MEDIA_DIR: str | None = None
 
+# Read once, at import: a merge into Surplus's own source changes the files under a running server, and its
+# older code in memory cannot render newer templates. Includes resolve from here too.
+_TEMPLATES = {f.name: f.read_text(encoding="utf-8") for f in PROMPTS_DIR.glob("*.j2")}
+
 _env = Environment(
-    loader=FileSystemLoader(PROMPTS_DIR),
+    loader=DictLoader(_TEMPLATES),
     undefined=StrictUndefined,
     keep_trailing_newline=True,
     autoescape=False,  # noqa: S701 - renders Markdown for the CLI, never HTML
