@@ -4,8 +4,10 @@ Put the unused part of your Claude subscription to work.
 
 A Claude subscription has a 5-hour limit and a weekly limit, and most weeks a good share of both goes unused.
 Surplus watches your usage, predicts how much you will still need before the next reset, and lets Claude Code
-agents work through your project backlogs with what is left. You stay first: agents stop when you start
-working, and every change waits for your review.
+agents work through your project backlogs with what is left. You stay first: agents keep out of the room you are expected to
+need, and every change waits for your review.
+
+Testing the beta? Start with the [guide for testers](docs/beta.md).
 
 ## What it does
 
@@ -26,7 +28,8 @@ working, and every change waits for your review.
 - **Gives you control.**
   - Automatic runs are off until you run `surplus auto on`.
   - `surplus pause 4h` and the Pause button stop all runs.
-  - A run stops on its own when you become active, unless you turn on `surplus while-active on`.
+  - While you use Claude, no new automatic run starts, unless you turn on `surplus while-active on`. A run that is already
+    going keeps to its hard stops.
   - After a reset that leaves the new reset time unknown, Surplus sends one short Haiku message to learn it, also when
     automatic runs are off or paused. It costs a little quota and starts the 5-hour window. `surplus reset-message off`
     stops that.
@@ -129,6 +132,7 @@ Tests never use real quota: Claude is faked.
 
 ## Docs
 
+- `docs/beta.md`: the guide for beta testers.
 - `IMPLEMENTATION_PLAN.md`: the build spec.
 - `docs/decisions/`: architecture decisions (ADRs).
 - `docs/changelog.md`: what changed, per phase.
