@@ -11,10 +11,14 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from surplus.projects.backlog import BacklogItem
 from surplus.projects.documents import Decision, Goal
+from surplus.projects.repo import FeedbackFormat
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 MAX_DECISIONS = 15
 MAX_RECENT_RUNS = 3
+# Folder in the run clone whose files the dashboard shows with the run. None: the dashboard cannot show files
+# yet, so agents ask in text whatever the project's setting. ADR 0051 says what must be true before it is set.
+MEDIA_DIR: str | None = None
 
 _env = Environment(
     loader=FileSystemLoader(PROMPTS_DIR),
@@ -75,6 +79,8 @@ def compose(
     test_command: str | None,
     max_turns: int,
     split: bool = False,
+    feedback_format: FeedbackFormat = "automatic",
+    media_dir: str | None = None,
 ) -> RunPrompt:
     """`recent_runs` is [(filename, markdown)] newest first."""
     prompt = _env.get_template("run.md.j2").render(
@@ -92,6 +98,8 @@ def compose(
         task_id=task.id,
         test_command=test_command,
         max_turns=max_turns,
+        feedback_format=feedback_format,
+        media_dir=media_dir,
         report_example=json.dumps(REPORT_EXAMPLE, indent=2, ensure_ascii=False),
     )
     return RunPrompt(prompt=prompt, system_append=rules)

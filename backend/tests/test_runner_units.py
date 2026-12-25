@@ -19,6 +19,7 @@ from hypothesis import strategies as st
 from surplus.domain.models import LimitReading, ReadingSource
 from surplus.projects.backlog import BacklogItem, Size
 from surplus.projects.documents import Decision, Goal
+from surplus.projects.repo import FeedbackFormat
 from surplus.runner import egress_proxy as px
 from surplus.runner import prompt, report
 from surplus.runner.container import (
@@ -263,6 +264,57 @@ def test_compose_and_branch_name() -> None:
     assert '"next_suggestions"' in out.system_append
     assert prompt.branch_name(task) == "surplus/T-007-add-csv-export"
     assert prompt.branch_name(BacklogItem(id="T-001", title="???")) == "surplus/T-001"
+
+
+def _feedback_rules(feedback_format: FeedbackFormat, media_dir: str | None) -> str:
+    rules = prompt.compose(
+        name="Demo",
+        description="",
+        goals=[],
+        task=BacklogItem(id="T-007", title="Pick a layout"),
+        decisions=[],
+        recent_runs=[],
+        branch="surplus/T-007-pick-a-layout",
+        test_command=None,
+        max_turns=30,
+        feedback_format=feedback_format,
+        media_dir=media_dir,
+    ).system_append
+    section = rules.split("## Asking for feedback\n")[1].split("\n## Quality")[0]
+    return " ".join(section.split())
+
+
+@pytest.mark.parametrize("media_dir", ["/media-out", None])
+@pytest.mark.parametrize("feedback_format", ["automatic", "text_only"])
+def test_feedback_rules_in_every_setting(feedback_format: FeedbackFormat, media_dir: str | None) -> None:
+    rules = _feedback_rules(feedback_format, media_dir)
+    assert "Telegram and e-mail" in rules and "must make sense on their own" in rules
+    assert "Small or easily reversed choice: ask in text" in rules
+    assert "ask before you implement anything, and make no commits" in rules
+    assert "their trade-offs and your recommendation" in rules
+
+
+def test_automatic_feedback_picks_the_cheapest_format() -> None:
+    rules = _feedback_rules("automatic", "/media-out")
+    assert "cheapest format that makes the choice clear" in rules
+    assert "never add visuals that do not help the user decide" in rules
+    assert "look or layout: 2-3 mockup images" in rules
+    assert "motion or interaction: a self-contained HTML animation or a short screen recording" in rules
+    assert "a short self-contained HTML slide deck" in rules
+    assert "Save these files in `/media-out` and never commit them" in rules
+    assert "text only" not in rules
+
+
+def test_text_only_feedback_asks_for_no_files() -> None:
+    rules = _feedback_rules("text_only", "/media-out")
+    assert "text only: make no mockups, animations, videos or presentations" in rules
+    assert "/media-out" not in rules and "slide deck" not in rules and "2-3 mockup images" not in rules
+
+
+def test_no_visuals_while_the_dashboard_cannot_show_them() -> None:
+    rules = _feedback_rules("automatic", None)
+    assert "cannot show files with a question yet" in rules
+    assert "slide deck" not in rules and "2-3 mockup images" not in rules and "None" not in rules
 
 
 # ---------------------------------------------------------------- egress proxy policy

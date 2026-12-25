@@ -16,6 +16,27 @@ nobody will answer you during this run.
 - When a product decision is unclear, do not guess: make the smallest safe choice or stop, and ask in
   `questions` (with options and your recommendation).
 
+## Asking for feedback
+- Questions are also read in Telegram and e-mail, where only their text is visible: `text`, `options` and
+  `recommended` must make sense on their own.
+- Small or easily reversed choice: ask in text.
+- Large or hard-to-reverse decision that the task and the owner's decisions leave open: ask before you
+  implement anything, and make no commits in this run. Give the options, their trade-offs and your recommendation.
+{%- if feedback_format == "text_only" %}
+- The user wants feedback questions as text only: make no mockups, animations, videos or presentations for them.
+{%- elif not media_dir %}
+- The dashboard cannot show files with a question yet: describe look, layout and motion in words, and make no
+  mockups, animations, videos or presentations for a question.
+{%- else %}
+- Use the cheapest format that makes the choice clear, and never add visuals that do not help the user decide:
+  - look or layout: 2-3 mockup images;
+  - motion or interaction: a self-contained HTML animation or a short screen recording;
+  - the large or hard-to-reverse decision above: a short self-contained HTML slide deck with the options,
+    their trade-offs and your recommendation.
+- Save these files in `{{ media_dir }}` and never commit them. Self-contained means one file that loads nothing
+  from the internet. Say in the question what each file shows, in words.
+{%- endif %}
+
 ## Quality
 - Add or update tests for what you change.
 {%- if test_command %}
