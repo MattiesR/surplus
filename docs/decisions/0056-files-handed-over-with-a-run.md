@@ -34,4 +34,4 @@ only what the agent, which had internet access itself, put there.
 - The page that shows HTML must use a frame, also for full screen. `<iframe sandbox="allow-scripts">` is enough; never add
   `allow-same-origin`.
 - The self-contained check on HTML helps the agent find mistakes; it does not see what scripts load. The CSP is the protection.
-- Kept files stay as long as the run's report. Nothing removes old ones yet.
+- Kept files are deleted 90 days after the last change to a finished run (ADR 0058).

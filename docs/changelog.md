@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — old files from runs are cleaned up (T-207) · 2026-12-25
+
+**Added**
+- Once a day, and when it starts, Surplus deletes the files a run handed over (`.surplus/runs/media/r<id>/`) if the run is over and nothing
+  happened to it for 90 days. A merge, a discard or a rating starts the 90 days again. To keep a file longer, copy it out of that folder.
+- Files stay, however old, while the run waits for your review or one of its questions is open. Reports are never deleted; their
+  links to deleted files stop working (ADR 0058).
+
+Restart Surplus to use it.
+
 ## Unreleased — reference files for a project or a task (T-133) · 2026-12-25
 
 **Added**
