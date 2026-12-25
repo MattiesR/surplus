@@ -135,7 +135,7 @@ class StatusOut(BaseModel):
         description="set when Surplus's own code changed since this server started (ADR 0053)"
     )
     rebuild: RebuildOut | None = Field(
-        description="set when `frontend/` changed after the pages were built: they need `make build` (ADR 0056)"
+        description="set when `frontend/` changed after the pages were built: run `make build` (ADR 0056)"
     )
 
 

@@ -3081,7 +3081,7 @@ export interface components {
             sources: components["schemas"]["SourceOut"][];
             /** @description set when Surplus's own code changed since this server started (ADR 0053) */
             restart: components["schemas"]["RestartOut"] | null;
-            /** @description set when `frontend/` changed after the pages were built: they need `make build` (ADR 0056) */
+            /** @description set when `frontend/` changed after the pages were built: run `make build` (ADR 0056) */
             rebuild: components["schemas"]["RebuildOut"] | null;
         };
         /** Suggestion */

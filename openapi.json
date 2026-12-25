@@ -8455,7 +8455,7 @@
                 "type": "null"
               }
             ],
-            "description": "set when `frontend/` changed after the pages were built: they need `make build` (ADR 0056)"
+            "description": "set when `frontend/` changed after the pages were built: run `make build` (ADR 0056)"
           }
         },
         "type": "object",
