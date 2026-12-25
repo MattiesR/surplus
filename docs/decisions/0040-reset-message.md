@@ -6,14 +6,14 @@
 Surplus reads reset times with the zero-quota `get_usage` probe (ADR 0002). After a reset, on schedule or early because
 Claude reset the limits, no window may be open until somebody sends a message. The probe then has no reset time to report
 (the open question in `docs/spikes/reset-times.md`). Without one there is no plan, without a plan no automatic run
-starts, and without a run no message opens the window: Surplus waited until the user came back. The user asked to
-"probe the reset time with a claude message when credit resets hit".
+starts, and without a run no message opens the window: Surplus waited until the user came back. The user asked
+Surplus to find the reset time with a Claude message after a reset.
 
 Plan §2.3 said that Surplus never starts windows itself. This changes that, for this one case.
 
 **Widened on 2026-12-23 (T-106).** The first version sent the message only when the missing reset time was all that
-blocked an automatic run. The user then answered (r53 Q1 and Q2): on by default "always until i turn it off", and
-"after every reset that leaves the reset time unknown", also when automatic runs are off or no task is ready.
+blocked an automatic run. The user then chose (r53 Q1 and Q2): on by default until it is turned off, and after
+every reset that leaves the reset time unknown, also when automatic runs are off or no task is ready.
 
 ## Decision
 1. When a probe shows that the 5-hour or weekly window ended and Claude has not reported the next reset time, Surplus sends

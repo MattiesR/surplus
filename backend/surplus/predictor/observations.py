@@ -15,8 +15,8 @@ over-estimating the user is the safe direction.
 exceeds its rise: when the estimates add up to more than the rise, they are scaled down to it. When agents
 ran in the interval, an unexplained rest is split between user and agents in proportion to their estimates
 (an agent under-estimated by the cost model is far likelier than the user on claude.ai at that moment; the
-live jump detector still stops agents in that case). Without these two rules a week of agent runs read as
-122% of the week used by the user, and the next week's forecast left agents nothing.
+live jump detector still stops agents in that case). Without these two rules a week of agent runs could
+read as more than 100% used by the user, and the next week's forecast left agents nothing.
 
 A completed slot is *observed* when at least half of it is covered; it is then reported, with 0 if nothing
 happened. Uncovered slots are left out: "not observed" is different from "no usage" (ADR 0010).
