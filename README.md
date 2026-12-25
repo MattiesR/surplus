@@ -88,7 +88,8 @@ uv run surplus app      # open the dashboard in its own window
 ```
 
 After an update of Surplus that changes `runner-image/`, run `uv run surplus runner build` once: agents keep using the old
-image until then. The changelog says when it is needed, most recently for ffmpeg (video frames and short recordings).
+image until then. `uv run surplus doctor` warns when the image is out of date, and the changelog says what changed, most recently
+ffmpeg (video frames and short recordings).
 
 Useful commands:
 

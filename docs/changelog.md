@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — `surplus doctor` notices an old runner image (T-161) · 2026-12-25
+
+**Added**
+- `surplus doctor` warns when `runner-image/Containerfile` has changed since the runner image was built, and names the command that
+  updates it. `surplus runner build` now records on the image which Containerfile it used (ADR 0052).
+
+**Upgrade**
+- Images built before this version have no such record, so `surplus doctor` warns until you run `surplus runner build` once.
+
 ## Unreleased — ready to decide on open source (T-155) · 2026-12-25
 
 **Added**

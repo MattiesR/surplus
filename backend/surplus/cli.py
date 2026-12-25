@@ -16,6 +16,7 @@ import typer
 
 from surplus.config import Paths, Settings
 from surplus.domain.models import ExportFormat
+from surplus.runner.image import CONTAINERFILE, build_command
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -1445,9 +1446,7 @@ if __name__ == "__main__":
 
 @runner_app.command("build")
 def runner_build(
-    containerfile: Annotated[Path, typer.Option(help="Containerfile to build")] = REPO_ROOT
-    / "runner-image"
-    / "Containerfile",
+    containerfile: Annotated[Path, typer.Option(help="Containerfile to build")] = CONTAINERFILE,
     tag: Annotated[str | None, typer.Option(help="Image tag (default: the configured runner image)")] = None,
 ) -> None:
     """Build the runner image with rootless Podman (downloads Debian packages; no Claude quota)."""
@@ -1457,7 +1456,7 @@ def runner_build(
     if not containerfile.is_file():
         typer.secho(f"{containerfile} not found", fg="red", err=True)
         raise typer.Exit(2)
-    cmd = ["podman", "build", "--tag", image, "--file", str(containerfile), str(containerfile.parent)]
+    cmd = build_command(image, containerfile)
     typer.echo(" ".join(cmd))
     rc = subprocess.call(cmd)
     if rc != 0:
