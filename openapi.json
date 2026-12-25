@@ -6924,6 +6924,26 @@
         ],
         "title": "ResetMessageIn"
       },
+      "RestartOut": {
+        "properties": {
+          "service": {
+            "type": "boolean",
+            "title": "Service",
+            "description": "True \u2192 runs as the systemd user service, so systemctl can restart it"
+          },
+          "active_runs": {
+            "type": "integer",
+            "title": "Active Runs",
+            "description": "agent runs a restart would end early"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "active_runs"
+        ],
+        "title": "RestartOut"
+      },
       "ReviewOut": {
         "properties": {
           "projects": {
@@ -8400,6 +8420,17 @@
             },
             "type": "array",
             "title": "Sources"
+          },
+          "restart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RestartOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "set when Surplus's own code changed since this server started (ADR 0053)"
           }
         },
         "type": "object",
@@ -8409,7 +8440,8 @@
           "buckets",
           "week_split",
           "resets_fresh",
-          "sources"
+          "sources",
+          "restart"
         ],
         "title": "StatusOut"
       },

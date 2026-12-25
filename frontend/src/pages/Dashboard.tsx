@@ -11,6 +11,7 @@ import { QuietModesCard } from "../components/QuietModes";
 import { Gauge } from "../components/Gauge";
 import { PlanTimeline } from "../components/PlanTimeline";
 import { CalibrateCard, SourcesCard, SplitCard } from "../components/Panels";
+import { RestartBanner } from "../components/RestartBanner";
 import { WaitingBanner } from "../components/WaitingBanner";
 import { UsageChart } from "../components/UsageChart";
 import { AppCard } from "../components/AppCard";
@@ -58,6 +59,8 @@ export function Dashboard() {
           {probe.isPending ? "Reading limits…" : "Read limits now"}
         </button>
       </div>
+
+      <RestartBanner restart={s?.restart ?? null} />
 
       <WaitingBanner waiting={control.data?.waiting ?? null} />
 

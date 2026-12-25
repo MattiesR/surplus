@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type Control } from "../api/client";
+import { api, type Control, type Status } from "../api/client";
 import { Dashboard } from "./Dashboard";
 
 const control = (waiting: Control["waiting"], kept_going: Control["kept_going"]) =>
@@ -35,6 +35,15 @@ describe("Dashboard banner", () => {
     show(null);
     await screen.findByTestId("control-headline");
     expect(screen.queryByRole("region", { name: /they wait on you/ })).toBeNull();
+  });
+});
+
+describe("Restart note", () => {
+  it("shows what the status API says about the running code", async () => {
+    const status = { buckets: [], sources: [], resets_fresh: true, week_split: null, restart: { service: true, active_runs: 0 } };
+    vi.spyOn(api, "status").mockResolvedValue(status as unknown as Status);
+    show(null);
+    expect(await screen.findByRole("region", { name: /Restart Surplus/ })).toBeTruthy();
   });
 });
 
