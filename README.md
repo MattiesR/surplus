@@ -87,6 +87,9 @@ uv run surplus install  # run in the background at login, and add "Surplus" to t
 uv run surplus app      # open the dashboard in its own window
 ```
 
+After an update of Surplus that changes `runner-image/`, run `uv run surplus runner build` once: agents keep using the old
+image until then. The changelog says when it is needed, most recently for ffmpeg (video frames and short recordings).
+
 Useful commands:
 
 | Command | What it does |
