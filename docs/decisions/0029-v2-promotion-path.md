@@ -5,7 +5,7 @@
 ## Context
 Plan §6.2: promote the v2 contextual forecast only if it beats v1 on backtest pinball loss over the last 4
 weeks. The owner decided (T-015 r14 Q1) to keep v1 live and only show the backtest until v2 is promoted
-**by hand**. When asked how much evidence counts, the owner's answer mentioned "at least 500 points".
+**by hand**. When asked how much evidence counts, the owner asked for at least 500 points.
 
 When this was built, the v2 model and its backtest (run r14: `predictor/contextual.py`, `forecast_fit` and
 `forecast` tables, migration 0008) were on an unmerged branch. This change therefore contains only the

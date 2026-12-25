@@ -4,7 +4,7 @@
 
 ## Context
 Plan §4.2 dedups `usage_event` by `(session_id, message_id)`. Spike 1 found that resumed/forked sessions copy
-history into new session files: 145 message ids occur in more than one session. Every copy has identical usage.
+history into new session files, so one message id can occur in more than one session. Every copy has identical usage.
 
 ## Decision
 The dedup key is `message.id` alone (globally unique per API response), with `requestId` as fallback.

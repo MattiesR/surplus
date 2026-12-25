@@ -509,11 +509,11 @@ Restart Surplus to use it. Agents need the image with ffmpeg: run `surplus runne
 - Your own use was over-counted (ADR 0025).
   - Cost-model estimates between two readings could add up to more than the bucket rose.
   - An unexplained rise during an agent run counted entirely as yours.
-  - The Dec 2 week read as 122% of the week. The forecast then left agents nothing for the whole next week.
+  - A heavy week could read as more than 100%. The forecast then left agents nothing for the whole next week.
   - Your share now never exceeds the rise. During agent runs, the unexplained rest is split by the
     estimates.
-- The 5-hour → weekly conversion is now measured from paired readings: 0.138 on this machine, where the
-  prior was 0.2. The prior had overstated how far each 5-hour window can move the week by 45%. The log
+- The 5-hour → weekly conversion is now measured from paired readings instead of assumed (the prior is
+  0.2). On a real account the prior overstated how far each 5-hour window can move the week by almost half. The log
   backfill uses the measured value too.
 - Readings are whole percents and often only seconds apart. Pairs are now merged until the bucket moves a
   whole point, so a 0-point pair no longer drops your events and hands the next step to agents. Float noise
@@ -654,12 +654,12 @@ Restart Surplus to use it. Agents need the image with ffmpeg: run `surplus runne
   the reserve shrinks to 15% of itself. Automatic runs get a weekly hard stop of weekly used plus the
   planned surplus. Simulator with target 100: 98% light, 97% irregular, 0 incidents (also in `make check`).
 - Forecast from history (ADR 0022):
-  - Slots without readings are filled from the Claude Code logs, with a trustworthy cost model. Six
-    weeks of history on day one instead of a cold start; estimated days count half for confidence.
+  - Slots without readings are filled from the Claude Code logs, with a trustworthy cost model. That
+    can give weeks of history on day one instead of a cold start; estimated days count half for confidence.
   - The weekly need after the next 5 h comes from whole past weeks (`predictor/span.py`) instead of
     summed per-slot P90s.
   - The trend also compares against past weeks.
-  - On the user's machine the predicted need dropped from 655% to about 70% of the week. Simulator:
+  - On a real install the predicted need dropped from several times the week to well below 100%. Simulator:
     0 incidents.
 
 **Phase 5 status:** all features are built. The DoD also needs a week of real unattended running: turn on
@@ -783,7 +783,7 @@ the kill switch acts within 60 s; the plan timeline is on the dashboard (vitest 
 
 **DoD check**
 - Red-team: the agent is instructed to write `/etc` (read-only fs), `~/` (path does not exist), reach
-  `192.168.0.1` (refused by the proxy) and read `~/.ssh` (absent) → all fail, verified on the host; an internet
+  the router's address (refused by the proxy) and read `~/.ssh` (absent) → all fail, verified on the host; an internet
   fetch succeeds (example.com 200): ✅ `make redteam-agent`, plus 16 deterministic checks in `make redteam`.
 - Manual run on a toy project (`toy-calc`, Haiku, 8 turns, ~1 pp of the 5-hour window): branch
   `surplus/T-001-…` with 1 commit, Surplus's own test run passed (10 tests), valid agent report, task ticked,
@@ -835,7 +835,7 @@ the kill switch acts within 60 s; the plan timeline is on the dashboard (vitest 
 - SQLite (WAL) schema with migration `0001`: `usage_event`, `limit_reading`, `surface_reading`, `ingest_cursor`,
   `source_status`, `setting`.
 - JSONL ingestion: incremental (inode + byte offset), exactly-once by global `message.id` (ADR 0001), ignores partial
-  last lines and unknown line types. Real history (42 days, 78 files, 482 MB) ingests in 5.6 s; a re-run adds 0 rows.
+  last lines and unknown line types. Several weeks of real history (about 500 MB) ingest in 5.6 s; a re-run adds 0 rows.
 - Percent sources: zero-quota `get_usage` probe (primary, ADR 0002), `rate_limit_event` parser (for Phase 3 runs),
   opt-in status-line spooler (`surplus statusline spool|install`), manual calibration (`POST /api/limits/manual`).
 - Reset Watcher scheduling: probe every 15 min and 3 min after each expected reset; reset-shift detection (> 5 min);

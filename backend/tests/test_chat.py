@@ -81,7 +81,7 @@ def test_recorded_stream_gives_session_tool_text_and_done_once() -> None:
     assert _text(events).startswith("The read failed")
     assert _text(events).count("The read failed") == 1
     assert kinds[-1] == "done"
-    assert events[-1]["session_id"] == "fa36a427-e345-41f6-8a6c-a5c938690c3b"
+    assert events[-1]["session_id"] == "00000000-0000-4000-8000-000000000012"
     assert events[-1]["is_error"] is False
 
 

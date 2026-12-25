@@ -10,8 +10,7 @@ rules held agent work back:
 2. **One run at a time** (`max_concurrent_runs = 1`). A real run lasts at most 45 minutes and often spends
    only a few pp of the 5-hour window. One run then cannot use the room the plan has, however large.
 
-The user asked for both to go: "allow Surplus to run when personal usage is on, allow multiple agents at
-the same time".
+The user asked for both to go: agents should also run while they work, and several at the same time.
 
 ## Options
 1. Remove both rules. This is simple, but it changes the default for every user and drops a guard rail.

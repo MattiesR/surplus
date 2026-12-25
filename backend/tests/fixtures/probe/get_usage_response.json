@@ -16,16 +16,16 @@
    "rate_limits_available": true,
    "rate_limits": {
     "five_hour": {
-     "utilization": 6,
-     "resets_at": "2026-11-26T00:30:00.111920+00:00",
+     "utilization": 12,
+     "resets_at": "2026-11-25T23:00:00.123456+00:00",
      "limit_dollars": null,
      "used_dollars": null,
      "remaining_dollars": null,
      "locked_reason": null
     },
     "seven_day": {
-     "utilization": 1,
-     "resets_at": "2026-12-02T19:00:00.111941+00:00",
+     "utilization": 3,
+     "resets_at": "2026-11-29T08:00:00.123456+00:00",
      "limit_dollars": null,
      "used_dollars": null,
      "remaining_dollars": null,
@@ -78,18 +78,18 @@
      {
       "kind": "session",
       "group": "session",
-      "percent": 6,
+      "percent": 12,
       "severity": "normal",
-      "resets_at": "2026-11-26T00:30:00.111920+00:00",
+      "resets_at": "2026-11-25T23:00:00.123456+00:00",
       "scope": null,
       "is_active": true
      },
      {
       "kind": "weekly_all",
       "group": "weekly",
-      "percent": 1,
+      "percent": 3,
       "severity": "normal",
-      "resets_at": "2026-12-02T19:00:00.111941+00:00",
+      "resets_at": "2026-11-29T08:00:00.123456+00:00",
       "scope": null,
       "is_active": false
      }
@@ -115,14 +115,14 @@
     "member_dashboard_available": false,
     "usage_credits_settings_path": null,
     "seven_day_breakdown": {
-     "as_of": "2026-11-25T20:04:19.150043+00:00",
-     "window_started_at": "2026-11-25T19:00:00.111941+00:00",
+     "as_of": "2026-11-25T20:00:00.123456+00:00",
+     "window_started_at": "2026-11-22T08:00:00.123456+00:00",
      "rows": [
       {
        "key": "claude_code",
        "display_name": "Claude Code",
        "percent": 100,
-       "percent_of_limit": 1
+       "percent_of_limit": 3
       },
       {
        "key": "chat",

@@ -174,9 +174,9 @@ def test_sharing_while_active_keeps_the_normal_reserve() -> None:
 
 
 def test_the_plan_says_when_the_windows_left_cannot_take_the_week() -> None:
-    """ADR 0025: 30 pp of the week left in 2 windows that can take 60 pp5 each at 0.138 ppw per pp5."""
+    """ADR 0025: 30 pp of the week left in 2 windows that can take 60 pp5 each at 0.14 ppw per pp5."""
     reset = NOW + timedelta(hours=7)
-    p = plan(inputs(weekly_reset=reset, weekly_used=60, weekly_per_five=0.138))
+    p = plan(inputs(weekly_reset=reset, weekly_used=60, weekly_per_five=0.14))
     lost = p.weekly.surplus - p.planned_weekly
     assert lost > 0.5
     assert any("will go unused" in r for r in p.weekly.reasons)

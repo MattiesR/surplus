@@ -87,11 +87,11 @@ def _service(sm: sessionmaker[Session], paths: Paths, clock: FakeClock) -> PlanS
 
 
 def test_measured_conversion_needs_enough_rises_and_is_clamped() -> None:
-    """ADR 0025: on the user's machine 1386 pp of 5-hour rises came with 191 pp of weekly rises."""
+    """ADR 0025: 700 pp of 5-hour rises that came with 98 pp of weekly rises give 0.14."""
     assert weekly_per_five_measured([(100.0, 14.0)]) is None  # not enough yet
-    m = weekly_per_five_measured([(1386.0, 191.0)])
-    assert m is not None and m.source == "measured" and m.weekly_per_five == pytest.approx(0.1378, abs=1e-4)
-    assert "191 pp" in m.reason
+    m = weekly_per_five_measured([(700.0, 98.0)])
+    assert m is not None and m.source == "measured" and m.weekly_per_five == pytest.approx(0.14)
+    assert "98 pp" in m.reason
     assert weekly_per_five_measured([(200.0, 0.0)]) is None
     hi = weekly_per_five_measured([(200.0, 900.0)])
     assert hi is not None and hi.weekly_per_five == 1.0

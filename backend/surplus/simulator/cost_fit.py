@@ -48,7 +48,7 @@ from surplus.predictor.cost_model import (
 )
 from surplus.simulator.profiles import SLOT, Profile
 
-# A Wednesday 20:00 UTC: the weekly reset of plan §2.3 (the same grid as the planning simulator).
+# An arbitrary weekly reset: a Wednesday, 20:00 UTC (the same grid as the planning simulator).
 START = datetime(2026, 1, 7, 20, 0, tzinfo=UTC)
 # Percent of the weekly limit per weighted token. Ratios follow the price-ratio prior (5:3:1); the absolute
 # size only sets how many tokens a percent takes, the cost ratio does not depend on it.

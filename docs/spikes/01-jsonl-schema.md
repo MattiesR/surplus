@@ -4,8 +4,7 @@ Checked on: 2026-11-25 · Claude Code 2.1.332 · Ubuntu 24.04 · logs at `~/.cla
 
 ## Layout
 - `~/.claude/projects/<cwd-with-slashes-as-dashes>/<session-uuid>.jsonl` — one file per session, flat (depth 1).
-- On this machine: 32 project dirs, 78 files, 482 MB, history from 2026-10-14.
-- A full scan (`json.loads` per line) of all 482 MB takes ~3 s, which is within the < 10 s target for 30 days.
+- A full scan (`json.loads` per line) of several weeks of logs (about 500 MB) takes ~3 s, which is within the < 10 s target for 30 days.
 
 ## Line types
 Each line is one JSON object with a `type`. Types seen: `assistant`, `user`, `system`, `attachment`,
@@ -18,13 +17,13 @@ Each line is one JSON object with a `type`. Types seen: `assistant`, `user`, `sy
 {
   "type": "assistant",
   "timestamp": "2026-11-25T20:03:04.322Z",   // ISO-8601 UTC
-  "sessionId": "404aac37-…",
-  "requestId": "req_011Ch…",
+  "sessionId": "<session uuid>",
+  "requestId": "req_…",
   "isSidechain": false,                      // true for subagent turns
   "entrypoint": "cli" | "claude-desktop",    // desktop-app Claude Code sessions also land here
-  "cwd": "/mnt/…/vtx-autopilot",
+  "cwd": "/home/me/my-project",
   "message": {
-    "id": "msg_011Ch…",
+    "id": "msg_…",
     "model": "claude-opus-5-5",              // also "<synthetic>" for locally generated messages → skip
     "usage": {
       "input_tokens": 2,
@@ -41,15 +40,15 @@ Each line is one JSON object with a `type`. Types seen: `assistant`, `user`, `sy
 ```
 
 ## Dedup key — differs from the plan
-- One API response is written as **several lines** (one per content block): 11,526 assistant lines map to
-  4,631 unique `message.id`s. Every copy has an **identical** `usage` object (0 conflicts found).
-- **145 message ids appear in more than one session**, and 205 span more than one file: resumed and forked
+- One API response is written as **several lines** (one per content block), on average
+  two to three. Every copy has an **identical** `usage` object (0 conflicts found).
+- **A message id can appear in more than one session** and in more than one file: resumed and forked
   sessions copy earlier history into the new file (`derived-from` lines).
 - ⇒ The plan's key `(session_id, message_id)` would **double count** copied history. Use the global
   `message.id` as the dedup key (fall back to `requestId` when `id` is missing). See ADR 0001.
 
-## Models seen
-`claude-opus-5-5` (97%), `claude-opus-5`, `claude-fable-5-1`, `claude-fable-5-2`, `<synthetic>`.
+## Model names
+Full model ids such as `claude-opus-5-5`, and `<synthetic>` for messages the CLI made itself.
 
 ## Parser rules derived from this spike
 1. Read line by line, starting at a byte offset; ignore a last line without a trailing `\n`, because it may be a partial write.

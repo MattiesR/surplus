@@ -1,6 +1,6 @@
 # Spike 2 — Authoritative percent sources
 
-Checked on: 2026-11-25 · Claude Code 2.1.332 · subscription type `pro`
+Checked on: 2026-11-25 · Claude Code 2.1.332 · values in the examples are made up
 
 Three sources exist. All of them report percent **and** reset time per bucket. Units differ, so normalise
 everything to **percent 0–100** and **UTC datetimes** at the adapter boundary.
@@ -19,17 +19,17 @@ then write two control requests to stdin and close it **without ever sending a u
 {"type":"control_request","request_id":"r1","request":{"subtype":"initialize"}}
 {"type":"control_request","request_id":"r2","request":{"subtype":"get_usage","skip_behaviors":true}}
 ```
-Response (trimmed; full copy in `backend/tests/fixtures/probe/get_usage_response.json`):
+Response (trimmed; the full shape is in `backend/tests/fixtures/probe/get_usage_response.json`):
 ```json
 {"type":"control_response","response":{"subtype":"success","request_id":"r2","response":{
   "subscription_type":"pro","rate_limits_available":true,
   "rate_limits":{
-    "five_hour":{"utilization":6,"resets_at":"2026-11-26T00:30:00.111920+00:00"},
-    "seven_day":{"utilization":1,"resets_at":"2026-12-02T19:00:00.111941+00:00"},
+    "five_hour":{"utilization":12,"resets_at":"2026-11-25T23:00:00.123456+00:00"},
+    "seven_day":{"utilization":3,"resets_at":"2026-11-29T08:00:00.123456+00:00"},
     "seven_day_opus":null,"seven_day_sonnet":null, …},
-  "limits":[{"kind":"session","percent":6,"resets_at":"…","severity":"normal"},
-            {"kind":"weekly_all","percent":1,"resets_at":"…"}],
-  "seven_day_breakdown":{"rows":[{"key":"claude_code","percent_of_limit":1},
+  "limits":[{"kind":"session","percent":12,"resets_at":"…","severity":"normal"},
+            {"kind":"weekly_all","percent":3,"resets_at":"…"}],
+  "seven_day_breakdown":{"rows":[{"key":"claude_code","percent_of_limit":3},
                                   {"key":"chat","percent_of_limit":0}, …]},
   "model_scoped":[] }}}
 ```
@@ -40,16 +40,16 @@ Response (trimmed; full copy in `backend/tests/fixtures/probe/get_usage_response
 - **Bonus:** `seven_day_breakdown` splits weekly usage by surface (`claude_code`, `chat`, `cowork`, `other`).
   That directly measures "invisible" chat usage, so §5.2 can use it instead of only inferring it from Δ%.
 - Buckets map to `LimitBucket` ids: `five_hour`, `seven_day` (= plan's `weekly_all`), `seven_day_opus`,
-  `seven_day_sonnet`, … and `model_scoped[]` entries (`weekly_model:<display_name>`). For this Pro account
-  only `five_hour` and `seven_day` are non-null.
+  `seven_day_sonnet`, … and `model_scoped[]` entries (`weekly_model:<display_name>`). Buckets a plan does
+  not have are null; often only `five_hour` and `seven_day` are filled.
 
 ## B. `rate_limit_event` (stream-json, during agent runs)
 Captured from a 1-turn Haiku run (fixture: `backend/tests/fixtures/probe/run_stream.jsonl`):
 ```json
-{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795653000,
+{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795647600,
   "rateLimitType":"five_hour","isUsingOverage":false,
-  "unifiedWindows":{"five_hour":{"utilization":0.06,"resetsAt":1795653000,"status":"allowed"},
-                    "seven_day":{"utilization":0.01,"resetsAt":1796238000,"status":"allowed"}}},
+  "unifiedWindows":{"five_hour":{"utilization":0.12,"resetsAt":1795647600,"status":"allowed"},
+                    "seven_day":{"utilization":0.03,"resetsAt":1795939200,"status":"allowed"}}},
  "uuid":"…","session_id":"…"}
 ```
 `status` ∈ `allowed | allowed_warning | rejected`. The dispatcher's live hard stop (§7.3) watches

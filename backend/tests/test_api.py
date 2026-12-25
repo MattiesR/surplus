@@ -92,16 +92,16 @@ def test_status_after_probe(authed: TestClient, paths: Paths, clock: FakeClock) 
     clock.advance(timedelta(minutes=5))
     status = authed.get("/api/status").json()
     buckets = {b["bucket"]: b for b in status["buckets"]}
-    assert buckets["five_hour"]["used_pct"] == 6
+    assert buckets["five_hour"]["used_pct"] == 12
     assert buckets["five_hour"]["age_seconds"] == 300
     assert status["buckets"][0]["bucket"] == "five_hour"
     assert status["resets_fresh"] is True
-    assert status["week_split"] == {"manual": 1.0, "agent": 0.0, "invisible": 0.0}
+    assert status["week_split"] == {"manual": 3.0, "agent": 0.0, "invisible": 0.0}
     assert {s["name"] for s in status["sources"]} >= {"probe", "cc_log"}
 
     series = authed.get("/api/usage/week").json()
-    assert series[0]["start"].startswith("2026-11-25T19:00")
-    assert sum(p["manual"] for p in series) == pytest.approx(1.0)
+    assert series[0]["start"].startswith("2026-11-22T08:00")
+    assert sum(p["manual"] for p in series) == pytest.approx(3.0)
 
 
 def test_resets_go_stale_after_an_hour(authed: TestClient, clock: FakeClock) -> None:

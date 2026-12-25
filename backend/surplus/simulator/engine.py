@@ -41,7 +41,7 @@ from surplus.predictor.span import NEAR_TERM, UsageHistory, span_need
 from surplus.predictor.template import parse_working_hours, template_for
 from surplus.simulator.profiles import SLOT, Profile
 
-# A Wednesday 20:00 UTC: the weekly reset of plan §2.3.
+# An arbitrary weekly reset for the simulation: a Wednesday, 20:00 UTC.
 WEEKLY_RESET = datetime(2026, 1, 7, 20, 0, tzinfo=UTC)
 EPS = 1e-9
 

@@ -4,8 +4,8 @@ import { bucketLabel, countdown, cumulative, since } from "./format";
 describe("countdown", () => {
   const now = new Date("2026-11-25T20:00:00Z");
   it("formats days, hours and minutes", () => {
-    expect(countdown(new Date("2026-11-26T00:30:00Z"), now)).toBe("4h 30m");
-    expect(countdown(new Date("2026-12-02T19:00:00Z"), now)).toBe("6d 23h");
+    expect(countdown(new Date("2026-11-25T23:15:00Z"), now)).toBe("3h 15m");
+    expect(countdown(new Date("2026-11-29T08:00:00Z"), now)).toBe("3d 12h");
     expect(countdown(new Date("2026-11-25T20:12:30Z"), now)).toBe("12m");
     expect(countdown(new Date("2026-11-25T19:00:00Z"), now)).toBe("now");
   });
