@@ -85,6 +85,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   `rules.md.j2`. `prompt.MEDIA_DIR` is None until the dashboard shows run files, so agents ask in text whatever the setting.
 - Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
   server; a template change needs a restart.
+- Restart note (ADR 0053): `surplus/source.py` hashes the package's `*.py`/`*.j2` and `uv.lock` at startup; `/api/status` compares
+  (`restart`) and the Dashboard page shows it. Any new kind of file that is read once at startup belongs in `LOADED`.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and

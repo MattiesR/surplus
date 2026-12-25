@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — the dashboard says when Surplus needs a restart (T-176) · 2026-12-25
+
+**Added**
+- After a merge into Surplus's own repository, or any other change to its code, the Dashboard page shows that the running server still
+  uses the old code, and the command that restarts it. It also warns when a restart would end active agent runs (ADR 0053).
+
+**Known**
+- A merge that changes the pages (`frontend/`) also needs `make build`. The dashboard does not say so yet.
+
 ## Unreleased — `surplus doctor` notices an old runner image (T-161) · 2026-12-25
 
 **Added**
