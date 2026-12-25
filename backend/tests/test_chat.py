@@ -895,7 +895,7 @@ def test_the_chat_cli_never_gets_an_api_key_or_token(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "y")
-    monkeypatch.setenv("SURPLUS_TZ", "Europe/Brussels")
+    monkeypatch.setenv("SURPLUS_TZ", "Europe/Berlin")
     env = chat_env()
     assert "ANTHROPIC_API_KEY" not in env and "CLAUDE_CODE_OAUTH_TOKEN" not in env
-    assert env["SURPLUS_TZ"] == "Europe/Brussels"
+    assert env["SURPLUS_TZ"] == "Europe/Berlin"

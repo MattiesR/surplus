@@ -5,6 +5,12 @@
 - This file will be public too, so it names places and never repeats the private value or any secret.
 - Line numbers are those of the commit that adds this file. This is a technical check, not legal advice.
 
+> **Update 2026-12-25 (T-177): items 2-7 are cleaned in the current files.** The list below describes the files as they were at the
+> audit, so its line numbers no longer match. Real figures, times, ids and quotes are gone or made up; the technical findings stay.
+> `backend/tests/test_fixture_privacy.py` keeps real ids, paths, tokens and instruction text out of the recorded output.
+> The old values are still in the git history, and so is item 1 (the commit data). The owner chose AGPL-3.0 and a new public
+> repository with one commit of the cleaned files, so neither goes along.
+
 ## Result
 
 | Question | Answer |
@@ -16,7 +22,7 @@
 | A dependency that blocks a license or commercial use? | None. Two LGPL packages have conditions when they are shipped along |
 | Current license | None, so nobody else may use, copy or change the code yet |
 
-**Before publishing:** remove item 2, decide on item 1 (question 2 below), and preferably make items 3-6 general.
+**Before publishing:** publish from a new repository (item 1), and scan again.
 
 ## Private data
 
@@ -146,6 +152,8 @@ protection, choose **Apache-2.0** rather than MIT, for its patent and name rules
   this before selling anything, with the open points in [compliance.md](compliance.md).
 
 ## The owner's choices
+Answered on 2026-12-25: AGPL-3.0, and option A for the history. The choices as they were asked:
+
 1. **License:** AGPL-3.0 (recommended), Apache-2.0 or MIT.
 2. **History:**
    - **A. A new public repository that starts with one commit of the cleaned files (recommended).** The private repository keeps its
@@ -155,4 +163,4 @@ protection, choose **Apache-2.0** rather than MIT, for its patent and name rules
 
    For A, set a public author name and a no-reply address in the new repository before its first commit.
 
-After the answers: add `LICENSE`, set the license in `pyproject.toml` and `frontend/package.json`, clean items 2-7, and scan again.
+Still to do: add `LICENSE`, set the license in `pyproject.toml` and `frontend/package.json`, and scan again just before publishing.

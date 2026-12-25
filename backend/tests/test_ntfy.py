@@ -182,7 +182,7 @@ async def test_alerts_paused_failed_and_idle(env: Env, paths: Paths) -> None:
     assert api.pushes[-1].message == msg.paused_text("Demo", "3 failed runs in a row")
     assert api.pushes[-1].priority == 4
 
-    data = {"allowed_now": 17.7, "review": 3, "answer": 0, "proposed": 17, "user_can_unblock": True}
+    data = {"allowed_now": 12.5, "review": 2, "answer": 0, "proposed": 5, "user_can_unblock": True}
     await n.on_event(Event("dispatcher.idle", {**data, "user_can_unblock": False}))
     assert len(api.pushes) == 1
     await n.on_event(Event("dispatcher.idle", data))

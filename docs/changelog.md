@@ -6,6 +6,18 @@
 - On the Review page, the main button of a run without commits now reads "Send 1 task" (or more) once you select or type one, and
   sends it without a merge or a merge question. "Send without merging" is hidden there. Runs with commits work as before.
 
+## Unreleased — private details removed from the files (T-177) · 2026-12-25
+
+**Changed**
+- The docs, code comments, tests and recorded Claude Code output no longer contain the owner's usage figures, reset times, working hours,
+  time zone, computer details, literal quotes or the name of another project (`docs/open-source-audit.md`, items 2-7). Surplus itself
+  works as before.
+- Recorded output keeps its shape, with made-up ids and values. A test fails when a new recording still has real ids, home folders, tokens
+  or Anthropic's instruction text; `backend/tests/fixtures/README.md` explains how to clean one.
+
+**Known**
+- The old values are still in the git history. Publish from a new repository with one commit, as decided, not from this one.
+
 ## Unreleased — the dashboard says when Surplus needs a restart (T-176) · 2026-12-25
 
 **Added**
