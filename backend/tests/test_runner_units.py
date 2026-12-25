@@ -4,10 +4,13 @@ container arguments and the secrets reader."""
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import ipaddress
 import itertools
 import json
 import os
+import shutil
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -315,6 +318,47 @@ def test_no_visuals_while_the_dashboard_cannot_show_them() -> None:
     rules = _feedback_rules("automatic", None)
     assert "cannot show files with a question yet" in rules
     assert "slide deck" not in rules and "2-3 mockup images" not in rules and "None" not in rules
+
+
+def test_templates_stay_as_they_were_at_import(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A merge into Surplus's own source changes the files under a running server (T-171)."""
+    # A copy of the module, so that the real templates are never touched while other tests use them.
+    source = shutil.copy(Path(prompt.__file__), tmp_path / "prompt.py")
+    folder = Path(shutil.copytree(prompt.PROMPTS_DIR, tmp_path / "prompts"))
+    (folder / "extra.md.j2").write_text("Included: old text for {{ task_id }}\n", encoding="utf-8")
+    with (folder / "rules.md.j2").open("a", encoding="utf-8") as f:
+        f.write('{% include "extra.md.j2" %}')
+    spec = importlib.util.spec_from_file_location("prompt_copy", source)
+    assert spec is not None and spec.loader is not None
+    copy = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "prompt_copy", copy)
+    spec.loader.exec_module(copy)
+    assert folder == copy.PROMPTS_DIR
+
+    def compose() -> prompt.RunPrompt:
+        out: prompt.RunPrompt = copy.compose(
+            name="Demo",
+            description="",
+            goals=[],
+            task=BacklogItem(id="T-001", title="x", priority=2),
+            decisions=[],
+            recent_runs=[],
+            branch="surplus/T-001-x",
+            test_command=None,
+            max_turns=60,
+        )
+        return out
+
+    # Change the files before the first render: nothing may depend on a template that Jinja has already cached.
+    for file in folder.glob("*.j2"):
+        file.write_text("New text with {{ a_variable_the_old_code_does_not_pass }}", encoding="utf-8")
+    first = compose()
+    assert "# Your task: T-001" in first.prompt
+    assert "# Surplus run rules" in first.system_append
+    assert "Included: old text for T-001" in first.system_append
+
+    shutil.rmtree(folder)
+    assert compose() == first
 
 
 # ---------------------------------------------------------------- egress proxy policy

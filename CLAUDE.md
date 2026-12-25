@@ -83,6 +83,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   When the CLI no longer has a chat's session, the same turn starts a new one from the chat's stored messages (ADR 0041).
 - Feedback format (ADR 0051): `feedback_format` in project.md (`automatic`/`text_only`) picks the "Asking for feedback" rules in
   `rules.md.j2`. `prompt.MEDIA_DIR` is None until the dashboard shows run files, so agents ask in text whatever the setting.
+- Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
+  server; a template change needs a restart.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and
