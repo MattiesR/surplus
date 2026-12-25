@@ -270,6 +270,59 @@ def test_compose_and_branch_name() -> None:
     assert prompt.branch_name(BacklogItem(id="T-001", title="???")) == "surplus/T-001"
 
 
+def _task_prompt(task: BacklogItem, split: bool = False) -> str:
+    return prompt.compose(
+        name="Demo",
+        description="",
+        goals=[],
+        task=task,
+        decisions=[],
+        recent_runs=[],
+        branch="surplus/T-007-x",
+        test_command=None,
+        max_turns=30,
+        split=split,
+    ).prompt
+
+
+@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize(
+    "task",
+    [
+        BacklogItem(id="T-007", title="Rebuild the menu from docs/menu.mp4"),
+        BacklogItem(id="T-007", title="Rebuild the menu", acceptance="moves as in `Screen Recording 1.MOV`."),
+        BacklogItem(id="T-007", title="Rebuild the menu", notes=["  - see [demo](docs/demo (1).webm)"]),
+    ],
+)
+def test_a_task_that_names_a_video_explains_how_to_look_at_it(task: BacklogItem, split: bool) -> None:
+    out = _task_prompt(task, split)
+    section = out.split("## The video in this task\n")[1]
+    assert "cannot open video or hear its sound" in section
+    assert "ffprobe " in section and "tile=4x3" in section and "/tmp/overview.png" in section
+    assert "never commit them" in section and "do not guess what the video shows" in section
+    # Part of the task, before the closing instruction.
+    assert out.index("# Your task: T-007") < out.index("## The video in this task")
+    closing = "split the task, do not implement it" if split else "Start by exploring the repository"
+    assert closing in section
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Explain videos in the run prompt",
+        "Accept .mp4 and .mov uploads",
+        "Ignore *.mp4 in git",
+        "Fix demo.mp4.py",
+        "Compare with https://example.mov/pricing",
+        "Match the mockup in docs/menu.png",
+    ],
+)
+def test_a_task_without_a_video_file_says_nothing_about_video(text: str) -> None:
+    task = BacklogItem(id="T-007", title=text, acceptance=text, notes=[f"  - {text}"])
+    out = _task_prompt(task)
+    assert "The video in this task" not in out and "ffmpeg" not in out
+
+
 def _feedback_rules(feedback_format: FeedbackFormat, media_dir: str | None) -> str:
     rules = prompt.compose(
         name="Demo",

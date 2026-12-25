@@ -19,6 +19,19 @@
 - Notes:
 {{ notes }}
 {%- endif %}
+{%- if has_video %}
+
+## The video in this task
+The task names a video file. You cannot open video or hear its sound, but you can look at still frames of it:
+- Get its length with `ffprobe -v error -show_entries format=duration -of csv=p=0 VIDEO`.
+- Start with one overview image of 12 frames, with N = the length in seconds divided by 12:
+  `ffmpeg -nostdin -v error -i VIDEO -vf "fps=1/N,scale=480:-2,tile=4x3" -frames:v 1 /tmp/overview.png`
+- Open it with the Read tool. Then take single frames only where you need detail, here at 12.5 seconds:
+  `ffmpeg -nostdin -v error -ss 12.5 -i VIDEO -frames:v 1 /tmp/detail.png`
+- Every image uses up context, so take few. Keep them in `/tmp` and never commit them.
+- If the video or `ffmpeg` is missing, or the sound matters, do not guess what the video shows: say so in the
+  report, and ask in `questions` if you cannot do the task without it.
+{%- endif %}
 {% if decisions %}
 # Decisions the owner already made
 {% for d in decisions %}
