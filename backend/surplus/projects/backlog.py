@@ -110,6 +110,7 @@ class Backlog:
 
     blocks: list[str | BacklogItem]
     final_newline: bool = True
+    used_number: int = 0  # the highest number something outside this file still uses
 
     @property
     def items(self) -> list[BacklogItem]:
@@ -122,7 +123,7 @@ class Backlog:
         raise KeyError(item_id)
 
     def next_id(self) -> str:
-        return f"T-{max((i.number for i in self.items), default=0) + 1:03d}"
+        return f"T-{max([self.used_number, *(i.number for i in self.items)]) + 1:03d}"
 
     def add(self, item: BacklogItem) -> BacklogItem:
         item.validate()

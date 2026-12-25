@@ -14,6 +14,7 @@ from pathlib import Path
 import structlog
 from watchfiles import Change, awatch
 
+from surplus.projects import references
 from surplus.projects.registry import ProjectRegistry
 
 log = structlog.get_logger(__name__)
@@ -66,8 +67,12 @@ class ProjectWatcher:
 
     def _handle(self, changes: set[tuple[Change, str]]) -> None:
         owners: set[Path] = set()
+        with_references: set[Path] = set()
         new_root_folder = False
         for change, raw in changes:
+            if (project := references.project_of(Path(raw))) is not None:
+                with_references.add(project)
+                continue
             if not relevant(change, raw):
                 continue
             path = Path(raw)
@@ -78,5 +83,7 @@ class ProjectWatcher:
                 new_root_folder = True
         for owner in owners:
             self.registry.index(owner)
+        for owner in with_references:
+            self.registry.references_changed(owner)
         if new_root_folder:
             self.registry.scan_all()

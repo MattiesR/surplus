@@ -219,6 +219,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List References
+         * @description All reference files of a project, those of its tasks included, read from disk each time.
+         */
+        get: operations["list_references_api_projects__project_id__references_get"];
+        put?: never;
+        /**
+         * Add Reference
+         * @description Store the request body, the file itself, under `name`. If that name is taken the file gets a number, so
+         *     read the name in the answer. The body goes to disk while it arrives.
+         */
+        post: operations["add_reference_api_projects__project_id__references_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/references/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * View Reference
+         * @description The file itself. Markdown comes as plain text. Supports Range requests (video on an iPhone).
+         */
+        get: operations["view_reference_api_projects__project_id__references__name__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Reference
+         * @description Delete a file and its note, also a copied file that is not usable.
+         */
+        delete: operations["delete_reference_api_projects__project_id__references__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/references/{name}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Reference Note */
+        put: operations["set_reference_note_api_projects__project_id__references__name__note_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs": {
         parameters: {
             query?: never;
@@ -2191,6 +2257,18 @@ export interface components {
              */
             kept_going_at: string;
         };
+        /** LimitsOut */
+        LimitsOut: {
+            /** Project Bytes */
+            project_bytes: number;
+            /**
+             * File Bytes
+             * @description Per allowed file name extension, such as `.png`
+             */
+            file_bytes: {
+                [key: string]: number;
+            };
+        };
         /** LogEntryOut */
         LogEntryOut: {
             /** Seq */
@@ -2269,6 +2347,14 @@ export interface components {
             size?: ("S" | "M" | "L") | null;
             /** Acceptance */
             acceptance?: string | null;
+        };
+        /** NoteIn */
+        NoteIn: {
+            /**
+             * Note
+             * @description Empty removes the note
+             */
+            note: string;
         };
         /**
          * OnDemandCalendarOut
@@ -2673,6 +2759,43 @@ export interface components {
              * @description null takes the rating back
              */
             rating: ("good" | "bad") | null;
+        };
+        /** ReferenceOut */
+        ReferenceOut: {
+            /** Name */
+            name: string;
+            /**
+             * Task Id
+             * @description None: for the whole project
+             */
+            task_id: string | null;
+            /** Media Type */
+            media_type: string;
+            /** Size */
+            size: number;
+            /**
+             * Modified At
+             * Format: date-time
+             */
+            modified_at: string;
+            /**
+             * Note
+             * @description What to use the file for
+             */
+            note: string | null;
+        };
+        /** ReferencesOut */
+        ReferencesOut: {
+            /** Files */
+            files: components["schemas"]["ReferenceOut"][];
+            /**
+             * Unusable
+             * @description Copied in by hand, but not usable as a reference file
+             */
+            unusable: components["schemas"]["UnusableOut"][];
+            /** Used Bytes */
+            used_bytes: number;
+            limits: components["schemas"]["LimitsOut"];
         };
         /** ReorderIn */
         ReorderIn: {
@@ -3245,6 +3368,16 @@ export interface components {
             /** Is Error */
             is_error: boolean;
         };
+        /** UnusableOut */
+        UnusableOut: {
+            /**
+             * Path
+             * @description Below .surplus/references/
+             */
+            path: string;
+            /** Reason */
+            reason: string;
+        };
         /** UtilisationOut */
         UtilisationOut: {
             /**
@@ -3471,6 +3604,11 @@ export interface components {
             line?: number | null;
             /** Current Hash */
             current_hash?: string | null;
+        };
+        /** ErrorOut */
+        surplus__api__references__ErrorOut: {
+            /** Detail */
+            detail: string;
         };
         /** ErrorOut */
         surplus__api__runs__ErrorOut: {
@@ -4266,6 +4404,318 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemOut"];
+                };
+            };
+        };
+    };
+    list_references_api_projects__project_id__references_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferencesOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_reference_api_projects__project_id__references_post: {
+        parameters: {
+            query: {
+                name: string;
+                /** @description Leave out for the whole project's own files */
+                task_id?: string | null;
+                note?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Insufficient Storage */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+        };
+    };
+    view_reference_api_projects__project_id__references__name__get: {
+        parameters: {
+            query?: {
+                /** @description Leave out for the whole project's own files */
+                task_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "image/gif": string;
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                    "text/plain": string;
+                    "video/mp4": string;
+                    "video/quicktime": string;
+                    "video/webm": string;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_reference_api_projects__project_id__references__name__delete: {
+        parameters: {
+            query?: {
+                /** @description Leave out for the whole project's own files */
+                task_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_reference_note_api_projects__project_id__references__name__note_put: {
+        parameters: {
+            query?: {
+                /** @description Leave out for the whole project's own files */
+                task_id?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__references__ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

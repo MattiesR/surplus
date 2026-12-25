@@ -90,6 +90,10 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   server; a template change needs a restart.
 - Videos in tasks (ADR 0052): `prompt.names_video` looks for a video file name in the task's title, acceptance and notes; only then
   `run.md.j2` explains taking frames with ffmpeg. When tasks get a list of reference files, it must look there too.
+- Reference files (ADR 0057): `projects/references.py`, API in `api/references.py`. The folder `.surplus/references/[T-012/]` is the only
+  authority (notes: hidden `.<name>.note`); never add an index. Agents do not get the files yet. `surplus/files.py` holds the
+  no-links opening and content checks shared with `runner/media.py`. Edit the backlog only through `ProjectService`: it sets
+  `Backlog.used_number`, so a new task never inherits a deleted task's files.
 - Restart note (ADR 0053): `surplus/source.py` hashes the package's `*.py`/`*.j2` and `uv.lock` at startup; `/api/status` compares
   (`restart`) and the Dashboard page shows it. Any new kind of file that is read once at startup belongs in `LOADED`.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the

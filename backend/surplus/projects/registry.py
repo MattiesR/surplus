@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from surplus.clock import Clock
 from surplus.db.models import ProjectRow, TaskRow
 from surplus.domain.events import Event, EventBus
-from surplus.projects import repo
+from surplus.projects import references, repo
 
 log = structlog.get_logger(__name__)
 
@@ -79,6 +79,7 @@ class ProjectRegistry:
                     row.missing = True
                     self.bus.publish(Event("project.changed", {"id": row.id, "missing": True}))
             return None
+        references.keep_out_of_git(folder)
         snap = repo.load(folder)
         pid = _project_id(snap, folder)
         now = self.clock.now()
@@ -114,6 +115,15 @@ class ProjectRegistry:
             log.info("project.indexed", id=pid, path=str(folder), errors=len(errors))
             self.bus.publish(Event("project.changed", {"id": pid}))
         return IndexResult(pid, changed, str(errors[0]["message"]) if errors else None)
+
+    def references_changed(self, folder: Path) -> None:
+        """Files in `.surplus/references/` changed: by an upload, or copied in by hand (ADR 0057)."""
+        folder = folder.resolve()
+        references.keep_out_of_git(folder)
+        with self.sm() as s:
+            pid = s.scalar(select(ProjectRow.id).where(ProjectRow.path == str(folder)))
+        if pid is not None:
+            self.bus.publish(Event("project.changed", {"id": pid}))
 
     # ------------------------------------------------------------------ queries
 
