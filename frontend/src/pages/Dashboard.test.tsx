@@ -4,11 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Control } from "../api/client";
 import { Dashboard } from "./Dashboard";
 
-const control = (waiting: Control["waiting"]) => ({ breaker_paused: [], max_parallel_runs: 4, waiting }) as unknown as Control;
+const control = (waiting: Control["waiting"], kept_going: Control["kept_going"]) =>
+  ({ breaker_paused: [], max_parallel_runs: 4, waiting, kept_going }) as unknown as Control;
 
-function show(waiting: Control["waiting"]) {
+function show(waiting: Control["waiting"], keptGoing: Control["kept_going"] = []) {
   vi.stubGlobal("fetch", () => new Promise(() => {})); // the other cards keep loading
-  vi.spyOn(api, "control").mockResolvedValue(control(waiting));
+  vi.spyOn(api, "control").mockResolvedValue(control(waiting, keptGoing));
   render(
     <QueryClientProvider client={new QueryClient()}>
       <Dashboard />
@@ -34,5 +35,28 @@ describe("Dashboard banner", () => {
     show(null);
     await screen.findByTestId("control-headline");
     expect(screen.queryByRole("region", { name: /they wait on you/ })).toBeNull();
+  });
+});
+
+describe("Runs that kept going while you worked", () => {
+  it("lists them with their state and a link to the run", async () => {
+    const at = "2026-12-25T10:00:00Z";
+    show(null, [
+      { id: 9, name: "r9", task_id: "T-002", task_title: "Add x", state: "running", resolution: null, kept_going_at: at },
+      { id: 7, name: "r7", task_id: "T-001", task_title: "Fix y", state: "done", resolution: "merged", kept_going_at: at },
+    ]);
+    const list = await screen.findByRole("list", { name: /Kept going while you worked/ });
+    expect([...list.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "r9 T-002 Add x ◐running",
+      "r7 T-001 Fix y ●merged",
+    ]);
+    fireEvent.click(screen.getByRole("link", { name: "r7" }));
+    expect(location.pathname).toBe("/runs/7");
+  });
+
+  it("shows nothing when there are none", async () => {
+    show(null);
+    await screen.findByTestId("control-headline");
+    expect(screen.queryByText(/Kept going while you worked/)).toBeNull();
   });
 });

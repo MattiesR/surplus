@@ -1805,6 +1805,11 @@ export interface components {
             modes_block: string | null;
             /** Timezone */
             timezone: string;
+            /**
+             * Kept Going
+             * @description runs that kept going while you worked, active or ended in the last 24 h; newest first
+             */
+            kept_going: components["schemas"]["KeptGoingOut"][];
             /** @description set only when automatic runs could start but are idle because they wait on you */
             waiting?: components["schemas"]["WaitingOut"] | null;
         };
@@ -2139,6 +2144,30 @@ export interface components {
              * @description Projects with runs in these weeks, most spend first
              */
             projects: components["schemas"]["ProjectWorkOut"][];
+        };
+        /**
+         * KeptGoingOut
+         * @description A run that kept going while the user worked (T-023).
+         */
+        KeptGoingOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Task Id */
+            task_id: string | null;
+            /** Task Title */
+            task_title: string | null;
+            /** State */
+            state: string;
+            /** Resolution */
+            resolution: string | null;
+            /**
+             * Kept Going At
+             * Format: date-time
+             * @description when you were first seen working during this run
+             */
+            kept_going_at: string;
         };
         /** LogEntryOut */
         LogEntryOut: {
@@ -2763,6 +2792,11 @@ export interface components {
              */
             rating: ("good" | "bad") | null;
             /**
+             * Kept Going At
+             * @description When you were first seen working while this run kept going; null: never
+             */
+            kept_going_at: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -2873,6 +2907,11 @@ export interface components {
              * @description What you thought of it
              */
             rating: ("good" | "bad") | null;
+            /**
+             * Kept Going At
+             * @description When you were first seen working while this run kept going; null: never
+             */
+            kept_going_at: string | null;
             /**
              * Created At
              * Format: date-time

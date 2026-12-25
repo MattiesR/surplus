@@ -14,11 +14,12 @@ import json
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from surplus import preferences
@@ -769,6 +770,41 @@ class RunService:
         log.info("run.rated", run=run_id, rating=rating)
         self.bus.publish(Event("run.rated", {"id": run_id, "project_id": project_id, "rating": rating}))
         return self.get(run_id)
+
+    def mark_kept_going(self, run_id: int, at: datetime) -> None:
+        """The user was seen working at `at` while this run went on (T-023). Only the first time counts, and
+        not once the run was asked to stop."""
+        live = self._live.get(run_id)
+        if live is None or live.stop_reason is not None:
+            return
+        with self.sm.begin() as session:
+            row = session.get(RunRow, run_id)
+            if row is None or row.state != S.RUNNING.value or row.kept_going_at is not None:
+                return
+            row.kept_going_at = at
+            row.updated_at = self.clock.now()
+            project_id = row.project_id
+        log.info("run.kept_going", run=run_id, at=at.isoformat())
+        self.bus.publish(
+            Event("run.changed", {"id": run_id, "project_id": project_id, "state": S.RUNNING.value})
+        )
+
+    def kept_going(self, since: datetime, limit: int = 5) -> list[RunRow]:
+        """Runs that kept going while the user worked and still work, or ended after `since`; newest first."""
+        with self.sm() as session:
+            stmt = (
+                select(RunRow)
+                .where(
+                    RunRow.kept_going_at.is_not(None),
+                    or_(RunRow.state.in_([s.value for s in ACTIVE]), RunRow.ended_at >= since),
+                )
+                .order_by(RunRow.id.desc())
+                .limit(limit)
+            )
+            rows = list(session.scalars(stmt))
+            for r in rows:
+                session.expunge(r)
+        return rows
 
     def _finish_feedback(self, run_id: int, resolution: str) -> None:
         self._update(run_id, state=S.DONE, resolution=resolution)

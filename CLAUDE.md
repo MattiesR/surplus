@@ -59,6 +59,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   (`surplus ntfy url`), HTTPS only, the URL is never logged.
   Email (ADR 0044, `notify/email.py`): opt-in daily digest over SMTP (`SMTP_*` in secrets.env, `surplus email setup|digest`),
   outbound only; errors keep only the SMTP code, never the server's reply. `notify/digest.py` builds both digests.
+- Kept going (T-023, ADR 0038): the dispatcher's tick sets `run.kept_going_at` once, for any run that works on next to an active user
+  (`guard_rails.kept_going`, pure). Display only.
 - Ratings: `run.rating` (good/bad/none) is opinion only, set through `RunService.rate`; it publishes `run.rated`, never
   `run.changed` (that would repeat the "failed" alert). Nothing else reads it yet.
 - Phone access (ADR 0034, `phone.py`): `surplus phone on` puts `tailscale serve` in front of 127.0.0.1 and stores one

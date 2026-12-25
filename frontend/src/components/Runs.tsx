@@ -51,6 +51,17 @@ export function RunStateBadge({ run }: { run: Pick<Run, "state" | "resolution"> 
   );
 }
 
+/** Says that the agent worked on while the user used Claude too (ADR 0038); nothing for other runs. */
+export function KeptGoing({ run }: { run: Pick<Run, "state" | "kept_going_at"> }) {
+  if (!run.kept_going_at) return null;
+  return (
+    <p className="mt-1 text-xs muted">
+      <span aria-hidden>⇉</span> {isActive(run) ? "Keeps going while you work" : "Kept going while you worked"} (you
+      were first seen active {since(run.kept_going_at)}).
+    </p>
+  );
+}
+
 export function isActive(run: Pick<Run, "state">): boolean {
   return IN_PROGRESS.has(run.state);
 }

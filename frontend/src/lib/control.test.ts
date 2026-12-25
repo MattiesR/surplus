@@ -30,6 +30,7 @@ const base: ControlState = {
   holiday_allow_runs: false,
   holiday_now: false,
   modes_block: null,
+  kept_going: [],
   timezone: "UTC",
 };
 

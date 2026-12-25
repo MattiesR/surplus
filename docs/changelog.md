@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — see which runs kept going while you worked (T-023) · 2026-12-25
+
+**Added**
+- The run page says when a run kept going while you used Claude yourself, and when you were first seen active. This counts for
+  automatic runs and for runs you started by hand. A run that was stopped, or that started after your last use, is not marked.
+- *Agent runs* on the dashboard lists such runs: those still working and those that ended in the last 24 hours, at most five.
+- Runs from before this version have no mark: Surplus did not record it. Migration 0013 adds `run.kept_going_at`.
+
 ## Unreleased — agents leave room for the session you are in (T-100) · 2026-12-23
 
 **Fixed**

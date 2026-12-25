@@ -2,7 +2,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type RunDetail, type RunLogEntry } from "../api/client";
 import { RateRun } from "../components/Rating";
-import { isActive, RunStateBadge } from "../components/Runs";
+import { isActive, KeptGoing, RunStateBadge } from "../components/Runs";
 import { since } from "../lib/format";
 import { mergeRun } from "../lib/review";
 import { Link, navigate } from "../lib/router";
@@ -339,6 +339,7 @@ export function RunDetailPage({ id }: { id: number }) {
             Continued in <Link href={`/runs/${r.continued_by}`} className="underline">r{r.continued_by}</Link>.
           </p>
         )}
+        <KeptGoing run={r} />
         {r.state === "awaiting_feedback" && r.resolution === "merging" && (
           <p role="status" className="mt-1 text-sm">
             You pressed Merge, but newer work changed the same lines. Claude combines the two, then merges.

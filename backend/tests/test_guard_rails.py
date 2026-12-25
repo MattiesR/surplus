@@ -21,7 +21,7 @@ from surplus.db.models import LimitReadingRow, RunRow
 from surplus.dispatcher import Dispatcher
 from surplus.domain.models import TokenCounts, UsageEvent, UsageSourceKind
 from surplus.optimizer import control
-from surplus.optimizer.guard_rails import ActiveRun, FinishedRun, breaker_trips, guard
+from surplus.optimizer.guard_rails import ActiveRun, FinishedRun, Stop, breaker_trips, guard, kept_going
 from surplus.predictor.activity import Activity
 from surplus.projects import repo
 from surplus.runner.service import PreflightError
@@ -104,6 +104,19 @@ def test_running_agents_next_to_an_active_user_obey_the_plan_and_quiet_hours() -
     several = [ActiveRun(2, "auto"), ActiveRun(3, "auto")]
     assert guard(BUSY, None, several, 20.0, True, 4).stops == ()
     assert not empty.auto_start and not quiet.auto_start
+
+
+def test_kept_going_marks_working_runs_next_to_an_active_user() -> None:
+    before, after = T0 - timedelta(minutes=5), T0 + timedelta(minutes=1)
+    runs = [
+        ActiveRun(1, "manual", before),
+        ActiveRun(2, "auto", before),
+        ActiveRun(3, "auto", after),  # started after the user's last sign of activity
+        ActiveRun(4, "auto"),  # its agent does not work (yet, or any more)
+    ]
+    assert kept_going(BUSY, runs, ()) == (1, 2)
+    assert kept_going(BUSY, runs, [Stop(2, ExitReason.USER_ACTIVE, "")]) == (1,)
+    assert kept_going(IDLE, runs, ()) == ()
 
 
 def test_automatic_runs_stop_when_the_plan_has_no_room_left() -> None:
@@ -208,13 +221,13 @@ async def wait_running(e: Env, run_id: int) -> None:
     raise AssertionError("run did not start")
 
 
-def manual_event(e: Env, at_offset: timedelta = timedelta(0)) -> None:
+def manual_event(e: Env, at_offset: timedelta = timedelta(0), message_id: str = "manual-1") -> None:
     with e.sm.begin() as s:
         insert_events(
             s,
             [
                 UsageEvent(
-                    message_id="manual-1",
+                    message_id=message_id,
                     ts=e.clock.now() + at_offset,
                     source=UsageSourceKind.CC_LOG,
                     session_id="mine",
@@ -240,8 +253,18 @@ async def test_a_question_in_a_chat_does_not_stop_an_automatic_run(env: Env, pat
     assert decision.stops == () and not decision.auto_start
     assert "no new automatic runs" in decision.reason and "keep to their hard stops" in decision.reason
     assert d.status.activity is not None and d.status.activity.active
+    seen = d.status.activity.last_seen
+    assert env.svc.get(row.id).kept_going_at == seen
+    env.clock.advance(timedelta(seconds=30))
+    manual_event(env, message_id="manual-2")
+    await d.tick()
+    assert d.status.activity.last_seen != seen
+    assert env.svc.get(row.id).kept_going_at == seen  # the first time stays
     await asyncio.wait_for(env.svc._tasks[row.id], 30)
-    assert env.svc.get(row.id).exit_reason == "completed"
+    done = env.svc.get(row.id)
+    assert done.exit_reason == "completed" and done.kept_going_at == seen and done.ended_at is not None
+    assert [r.id for r in env.svc.kept_going(done.ended_at)] == [row.id]
+    assert env.svc.kept_going(done.ended_at + timedelta(seconds=1)) == []  # ended too long ago
 
 
 async def test_kill_switch_wraps_up_an_automatic_run_when_readings_are_stale(env: Env, paths: Paths) -> None:
@@ -262,6 +285,7 @@ async def test_kill_switch_wraps_up_an_automatic_run_when_readings_are_stale(env
     await asyncio.wait_for(env.svc._tasks[row.id], 30)
     done = env.svc.get(row.id)
     assert done.exit_reason == "user_active" and done.state == "awaiting_feedback"  # work kept, reported
+    assert done.kept_going_at is None  # it was stopped, so it did not keep going
     assert env.svc.get(row.id).trigger == "auto"
     assert d.status.activity is not None and d.status.activity.active
 
@@ -275,7 +299,21 @@ async def test_manual_runs_keep_going_while_the_user_is_active(env: Env, paths: 
     manual_event(env)
     assert (await d.tick()).stops == ()
     await asyncio.wait_for(env.svc._tasks[row.id], 30)
-    assert env.svc.get(row.id).exit_reason == "completed"
+    done = env.svc.get(row.id)
+    assert done.exit_reason == "completed" and done.kept_going_at is not None
+
+
+async def test_activity_before_a_run_started_does_not_mark_it(env: Env, paths: Paths) -> None:
+    d = dispatcher(env, paths)
+    env.runtime.line_delay = 0.02
+    env.runtime.agents.append(slow_agent)
+    manual_event(env, -timedelta(minutes=2))
+    row = await env.svc.start("demo", "T-001")
+    await wait_running(env, row.id)
+    await d.tick()
+    assert d.status.activity is not None and d.status.activity.active
+    assert env.svc.get(row.id).kept_going_at is None
+    await asyncio.wait_for(env.svc._tasks[row.id], 30)
 
 
 async def test_pause_stops_runs_and_blocks_new_ones_until_resumed(env: Env, paths: Paths) -> None:

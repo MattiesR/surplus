@@ -199,6 +199,8 @@ class RunRow(Base):
     mode: Mapped[str] = mapped_column(String, default="work")
     # What the user thought of it, "good" or "bad" (plan §10.2); separate from merging or discarding it.
     rating: Mapped[str | None] = mapped_column(String, nullable=True)
+    # The first sign that the user was working while this run went on (T-023); None: never seen.
+    kept_going_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
