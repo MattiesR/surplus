@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — ready to decide on open source (T-155) · 2026-12-25
+
+**Added**
+- `docs/open-source-audit.md` lists where private data is in the files and the git history, compares MIT, Apache-2.0 and AGPL-3.0, and
+  checks the licenses of all dependencies. No secrets were found. Nothing was published, and no license is chosen yet.
+
 ## Unreleased — a merge into Surplus no longer breaks runs until the restart (T-171) · 2026-12-25
 
 **Fixed**
