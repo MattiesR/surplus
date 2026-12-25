@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — send tasks from a run that changed nothing (T-185) · 2026-12-25
+
+**Changed**
+- On the Review page, the main button of a run without commits now reads "Send 1 task" (or more) once you select or type one, and
+  sends it without a merge or a merge question. "Send without merging" is hidden there. Runs with commits work as before.
+
 ## Unreleased — the dashboard says when Surplus needs a restart (T-176) · 2026-12-25
 
 **Added**

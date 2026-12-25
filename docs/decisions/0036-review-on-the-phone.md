@@ -15,6 +15,7 @@ per project quickly, pick suggestions to improve it, and type or speak what shou
 3. **`POST /api/projects/{id}/improve` is one edit of backlog.md**: everything or nothing, so a retry never adds a task twice.
 4. **Merge and send** merges first, so an agent that picks up the request starts from that work. If sending then fails, the
    screen stays with the text and offers to send it again. Merge and discard ask for confirmation; failing tests are named.
+   A run without commits has nothing to merge: its main button only sends, without a question (T-185).
 5. **Unsent choices and text are kept on the device** until they are sent or the run is discarded.
 6. **Speech uses the browser's own recognition.** No audio reaches Surplus, and nothing is installed. The browser vendor
    (Apple, Google) may process the audio. Home Screen apps on an iPhone often refuse it; the page then points to the

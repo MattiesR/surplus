@@ -303,6 +303,7 @@ export function ReviewRunPage({ id }: { id: number }) {
     );
   }
 
+  const sendOnly = run.merging || run.commits === 0; // Claude already merges it, or there is nothing to merge
   const short = brief(run.summary);
   const questions = (inbox.data ?? []).filter((q) => q.run_id === id);
   const discard = () => {
@@ -310,7 +311,7 @@ export function ReviewRunPage({ id }: { id: number }) {
     if (confirm(`Discard “${run.task_title ?? `run ${id}`}”? Its branch is deleted.${lost}`)) act.mutate("discard");
   };
   const merge = () => {
-    if (run.merging) return act.mutate("send");
+    if (sendOnly) return act.mutate("send");
     const warn = run.tests === "fail" ? "Its tests FAIL. " : "";
     if (merged || confirm(`${warn}Merge into ${run.base_branch ?? "the current branch"} of ${run.project_name}?`)) act.mutate("merge");
   };
@@ -386,7 +387,7 @@ export function ReviewRunPage({ id }: { id: number }) {
           Improve next
         </h2>
         <Improve ideas={ideas} draft={draft} onDraft={setDraft} id="improve" prompt="Say or type what should change…" />
-        {n > 0 && !merged && !run.merging && (
+        {n > 0 && !merged && !sendOnly && (
           <p className="text-xs muted">
             <button type="button" className="underline" disabled={act.isPending} onClick={() => act.mutate("send")}>
               Send without merging
@@ -408,8 +409,8 @@ export function ReviewRunPage({ id }: { id: number }) {
               Discard
             </button>
           )}
-          <button type="button" className="btn btn-big btn-primary flex-1" disabled={act.isPending || (run.commits === 0 && !merged) || (run.merging && n === 0)} onClick={merge}>
-            {act.isPending ? "Working…" : run.merging && n === 0 ? "Merging…" : merged || run.merging ? `Send ${plural(n, "task")}` : n > 0 ? `Merge and send ${plural(n, "task")}` : "Merge"}
+          <button type="button" className="btn btn-big btn-primary flex-1" disabled={act.isPending || (sendOnly && n === 0)} onClick={merge}>
+            {act.isPending ? "Working…" : run.merging && n === 0 ? "Merging…" : merged || (sendOnly && n > 0) ? `Send ${plural(n, "task")}` : n > 0 ? `Merge and send ${plural(n, "task")}` : "Merge"}
           </button>
         </div>
       </div>
