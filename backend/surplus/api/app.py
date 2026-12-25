@@ -28,6 +28,7 @@ from surplus.api import insights as insights_api
 from surplus.api import plan as plan_api
 from surplus.api import projects as projects_api
 from surplus.api import push as push_api
+from surplus.api import references as references_api
 from surplus.api import review as review_api
 from surplus.api import runs as runs_api
 from surplus.api import telegram as telegram_api
@@ -290,6 +291,7 @@ def create_app(
     app.state.email = email
     app.state.sm = sm
     app.include_router(projects_api.router)
+    app.include_router(references_api.router)
     app.include_router(runs_api.router)
     app.include_router(control_api.router)
     app.include_router(plan_api.router)

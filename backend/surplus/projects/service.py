@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Literal
 
 from surplus import review
+from surplus.files import MissingError
 from surplus.projects import backlog as bl
-from surplus.projects import frontmatter, repo
+from surplus.projects import frontmatter, references, repo
 from surplus.projects.registry import ProjectRegistry
 
 
@@ -78,6 +79,21 @@ class ProjectService:
             )
         return out
 
+    # ------------------------------------------------------------------ reference files (ADR 0057)
+
+    def begin_reference(
+        self, project_id: str, name: str, task_id: str | None, size: int | None
+    ) -> references.Upload:
+        """Start storing a reference file; `size` is what the sender announced. The task must exist."""
+        folder = self.folder(project_id)
+        if task_id is not None:
+            backlog = repo.load(folder).backlog
+            if backlog is None:
+                raise InvalidDocumentError("fix backlog.md first: its tasks cannot be read")
+            if all(i.id != task_id for i in backlog.items):
+                raise MissingError(f"there is no task {task_id}")
+        return references.Upload(folder, name, task_id, size)
+
     # ------------------------------------------------------------------ create
 
     def create(
@@ -97,6 +113,7 @@ class ProjectService:
                 raise FileNotFoundError(f"{folder} is not an existing folder")
         repo.check_path_safe(folder, self.home, self.protected)
         snap = repo.create(folder, spec, git_init_if_needed=git_init, project_id=pid)
+        references.keep_out_of_git(folder, create=True)
         outside_root = folder.parent != self.registry.root.resolve()
         self.registry.index(folder, registered=outside_root)
         self.on_new_watch_dir()
@@ -173,6 +190,7 @@ class ProjectService:
             doc = bl.parse(text)
         except bl.BacklogError as exc:
             raise InvalidDocumentError(f"fix backlog.md first: {exc.message}", exc.line) from exc
+        doc.used_number = references.highest_task(folder)  # a new task never gets a deleted task's files
         try:
             fn(doc)
         except (KeyError, ValueError) as exc:
