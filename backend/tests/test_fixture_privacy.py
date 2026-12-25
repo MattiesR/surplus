@@ -13,7 +13,9 @@ RECORDED = sorted(p for p in FIXTURES.glob("*/*") if p.suffix in (".json", ".jso
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 MADE_UP_UUID = re.compile(r"00000000-0000-4000-8000-0{9}[0-9a-f]{3}|11111111-2222-4333-8444-555555555555")
 REAL = {
-    "API id": re.compile(r"\b(?:msg|req|toolu)_(?!example\d{4}\b)\w+"),
+    "API id": re.compile(
+        r"\b(?:msg|req|toolu)_(?!example\d{4}\b|[a-z_]+_v\d+\b)\w+"  # msg_lifecycle_v1 names a CLI feature
+    ),
     "hash": re.compile(r"\b(?!0{56})[0-9a-f]{64}\b"),
     "home folder": re.compile(r"/(?:home|Users|mnt|media)/"),
     "token": re.compile(r"sk-ant-"),

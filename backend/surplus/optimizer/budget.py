@@ -204,8 +204,9 @@ def weekly_per_five_measured(
 ) -> Conversion | None:
     """ppw per pp5 straight from the readings (ADR 0025): the weekly bucket's total rise over the 5-hour
     bucket's, in the same intervals. Both buckets are Claude's own numbers, so this is the real ratio for the
-    user's plan and model mix; the prior (0.2) and a low-confidence cost model only guess it. A prior
-    that is too high makes the plan think each 5-hour window can move the week further than it can. None until `min_five` pp5 of rises were seen (integer readings need many to average out)."""
+    user's plan and model mix; the prior (0.2) and a low-confidence cost model only guess it. A prior that is
+    too high makes the plan think each 5-hour window can move the week further than it can. None until
+    `min_five` pp5 of rises were seen (integer readings need many to average out)."""
     five = sum(max(0.0, f) for f, _ in rises)
     week = sum(max(0.0, w) for _, w in rises)
     if five < min_five or week <= 0:
