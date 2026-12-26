@@ -140,5 +140,6 @@ Tests never use real quota: Claude is faked.
 - `IMPLEMENTATION_PLAN.md`: the build spec.
 - `docs/decisions/`: architecture decisions (ADRs).
 - `docs/changelog.md`: what changed, per phase.
+- `docs/design/themes/index.html`: a mockup of three possible themes; open it in a browser.
 - `docs/compliance.md`: how subscription tokens are handled.
 - `CLAUDE.md`: working notes for Claude Code.
