@@ -217,7 +217,11 @@ class SelfRestart:
             self._remember(version)  # first, so that a crash cannot repeat it
             log.info("self_restart.restarting", version=version)
             res = await asyncio.to_thread(install.systemctl, "--no-block", "restart", install.UNIT_NAME)
-            problem = res.stderr.strip()[-300:] or f"exit code {res.returncode}" if res.returncode else None
+            # Below 0: systemd already stops this service, and with it the `systemctl` it started. If that is
+            # not so after all, `RESTART_WITHIN` finds out.
+            problem = (
+                res.stderr.strip()[-300:] or f"exit code {res.returncode}" if res.returncode > 0 else None
+            )
         except Exception as exc:
             log.exception("self_restart.failed")
             problem = str(exc)[:300]

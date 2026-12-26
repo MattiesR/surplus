@@ -8,6 +8,7 @@ Questions and answers are stored (ADR 0049): `/api/chats` lists, reads and delet
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from collections import Counter
@@ -391,11 +392,13 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
     svc = _chat(request)
     if (reason := svc.available) is not None:
         raise HTTPException(503, reason)
+    # In a thread: the plan in it takes a second or more, and may first wait for another one.
+    # Before the checks, because nothing may await after them.
+    ctx, folders = await asyncio.to_thread(build_context, request, body.page, body.project)
     if svc.restarting:
         raise HTTPException(409, RESTARTING)
     if svc.busy:
         raise HTTPException(409, "Claude is still answering the previous question")
-    ctx, folders = build_context(request, body.page, body.project)
     about = page_project(body.page) if body.project is None else body.project
     store = _chats(request)
     try:

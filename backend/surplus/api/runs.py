@@ -80,6 +80,7 @@ class RunOut(BaseModel):
 
 class RunDetailOut(RunOut):
     continued_by: int | None = Field(description="The continuation started from this run, if any")
+    merge_waits: str | None = Field(description="Why no agent may combine it with newer work yet")
     report: RunReport | None
     check: Check | None = Field(description="What a second agent found when it tried the work")
     report_path: str | None
@@ -205,6 +206,7 @@ def get_run(request: Request, run_id: int) -> RunDetailOut:
     return RunDetailOut(
         **_out(row).model_dump(),
         continued_by=svc.continuation_of(run_id),
+        merge_waits=svc.merge_waits.get(run_id),
         report=rep,
         check=Check.model_validate_json(row.check_json) if row.check_json else None,
         report_path=row.report_path,

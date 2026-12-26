@@ -5,6 +5,7 @@ pure `optimizer.planner.plan`. A thin shell: every number it passes on is logged
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -151,6 +152,8 @@ class PlanService:
         self.contextual: ContextualForecaster = contextual or NoContextualModel()
         self.backtests = BacktestCache(self.contextual, clock, lambda: collector.backtest_version)
         self._previous: Plan | None = None
+        self._turn = threading.Lock()
+        self._last: dict[bool, tuple[float, LivePlan]] = {}  # per `agents_running`: when it began, the plan
 
     def backtest(self, bucket: str) -> tuple[BacktestScore | None, Verdict]:
         """v2's latest backtest for `bucket`, and whether v2 may forecast its near term now (plan §6.2).
@@ -194,7 +197,21 @@ class PlanService:
 
     def current(self, agents_running: bool = False) -> LivePlan:
         """`agents_running`: plan for automatic runs that go on next to an active user (ADR 0038): the current
-        window keeps its normal reserve, as with while-active, so activity alone does not empty the plan."""
+        window keeps its normal reserve, as with while-active, so activity alone does not empty the plan.
+
+        One at a time: a plan reads weeks of usage, and several at once took ten times as long and used up the
+        database's connections. Whoever waited here shares a plan that began after they asked, so it is never
+        older than their question."""
+        asked = time.monotonic()
+        with self._turn:
+            if (last := self._last.get(agents_running)) and last[0] > asked:
+                return last[1]
+            began = time.monotonic()
+            live = self._compute(agents_running)
+            self._last[agents_running] = (began, live)
+            return live
+
+    def _compute(self, agents_running: bool) -> LivePlan:
         now = self.clock.now()
         with self.sm() as session:
             readings = {r.bucket: r for r in latest_readings(session)}

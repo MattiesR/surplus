@@ -51,7 +51,7 @@ from surplus.collector.service import Collector, ProbeFn
 from surplus.config import Paths, Settings
 from surplus.db.session import make_engine, make_sessionmaker, migrate
 from surplus.dispatcher import Dispatcher
-from surplus.domain.events import Event, EventBus
+from surplus.domain.events import STOPPING, Event, EventBus
 from surplus.inbox import Inbox
 from surplus.notify.email import EmailDigest
 from surplus.notify.ntfy import NtfyNotifier, clip_bytes
@@ -289,6 +289,7 @@ def create_app(
     app.state.settings = settings
     app.state.paths = paths
     app.state.runs = runs
+    app.state.bus = bus
     app.state.dispatcher = dispatcher
     app.state.planner = planner
     app.state.inbox = inbox
@@ -431,6 +432,8 @@ def create_app(
                     except TimeoutError:
                         ev = None
                     if not await hosts.allowed(request):  # `surplus phone off` also ends open streams
+                        return
+                    if ev is not None and ev.type == STOPPING:
                         return
                     if ev is None:
                         yield b": keepalive\n\n"

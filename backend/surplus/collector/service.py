@@ -58,6 +58,7 @@ from surplus.collector.store import (
     latest_reset_reading,
     mark_source,
     observation_inputs,
+    observation_version,
     save_cost_model,
     usage_totals,
     weekly_readings,
@@ -87,7 +88,13 @@ from surplus.predictor.backtest import (
     stored_loss,
     with_stored,
 )
-from surplus.predictor.baseline import SeasonalBaseline, SlotForecast, SlotObservation, fit_baseline
+from surplus.predictor.baseline import (
+    SeasonalBaseline,
+    SlotForecast,
+    SlotObservation,
+    fit_baseline,
+    slot_floor,
+)
 from surplus.predictor.busy import BusyTimes
 from surplus.predictor.context import ForecastContext, busy_slots
 from surplus.predictor.contextual import DEFAULT_BOOST, BoostConfig
@@ -203,6 +210,7 @@ class Collector:
         self._backtest_lock = threading.Lock()  # the daily job and the dashboard button never overlap
         self._contextual_store_lock = threading.Lock()  # plans run in worker threads; check, then insert
         self._baselines: dict[str, SeasonalBaseline] = {}
+        self._observations: dict[tuple[str, timedelta], tuple[tuple[object, ...], list[SlotObservation]]] = {}
         self._histories: dict[str, UsageHistory] = {}
         self._conversion: tuple[datetime, Conversion | None] | None = None
         self.after_ingest: list[Callable[[], Awaitable[object]]] = []
@@ -443,8 +451,18 @@ class Collector:
 
     def user_observations(self, bucket: str, history: timedelta = FORECAST_HISTORY) -> list[SlotObservation]:
         """Per-slot user usage of `bucket` over the last `history` (ADR 0011), plus slots without readings
-        estimated from the Claude Code logs (ADR 0022)."""
+        estimated from the Claude Code logs (ADR 0022). Kept until there is new data or the slot ends: one
+        plan asks for the same weeks several times, and so does every open page."""
         now = self.clock.now()
+        with self.sm() as session:
+            version = (slot_floor(now), *observation_version(session, now))
+        known = self._observations.get((bucket, history))
+        if known is None or known[0] != version:
+            known = (version, self._observe(bucket, history, now))
+            self._observations[bucket, history] = known
+        return list(known[1])
+
+    def _observe(self, bucket: str, history: timedelta, now: datetime) -> list[SlotObservation]:
         with self.sm() as session:
             readings, raw = observation_inputs(session, bucket, now - history, now)
             fit = latest_cost_model(session, bucket)

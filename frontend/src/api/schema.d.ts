@@ -3134,6 +3134,11 @@ export interface components {
              */
             fix_run_id: number | null;
             /**
+             * Merge Waits
+             * @description Why no agent may combine it with newer work yet
+             */
+            merge_waits: string | null;
+            /**
              * Merge After
              * @description The combined run to merge or discard before that starts
              */
@@ -3251,6 +3256,11 @@ export interface components {
              * @description The continuation started from this run, if any
              */
             continued_by: number | null;
+            /**
+             * Merge Waits
+             * @description Why no agent may combine it with newer work yet
+             */
+            merge_waits: string | null;
             report: components["schemas"]["RunReport"] | null;
             /** @description What a second agent found when it tried the work */
             check: components["schemas"]["Check"] | null;

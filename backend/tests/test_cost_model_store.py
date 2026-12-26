@@ -20,7 +20,7 @@ from surplus.collector.store import (
     save_cost_model,
 )
 from surplus.config import Paths, Settings
-from surplus.db.models import CostModelRow
+from surplus.db.models import CostModelRow, LimitReadingRow, UsageEventRow
 from surplus.domain.events import EventBus
 from surplus.domain.models import (
     FIVE_HOUR,
@@ -171,6 +171,43 @@ def test_user_observations_and_forecast_from_the_store(
     assert col.forecast_model(FIVE_HOUR) is model  # cached within the hour
     clock.advance(timedelta(hours=1, minutes=1))
     assert col.forecast_model(FIVE_HOUR) is not model
+
+
+def test_observations_are_reused_until_there_is_new_data(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(sm)
+    col = _collector(sm, paths, clock)
+    col.refit_cost_models()
+    made: list[str] = []
+    observe = col._observe
+    monkeypatch.setattr(col, "_observe", lambda *a: made.append(a[0]) or observe(*a))
+
+    def check(times: int) -> None:
+        for _ in range(2):  # always the same as what a new collector finds
+            got = col.user_observations(FIVE_HOUR)
+            assert got == _collector(sm, paths, clock).user_observations(FIVE_HOUR)
+            got.clear()  # the caller's own list
+        assert len(made) == times
+
+    check(1)
+    clock.advance(timedelta(minutes=1))
+    check(1)
+    with sm.begin() as s:
+        s.add(LimitReadingRow(ts=clock.now(), bucket=FIVE_HOUR, used_pct=99.0, source="probe"))
+    check(2)
+    with sm.begin() as s:
+        used = s.scalars(select(UsageEventRow).limit(1)).one()
+        s.add(
+            UsageEventRow(
+                message_id="new", ts=clock.now(), source=used.source, session_id="s", model=used.model
+            )
+        )
+    check(3)
+    clock.advance(timedelta(minutes=15))  # another slot is complete
+    check(4)
+    col.refit_cost_models()
+    check(5)
 
 
 def test_activity_from_manual_events(sm: sessionmaker[Session], paths: Paths, clock: FakeClock) -> None:

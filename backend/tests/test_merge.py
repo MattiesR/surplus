@@ -321,3 +321,16 @@ async def test_outdated_combined_runs_do_not_wait_for_each_other(
     await env.svc.advance_merges()
     assert env.svc.fix_of(fixes[0].id) is not None
     await combined(env, fixes[0].id)
+
+
+async def test_a_merge_that_cannot_go_on_says_why(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    first, _ = await two_that_conflict(env, monkeypatch)
+    ready = env.svc._runtime_problems
+    monkeypatch.setattr(env.svc, "_runtime_problems", lambda limits: ["Surplus is paused; resume first"])
+    await env.svc.merge_or_fix(first.id)
+    assert env.svc.merge_waits == {first.id: "Surplus is paused; resume first"}
+    monkeypatch.setattr(env.svc, "_runtime_problems", ready)
+    env.runtime.agents.append(solves_any("newer one\n"))
+    await env.svc.advance_merges()
+    assert env.svc.merge_waits == {}
+    await combined(env, first.id)

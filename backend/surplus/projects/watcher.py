@@ -35,21 +35,26 @@ class ProjectWatcher:
         env = os.environ.get("SURPLUS_WATCH_POLL")
         self.force_polling = force_polling if force_polling is not None else (env == "1")
         self._restart = asyncio.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._dirs: list[Path] = []
 
     def restart(self) -> None:
-        """Call after a project is added outside the root, so its folder gets watched too."""
-        self._restart.set()
+        """Call after a project is added, from any thread. Only a folder that is not watched yet needs it."""
+        if self._loop is not None and self.registry.watched_dirs() != self._dirs:
+            self._loop.call_soon_threadsafe(self._restart.set)
 
     async def run_forever(self) -> None:
+        self._loop = asyncio.get_running_loop()
         while True:
-            dirs = self.registry.watched_dirs()
+            self._restart.clear()
+            self._dirs = dirs = self.registry.watched_dirs()
             if not dirs:
                 # Nothing to watch yet (the projects root does not exist): check again later.
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(self._restart.wait(), timeout=30)
-                self._restart.clear()
                 continue
-            self._restart.clear()
+            # What changed while nothing was watched. The task begins once `awatch` waits, so when it watches.
+            missed = asyncio.create_task(asyncio.to_thread(self.registry.scan_all))
             try:
                 async for changes in awatch(
                     *dirs,
@@ -64,6 +69,8 @@ class ProjectWatcher:
             except Exception:
                 log.exception("watcher.failed")
                 await asyncio.sleep(5)
+            finally:
+                await asyncio.gather(missed, return_exceptions=True)
 
     def _handle(self, changes: set[tuple[Change, str]]) -> None:
         owners: set[Path] = set()

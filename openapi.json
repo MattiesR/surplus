@@ -8509,6 +8509,18 @@
             "title": "Fix Run Id",
             "description": "The run that is doing that now; empty while it waits its turn"
           },
+          "merge_waits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Waits",
+            "description": "Why no agent may combine it with newer work yet"
+          },
           "merge_after": {
             "anyOf": [
               {
@@ -8555,6 +8567,7 @@
           "media",
           "merging",
           "fix_run_id",
+          "merge_waits",
           "merge_after",
           "note"
         ],
@@ -8878,6 +8891,18 @@
             "title": "Continued By",
             "description": "The continuation started from this run, if any"
           },
+          "merge_waits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Waits",
+            "description": "Why no agent may combine it with newer work yet"
+          },
           "report": {
             "anyOf": [
               {
@@ -8953,6 +8978,7 @@
           "started_at",
           "ended_at",
           "continued_by",
+          "merge_waits",
           "report",
           "check",
           "report_path",

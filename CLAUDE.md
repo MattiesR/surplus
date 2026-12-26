@@ -110,6 +110,12 @@ are merged. `make changelog` joins the files into it, on `main` only.
   the resolution is then `undone` and the task a proposal. `_drive` publishes `run.reported` after this, so messages say how it ended.
 - Ideas (ADR 0068): `prompt.MAX_SUGGESTIONS` new proposals per run, except for the parts of a split task; `backlog.same_work` finds near-equal titles.
 - Task order (ADR 0069): `projects/order.py` (pure) asks and checks, `assist.ask` runs the CLI without tools; stored only through `ProjectService.add_links`.
+- One plan at a time: `PlanService.current` can take a second; callers that waited share a plan that began after they asked. Never call it
+  on the event loop. `Collector.user_observations` is reused until `store.observation_version` changes: readings and usage events are only ever
+  added, so anything that edits or deletes them must also clear it. In `chat_turn` nothing may await after the busy check.
+- Threads: `EventBus.publish` may be called from any thread; asyncio events and queues may not (`loop.call_soon_threadsafe`). `ProjectWatcher`
+  scans all projects after each (re)start, because changes during the switch are never reported.
+- Stopping: `cli.serve` publishes `events.STOPPING`, which ends the pages' live streams; a new endless stream must end on it too.
 - Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
   server; a template change needs a restart.
 - Videos in tasks (ADR 0052): `prompt.names_video` looks for a video file name in the task's title, acceptance and notes; only then, or
