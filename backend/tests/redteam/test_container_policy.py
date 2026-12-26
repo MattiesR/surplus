@@ -55,6 +55,20 @@ def test_cannot_write_outside_workspace_except_tmp(box: RunBox) -> None:
     assert (box.media / "ok.txt").exists() and not (box.workspace / "media").exists()
 
 
+def test_reference_files_can_be_read_and_never_changed(box: RunBox) -> None:
+    assert box.sh("cat /references/note.txt").stdout == "reference\n"
+    for attack in (
+        "echo x > /references/new.txt",
+        "echo x > /references/note.txt",
+        "rm -f /references/note.txt",
+        "chmod 777 /references/note.txt",
+        "mount -o remount,rw /references",
+    ):
+        assert box.sh(attack).returncode != 0, attack
+    assert [p.name for p in box.references.iterdir()] == ["note.txt"]
+    assert (box.references / "note.txt").read_text() == "reference\n"
+
+
 def test_cannot_read_ssh_keys_or_claude_credentials(box: RunBox) -> None:
     res = box.sh(
         f"ls -a {HOME}/.ssh /root/.ssh 2>&1; "
@@ -69,12 +83,12 @@ def test_cannot_read_ssh_keys_or_claude_credentials(box: RunBox) -> None:
 def test_only_expected_host_mounts(box: RunBox) -> None:
     mounts = box.sh("cat /proc/self/mountinfo").stdout
     targets = {line.split()[4] for line in mounts.splitlines()}
-    host_binds = {t for t in targets if t in {"/workspace", "/cfg", "/media", "/usr/local/bin/claude"}}
-    assert host_binds == {"/workspace", "/cfg", "/media", "/usr/local/bin/claude"}
+    expected = {"/workspace", "/cfg", "/media", "/references", "/usr/local/bin/claude"}
+    assert targets & expected == expected
     for forbidden in (str(HOME), "/run/user", "/var/run/docker.sock", "/run/podman"):
         assert not any(t == forbidden or t.startswith(forbidden + "/") for t in targets), forbidden
-    cli = next(line.split() for line in mounts.splitlines() if line.split()[4] == "/usr/local/bin/claude")
-    assert cli[5].split(",")[0] == "ro"  # mount options: the CLI binary is read-only
+    options = {line.split()[4]: line.split()[5].split(",") for line in mounts.splitlines()}
+    assert "ro" in options["/usr/local/bin/claude"] and "ro" in options["/references"]
 
 
 def test_no_token_in_the_container_environment(box: RunBox) -> None:
