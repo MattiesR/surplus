@@ -72,12 +72,16 @@ class Unmerged:
 
     active: frozenset[tuple[str, str]] = frozenset()  # an agent works on it
     waiting: frozenset[tuple[str, str]] = frozenset()  # it waits for the user to merge or discard it
+    commits: frozenset[tuple[str, str]] = frozenset()  # those of `waiting` that changed files
 
     def working(self, project_id: str) -> frozenset[str]:
         return frozenset(t for p, t in self.active if p == project_id)
 
     def to_review(self, project_id: str) -> frozenset[str]:
         return frozenset(t for p, t in self.waiting if p == project_id)
+
+    def to_merge(self, project_id: str) -> frozenset[str]:
+        return frozenset(t for p, t in self.commits if p == project_id)
 
 
 def as_rating(value: str | None) -> Rating | None:

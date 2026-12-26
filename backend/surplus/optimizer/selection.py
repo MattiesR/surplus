@@ -3,6 +3,7 @@
 1. **Eligible:** the project is active and not over its fair share (below), the task is open, not proposed,
    not blocked, has no question waiting for the user, and no run of it is waiting for review (no second run
    while the user has not looked at the first). Every task it depends on is finished and merged (ADR 0060).
+   The project has fewer than `MAX_TO_MERGE` tasks whose work waits to be merged (ADR 0066).
 2. **Order:** tasks with a freshly answered question first (they were waiting for the user), then project
    priority (1 = most important), then task priority (P0 first), then backlog order (the user's ordering,
    which stands in for goal order: tasks do not reference goals).
@@ -21,6 +22,7 @@ from enum import StrEnum
 
 SIZE_NEED: Mapping[str | None, float] = {"S": 5.0, "M": 15.0, "L": 30.0, None: 15.0}
 SPLIT_MIN = SIZE_NEED["S"]
+MAX_TO_MERGE = 3  # more unmerged work in one project mostly gives conflicts, and runs that only solve those
 
 
 class Mode(StrEnum):
@@ -42,7 +44,12 @@ class Candidate:
     awaiting_review: bool = False  # a run of this task waits for merge/discard
     waits_for: tuple[str, ...] = ()  # tasks it depends on that are not done yet
     waits_for_review: tuple[str, ...] = ()  # and those that are done, but whose run waits for merge/discard
+    to_merge: tuple[str, ...] = ()  # the project's tasks whose work waits for merge/discard
     active: bool = True  # project status active, task open, not proposed, not blocked
+
+    @property
+    def project_full(self) -> bool:
+        return len(self.to_merge) >= MAX_TO_MERGE
 
 
 @dataclass(frozen=True)
@@ -90,6 +97,8 @@ def select_task(candidates: Sequence[Candidate], room: float, spend_7d: Mapping[
             skipped.append((name, REVIEW_WHY))
         elif c.waits_for_review:
             skipped.append((name, f"{AFTER_REVIEW_WHY}{', '.join(c.waits_for_review)}"))
+        elif c.project_full:
+            skipped.append((name, f"{FULL_WHY}{', '.join(c.to_merge)}"))
         elif (mode := _fits(c, room)) is None:
             skipped.append((name, f"needs {SIZE_NEED.get(c.size, 15.0):.0f} pp, {room:.1f} available"))
         else:
@@ -140,13 +149,14 @@ REVIEW_WHY = "a run of it waits for your review"
 ANSWER_WHY = "waits for your answer to a question"
 AFTER_WHY = "waits until these tasks are done: "
 AFTER_REVIEW_WHY = "waits for your review of the runs on: "
+FULL_WHY = "this project has enough work waiting for your review: "
 
 
 @dataclass(frozen=True)
 class Idle:
     """Why nothing could start, counted: what the user can do to give the agents work."""
 
-    review: int  # open tasks held back because a run of them, or of a task they depend on, waits for review
+    review: int  # open tasks held back by a run that waits for review: theirs, one they need, or too many
     answer: int  # open tasks held back by a question
     too_large: int
     fair_share: int
@@ -187,7 +197,7 @@ def _wait(n: int) -> str:
 def idle(skipped: Sequence[tuple[str, str]], proposed: int) -> Idle:
     whys = [why for _, why in skipped]
     return Idle(
-        review=sum(w == REVIEW_WHY or w.startswith(AFTER_REVIEW_WHY) for w in whys),
+        review=sum(w == REVIEW_WHY or w.startswith((AFTER_REVIEW_WHY, FULL_WHY)) for w in whys),
         answer=sum(w == ANSWER_WHY for w in whys),
         too_large=sum(w.startswith("needs ") for w in whys),
         fair_share=sum(w.startswith("over its fair share") for w in whys),

@@ -212,6 +212,7 @@ class RunService:
         self._start_lock = asyncio.Lock()
         self._merge_lock = asyncio.Lock()
         self._advance_lock = asyncio.Lock()
+        self.merge_after: dict[int, int] = {}  # merging run -> the combined run it waits for (ADR 0066)
         self._closing = False
         self.limits = Limits(settings.run_max_five_hour_pct, settings.run_max_weekly_pct)
         self.instance = instance_id(paths.data_dir)
@@ -395,14 +396,15 @@ class RunService:
         """The tasks whose work is not in the project yet, although they may already be ticked off."""
         with self.sm() as session:
             rows = session.execute(
-                select(RunRow.project_id, RunRow.task_id, RunRow.state).where(
+                select(RunRow.project_id, RunRow.task_id, RunRow.state, RunRow.head_sha).where(
                     RunRow.state.in_([s.value for s in (*ACTIVE, S.AWAITING_FEEDBACK)])
                 )
             ).all()
-        tasks = [(p, t, state == S.AWAITING_FEEDBACK.value) for p, t, state in rows if t]
+        tasks = [(p, t, state == S.AWAITING_FEEDBACK.value, bool(sha)) for p, t, state, sha in rows if t]
         return Unmerged(
-            frozenset((p, t) for p, t, waiting in tasks if not waiting),
-            frozenset((p, t) for p, t, waiting in tasks if waiting),
+            frozenset((p, t) for p, t, waiting, _ in tasks if not waiting),
+            frozenset((p, t) for p, t, waiting, _ in tasks if waiting),
+            frozenset((p, t) for p, t, waiting, commits in tasks if waiting and commits),
         )
 
     def waits_for(self, project_id: str, backlog: Backlog, task: BacklogItem) -> str | None:
@@ -724,6 +726,32 @@ class RunService:
             session.expunge_all()
         return next((r for r in rows if any(a.id == run_id for a in self._merge_ancestors(r))), None)
 
+    def _comes_first(self, row: RunRow) -> int | None:
+        """The run that must be merged or discarded before an agent combines `row` with newer work (ADR 0066):
+        another combined run of the project that works, or waits for the user and still merges cleanly.
+        Merging it changes what `row` has to be combined with. An outdated one holds nothing up, because two
+        of those would wait for each other forever."""
+        own = {row.id, *(a.id for a in self._merge_ancestors(row))}
+        open_states = [s.value for s in (*ACTIVE, S.AWAITING_FEEDBACK)]
+        with self.sm() as session:
+            stmt = select(RunRow).where(
+                RunRow.mode == MERGE_MODE,
+                RunRow.project_id == row.project_id,
+                RunRow.state.in_(open_states),
+                RunRow.id.not_in(own),
+            )
+            others = list(session.scalars(stmt.order_by(RunRow.id)))
+            session.expunge_all()
+        folder = self.projects.folder(row.project_id)
+        for o in others:
+            if o.state != S.AWAITING_FEEDBACK.value:
+                return o.id
+            if self.fix_of(o.id) or not (o.head_sha and o.branch and o.base_branch):
+                continue
+            if gitops.merges_cleanly(folder, o.base_branch, o.branch):
+                return o.id
+        return None
+
     async def advance_merges(self) -> None:
         """Carry on with merges the user asked for: called on the click and by every dispatcher tick."""
         if self.restarting:
@@ -734,6 +762,7 @@ class RunService:
                     RunRow.state == S.AWAITING_FEEDBACK.value, RunRow.resolution == MERGING
                 )
                 ids = list(session.scalars(stmt.order_by(RunRow.id)))
+            self.merge_after = {run: first for run, first in self.merge_after.items() if run in ids}
             for run_id in ids:
                 if self.fix_of(run_id):
                     continue
@@ -741,6 +770,13 @@ class RunService:
                     await self.merge(run_id)  # the conflict may be gone by now
                     self._publish_reported(run_id)
                 except ConflictingRunError:
+                    first = await asyncio.to_thread(self._comes_first, self.get(run_id))
+                    if first != self.merge_after.pop(run_id, None):
+                        log.info("run.fix_after", run=run_id, first=first)
+                        self._publish_changed(run_id)
+                    if first is not None:
+                        self.merge_after[run_id] = first
+                        continue
                     try:
                         await self._start_fix(run_id)
                     except PreflightError as exc:

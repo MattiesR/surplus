@@ -12,6 +12,7 @@ from fixtures.fake_runtime import init, report_block, result
 from test_runner_service import Env, add_readings, env, git, git_identity  # noqa: F401 (fixtures)
 
 from surplus.db.models import RunRow
+from surplus.projects.service import NewTask
 from surplus.runner import gitops
 from surplus.runner.service import ConflictingRunError, RunActionError, UnsavedWorkError
 
@@ -243,3 +244,80 @@ async def test_discard_while_claude_is_on_it(env: Env) -> None:  # noqa: F811
     assert env.svc.get(fix.id).state == "cancelled"
     await env.svc.advance_merges()
     assert (env.folder / "app.txt").read_text() == "newer\n" and env.svc.active_count() == 0
+
+
+def solves_any(content: str):  # type: ignore[no-untyped-def]
+    def agent(ws: Path, argv: list[str], prompt: str, secrets: dict[str, str]) -> list[str]:
+        assert "<<<<<<<" in (ws / "app.txt").read_text()
+        (ws / "app.txt").write_text(content)
+        git(ws, "add", "-A")
+        git(ws, "-c", "user.name=A", "-c", "user.email=a@a.invalid", "commit", "-q", "--no-edit")
+        return [init(), result(report_block(summary="Did it."))]
+
+    return agent
+
+
+async def two_that_conflict(e: Env, monkeypatch: pytest.MonkeyPatch) -> tuple[RunRow, RunRow]:
+    """Two finished runs that both conflict with newer work, in Surplus's own source: the user merges the results."""
+    monkeypatch.setattr("surplus.runner.service.SOURCE_ROOT", e.folder.resolve())
+    first = await work(e, "one\n")
+    e.runtime.agents.append(writes("app.txt", "two\n"))
+    [task] = e.projects.add_tasks("demo", [NewTask("Say more")])
+    second = await finish(e, (await e.svc.start("demo", task)).id)
+    commit(e.folder, "app.txt", "newer\n")
+    return first, second
+
+
+async def combined(e: Env, run_id: int) -> RunRow:
+    fix = e.svc.fix_of(run_id)
+    assert fix is not None
+    return await finish(e, fix.id)
+
+
+async def test_conflicts_are_combined_one_run_at_a_time(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    first, second = await two_that_conflict(env, monkeypatch)
+    monkeypatch.setattr(env.svc, "parallel_limit", lambda: 4)
+    env.runtime.agents += [solves_any("newer one\n"), solves_any("newer one two\n")]
+    await env.svc.merge_or_fix(first.id)
+    await env.svc.merge_or_fix(second.id)  # while the first is being combined
+    fix = await combined(env, first.id)
+    assert env.svc.fix_of(second.id) is None and env.svc.merge_after == {second.id: fix.id}
+    await env.svc.advance_merges()  # it is ready, and waits for the user
+    assert env.svc.fix_of(second.id) is None and env.svc.merge_after == {second.id: fix.id}
+
+    await env.svc.merge_or_fix(fix.id)
+    await env.svc.advance_merges()
+    assert env.svc.merge_after == {}
+    last = await combined(env, second.id)
+    await env.svc.merge_or_fix(last.id)
+    assert (env.folder / "app.txt").read_text() == "newer one two\n"
+    assert len(env.svc.list_runs()) == 4  # nothing was combined twice
+
+
+async def test_outdated_combined_runs_do_not_wait_for_each_other(
+    env: Env,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first, second = await two_that_conflict(env, monkeypatch)
+    # Both were combined at once, as before ADR 0066, and then newer work came in.
+    monkeypatch.setattr(env.svc, "_comes_first", lambda row: None)
+    env.runtime.agents += [solves_any("newer one\n"), solves_any("newer two\n")]
+    fixes = []
+    for run in (first, second):
+        await env.svc.merge_or_fix(run.id)
+        fixes.append(await combined(env, run.id))
+    monkeypatch.undo()
+    monkeypatch.setattr("surplus.runner.service.SOURCE_ROOT", env.folder.resolve())
+    commit(env.folder, "app.txt", "newest\n")
+
+    env.runtime.agents.append(solves_any("newest two\n"))
+    await env.svc.merge_or_fix(fixes[1].id)
+    again = await combined(env, fixes[1].id)
+    assert again.state == "awaiting_feedback" and again.parent_run_id == fixes[1].id
+    await env.svc.merge_or_fix(fixes[0].id)  # now there is one that merges cleanly: that one goes first
+    assert env.svc.merge_after == {fixes[0].id: again.id}
+    env.runtime.agents.append(solves_any("newest one\n"))
+    await env.svc.discard(again.id)
+    await env.svc.advance_merges()
+    assert env.svc.fix_of(fixes[0].id) is not None
+    await combined(env, fixes[0].id)
