@@ -165,9 +165,9 @@ class PlanService:
         return self.backtest(bucket)[1]
 
     def _near_term(
-        self, bucket: str, v1: list[SlotForecast], preferred: ForecastModel, until: datetime
+        self, bucket: str, v1: list[SlotForecast], preferred: ForecastModel, now: datetime, until: datetime
     ) -> NearTerm:
-        now = self.clock.now()
+        """`now` is the moment `v1` starts: a later one could be in the next slot, and v2 would miss one."""
         verdict = self.verdict(bucket)
         v2 = (
             self.contextual.forecast(bucket, now, min(now + NEAR_TERM, until))
@@ -231,8 +231,8 @@ class PlanService:
 
         m5, mw = self.collector.forecast_model(FIVE_HOUR), self.collector.forecast_model(SEVEN_DAY)
         weekly_reset = project_reset(week.resets_at, SEVEN_DAY, now)  # reported reset + k x period
-        near5 = self._near_term(FIVE_HOUR, m5.forecast(now, weekly_reset), preferred, weekly_reset)
-        nearw = self._near_term(SEVEN_DAY, mw.forecast(now, weekly_reset), preferred, weekly_reset)
+        near5 = self._near_term(FIVE_HOUR, m5.forecast(now, weekly_reset), preferred, now, weekly_reset)
+        nearw = self._near_term(SEVEN_DAY, mw.forecast(now, weekly_reset), preferred, now, weekly_reset)
         f5, fw = list(near5.forecast), list(nearw.forecast)
 
         fit5, fitw = self.collector.cost_model(FIVE_HOUR), self.collector.cost_model(SEVEN_DAY)

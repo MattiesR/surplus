@@ -217,6 +217,7 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
     st = request.app.state
     collector = st.collector
     now = collector.clock.now()
+    tz = st.settings.tz()
     lines: list[str] = []
 
     def split() -> list[str]:
@@ -233,7 +234,7 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
         pause = (
             "paused until you resume"
             if c.paused_indefinitely
-            else f"paused until {c.paused_until:%a %H:%M}"
+            else f"paused until {c.paused_until.astimezone(tz):%a %H:%M}"
             if c.paused and c.paused_until
             else "not paused"
         )
@@ -267,8 +268,9 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
         ]
         out += [f"  why: {r}" for r in list(w.reasons)[:4]]
         for win in p.windows[:3]:
+            start, end = win.start.astimezone(tz), win.end.astimezone(tz)
             out.append(
-                f"  window {win.start:%a %H:%M}-{win.end:%H:%M}: your P90 {win.manual_p90:.0f} pp, "
+                f"  window {start:%a %H:%M}-{end:%H:%M}: your P90 {win.manual_p90:.0f} pp, "
                 f"agents {win.allocation:.1f} of {win.capacity:.1f} pp ({win.reason})"
             )
         return out
@@ -291,7 +293,6 @@ def build_context(request: Request, page: str, project: str | None = None) -> tu
     except Exception as exc:
         log.warning("chat.state_failed", part="limits", error=str(exc))
 
-    tz = st.settings.tz()
     running: Counter[str] = Counter()
     to_review: Counter[str] = Counter()
     questions: Counter[str] = Counter()
