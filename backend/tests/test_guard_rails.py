@@ -80,6 +80,13 @@ def test_auto_start_needs_room_fresh_resets_and_a_free_slot(
     assert not off.auto_start and "off" in off.reason
 
 
+def test_new_code_of_surplus_itself_holds_back_starts_but_stops_nothing() -> None:
+    d = guard(IDLE, None, [ActiveRun(1, "auto")], 60.0, True, 2, new_code="new code")
+    assert not d.auto_start and d.stops == () and d.reason == "new code"
+    quiet = guard(IDLE, None, [ActiveRun(1, "auto")], 60.0, True, 2, modes_block="quiet", new_code="new code")
+    assert len(quiet.stops) == 1  # the other rules still hold
+
+
 def test_while_active_keeps_automatic_runs_going_and_may_start() -> None:
     """ADR 0024: the user lets agents run while they work. Nothing stops, starts are allowed, and the reason
     says so."""

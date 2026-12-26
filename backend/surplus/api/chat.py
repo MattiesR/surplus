@@ -42,7 +42,7 @@ from surplus.chat.prompt import (
     page_project,
     when,
 )
-from surplus.chat.service import ChatModel, ChatService, ChatTurn
+from surplus.chat.service import RESTARTING, ChatModel, ChatService, ChatTurn
 from surplus.chat.source import folder_problem, source_folder
 from surplus.chat.store import ChatNotFoundError, ChatStore
 from surplus.collector.reset_watcher import project_reset
@@ -391,6 +391,8 @@ async def chat_turn(body: ChatIn, request: Request) -> StreamingResponse:
     svc = _chat(request)
     if (reason := svc.available) is not None:
         raise HTTPException(503, reason)
+    if svc.restarting:
+        raise HTTPException(409, RESTARTING)
     if svc.busy:
         raise HTTPException(409, "Claude is still answering the previous question")
     ctx, folders = build_context(request, body.page, body.project)

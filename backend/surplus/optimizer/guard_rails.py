@@ -16,6 +16,8 @@ Every tick (right after log ingestion, so within a minute of the user's activity
   for agents (`allowed_now` ~ 0) they wrap up. A run's hard stop was set by the plan at its start, and it can
   outlive a 5-hour reset or a newer, smaller plan (ADR 0024). For runs that go on next to an active user the
   caller plans with the normal window reserve, so the user's activity alone never empties the plan (ADR 0038);
+- **new code** (ADR 0061): once Surplus's own committed code differs from what this server runs, nothing
+  starts until it has restarted; runs already going finish normally;
 - automatic starts additionally need the user's opt-in (ADR 0017), fresh reset times, a free run slot (at
   most `max_concurrent` runs at once, manual ones included) and `allowed_now` that leaves every run, the new
   one included, `min_run_pct` of room. Parallel runs share one budget: each gets the same absolute hard stop
@@ -70,6 +72,7 @@ def guard(
     auto_enabled: bool = True,
     while_active: bool = False,  # the user lets automatic runs go on while they work (ADR 0024)
     modes_block: str | None = None,  # quiet.ModeState.blocked: quiet hours or holiday mode block auto runs
+    new_code: str | None = None,  # Surplus's own code is newer than this server: no new runs, no stops
 ) -> GuardDecision:
     if pause_text is not None:
         stops = tuple(Stop(r.id, ExitReason.PAUSED, pause_text) for r in active)
@@ -104,6 +107,8 @@ def guard(
         return GuardDecision(stops, False, note + PLAN_EMPTY)
     if not auto_enabled:
         return GuardDecision((), False, note + "automatic runs are off: runs start only when you press Run")
+    if new_code is not None:
+        return GuardDecision((), False, note + new_code)
     if not resets_fresh:
         return GuardDecision((), False, note + "no fresh reset times from Claude: waiting for a probe")
     if len(active) >= max_concurrent:

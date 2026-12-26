@@ -1,6 +1,6 @@
 # 0053 — The dashboard says when Surplus needs a restart
 
-- Status: accepted · Date: 2026-12-25 · Task: T-176
+- Status: accepted, point 4 replaced by ADR 0061 · Date: 2026-12-25 · Task: T-176
 
 ## Context
 Surplus is a project of itself. A merge into its own repository changes the files under a running server, which keeps the code it

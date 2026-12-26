@@ -122,12 +122,15 @@ class Dispatcher:
             for r in self.runs.active_runs()
         ]
         fresh = self.runs.resets_fresh()
+        new_code = await asyncio.to_thread(self.runs.new_code) if enabled else None
         allowed: float | None = None
         week_cap: float | None = None
         # Quiet hours or a holiday block automatic runs like a pause does (ADR 0030); the guard stops them.
         may_work = pause is None and modes.blocked is None
         held = activity.active and not while_active  # the kill switch: no starts, running agents go on
-        start_possible = enabled and may_work and not held and len(active) < parallel and fresh
+        start_possible = (
+            enabled and may_work and not held and new_code is None and len(active) < parallel and fresh
+        )
         # Stale reset times could show an old window as full: no plan-room stops on them.
         watch = may_work and fresh and any(r.trigger == "auto" for r in active)
         if (start_possible or watch) and self.planner:
@@ -149,6 +152,7 @@ class Dispatcher:
             auto_enabled=enabled,
             while_active=while_active,
             modes_block=modes.blocked,
+            new_code=new_code,
         )
         for stop in decision.stops:
             try:

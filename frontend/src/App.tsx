@@ -28,6 +28,7 @@ const EVENTS = [
   "project.paused",
   "cost_model.fitted",
   "chat.changed",
+  "status.updated",
 ];
 
 /** Live updates: the API pushes events over SSE and each one refetches the queries it affects. */

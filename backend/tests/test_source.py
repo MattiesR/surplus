@@ -86,7 +86,15 @@ def test_status_says_when_and_how_to_restart(
         assert c.get("/api/status").json()["restart"] is None
 
         (repo / "surplus" / "app.py").write_text("x = 2\n")
-        assert c.get("/api/status").json()["restart"] == {"service": False, "active_runs": 0}
+        note = {
+            "service": False,
+            "active_runs": 0,
+            "blocks_runs": False,  # not committed: only a note (ADR 0061)
+            "automatic": False,
+            "waiting_for": [],
+            "problem": None,
+        }
+        assert c.get("/api/status").json()["restart"] == note
 
         now = clock.now()
         with app.state.runs.sm.begin() as s:
@@ -103,4 +111,4 @@ def test_status_says_when_and_how_to_restart(
                 )
             )
         monkeypatch.setenv("SURPLUS_SERVICE", "1")
-        assert c.get("/api/status").json()["restart"] == {"service": True, "active_runs": 1}
+        assert c.get("/api/status").json()["restart"] == {**note, "service": True, "active_runs": 1}

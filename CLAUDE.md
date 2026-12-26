@@ -108,6 +108,9 @@ are merged. `make changelog` joins the files into it, on `main` only.
   app-wide queue in `lib/uploads.ts`. The picker asks for exact types, never `image/*`, so that an iPhone sends JPEG instead of HEIC.
 - Restart note (ADR 0053): `surplus/source.py` hashes the package's `*.py`/`*.j2` and `uv.lock` at startup; `/api/status` compares
   (`restart`) and the Dashboard page shows it. Any new kind of file that is read once at startup belongs in `LOADED`.
+- Own restart (ADR 0061, `surplus/restart.py`): once the *committed* code differs, `RunService.new_code` blocks every new run, and the service
+  restarts itself when `RunService.busy` and the chat are idle, once per code version. New work that a restart would cut off belongs in `busy`.
+  First `python -m surplus.startcheck` tries the new code in its own process; older servers call it, so never rename it.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and
