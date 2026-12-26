@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
@@ -26,7 +29,7 @@ from surplus.optimizer.budget import (
     weekly_per_five_measured,
 )
 from surplus.optimizer.quiet import Holiday
-from surplus.planning import PlanService
+from surplus.planning import LivePlan, PlanService
 from surplus.predictor.activity import Activity
 
 from conftest import T0
@@ -283,3 +286,33 @@ def test_plan_endpoint(paths: Paths, clock: FakeClock) -> None:
     assert body["blocked_now"] is None and body["windows"][0]["open_share"] == 1
     assert closed["blocked_now"] == "quiet hours" and closed["allowed_now"] == 0
     assert all(w["open_share"] == 0 and w["allocation"] == 0 for w in closed["windows"])
+
+
+def test_plans_asked_for_together_are_made_one_at_a_time_and_shared(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = PlanService(sm, clock, Collector(sm, paths, Settings(), clock, EventBus()))
+    began, go, made = threading.Event(), threading.Event(), []
+
+    def slow(agents_running: bool) -> LivePlan:
+        made.append(agents_running)
+        began.set()
+        assert go.wait(10)
+        return LivePlan(None, f"plan {len(made)}")
+
+    monkeypatch.setattr(svc, "_compute", slow)
+    with ThreadPoolExecutor(6) as pool:
+        first = pool.submit(svc.current)
+        assert began.wait(10)
+        late = [pool.submit(svc.current) for _ in range(4)]
+        other = pool.submit(svc.current, True)
+        time.sleep(0.2)  # all of them wait for their turn now
+        assert made == [False]
+        go.set()
+        assert first.result(10).unavailable == "plan 1"
+        # Never the one that had begun before they asked, and one for all of them.
+        assert len({r.result(10).unavailable for r in late}) == 1 and late[0].result() != first.result()
+        assert other.result(10) not in (first.result(), late[0].result())  # another question
+    assert sorted(made) == [False, False, True]
+    svc.current()
+    assert len(made) == 4  # asked later: made again

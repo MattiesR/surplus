@@ -220,6 +220,7 @@ class RunService:
         self._start_lock = asyncio.Lock()
         self._merge_lock = asyncio.Lock()
         self._advance_lock = asyncio.Lock()
+        self.merge_waits: dict[int, str] = {}  # merging run -> why no agent may combine it yet
         self.merge_after: dict[int, int] = {}  # merging run -> the combined run it waits for (ADR 0066)
         self._closing = False
         self.limits = Limits(settings.run_max_five_hour_pct, settings.run_max_weekly_pct)
@@ -853,6 +854,7 @@ class RunService:
                 )
                 ids = list(session.scalars(stmt.order_by(RunRow.id)))
             self.merge_after = {run: first for run, first in self.merge_after.items() if run in ids}
+            self.merge_waits = {run: why for run, why in self.merge_waits.items() if run in ids}
             for run_id in ids:
                 if self.fix_of(run_id):
                     continue
@@ -869,8 +871,12 @@ class RunService:
                         continue
                     try:
                         await self._start_fix(run_id)
+                        self.merge_waits.pop(run_id, None)
                     except PreflightError as exc:
-                        log.info("run.fix_waits", run=run_id, problems=exc.problems)
+                        if self.merge_waits.get(run_id) != exc.problems[0]:
+                            self.merge_waits[run_id] = exc.problems[0]
+                            log.info("run.fix_waits", run=run_id, problems=exc.problems)
+                            self._publish_changed(run_id)
                 except Exception as exc:  # one broken project must not hold up the others
                     log.warning("run.merge_stopped", run=run_id, error=str(exc))
                     self._update(run_id, resolution=None, error=f"Not merged: {exc}")

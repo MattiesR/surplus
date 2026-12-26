@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
+import socket
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -15,6 +17,7 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from surplus.config import Paths, Settings
+from surplus.domain.events import STOPPING, Event
 from surplus.domain.models import ExportFormat
 from surplus.runner.image import CONTAINERFILE, build_command
 
@@ -87,13 +90,21 @@ def serve(
         typer.secho(f"Surplus on http://127.0.0.1:{port}/ (sign-in link: `surplus link`)", err=True)
     else:
         typer.secho(f"Open http://127.0.0.1:{port}/auth?token={token}", fg="green", err=True)
-    uvicorn.run(
-        create_app(paths, settings),
-        host=host,
-        port=port,
-        log_level=log_level,
-        timeout_graceful_shutdown=5,  # open pages hold a live stream that never ends by itself
+    app = create_app(paths, settings)
+
+    class Server(uvicorn.Server):
+        async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+            # Open pages hold a live stream that never ends by itself, and uvicorn waits for it.
+            app.state.bus.publish(Event(STOPPING))
+            await super().shutdown(sockets)
+
+    server = Server(
+        uvicorn.Config(app, host=host, port=port, log_level=log_level, timeout_graceful_shutdown=5)
     )
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()
+    if not server.started:
+        raise typer.Exit(3)  # as `uvicorn.run` does: systemd must see that it failed
 
 
 @app.command()

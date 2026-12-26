@@ -362,6 +362,7 @@ export function RunDetailPage({ id }: { id: number }) {
         {r.state === "awaiting_feedback" && r.resolution === "merging" && (
           <p role="status" className="mt-1 text-sm">
             You pressed Merge, but newer work changed the same lines. Claude combines the two, then merges: one run at a time per project.
+            {r.merge_waits && ` That cannot start yet: ${r.merge_waits}.`}
           </p>
         )}
         {r.error && (

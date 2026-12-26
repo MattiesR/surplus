@@ -54,6 +54,7 @@ class ReviewRunOut(BaseModel):
     fix_run_id: int | None = Field(
         description="The run that is doing that now; empty while it waits its turn"
     )
+    merge_waits: str | None = Field(description="Why no agent may combine it with newer work yet")
     merge_after: int | None = Field(description="The combined run to merge or discard before that starts")
     note: str | None = Field(description="Why it is not merged yet, after such an attempt")
 
@@ -150,6 +151,7 @@ def get_review(request: Request) -> ReviewOut:
                 media=rep.media if rep else [],
                 merging=row.resolution == MERGING,
                 fix_run_id=fix.id if fix else None,
+                merge_waits=runs.merge_waits.get(row.id),
                 merge_after=runs.merge_after.get(row.id),
                 note=row.error if rep else None,
             )

@@ -337,6 +337,13 @@ def cost_model_inputs(
     return readings, events
 
 
+def observation_version(session: Session, now: datetime) -> tuple[object, ...]:
+    """Changes whenever `observation_inputs` or the cost model does: both tables only ever grow."""
+    readings = select(func.count()).select_from(LimitReadingRow).where(LimitReadingRow.ts <= now)
+    events = select(func.count()).select_from(UsageEventRow).where(UsageEventRow.ts <= now)
+    return session.scalar(readings), session.scalar(events), latest_cost_model_fit_at(session)
+
+
 def observation_inputs(
     session: Session, bucket: str, start: datetime, end: datetime, events: bool = True
 ) -> tuple[list[LimitReading], list[tuple[datetime, str, TokenCounts, bool]]]:

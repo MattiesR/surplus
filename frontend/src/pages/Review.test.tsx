@@ -7,7 +7,7 @@ import { ReviewPage, ReviewRunPage } from "./Review";
 const run = {
   id: 7, project_id: "demo", project_name: "Demo", task_id: "T-1", task_title: "Look around", ended_at: null, exit_reason: "completed",
   tests: "pass", check: null, commits: 0, base_branch: "main", can_continue: false, rating: null, summary: "Looked around.", done: [], not_done: [],
-  media: [], merging: false, fix_run_id: null, merge_after: null, note: null,
+  media: [], merging: false, fix_run_id: null, merge_waits: null, merge_after: null, note: null,
 } as ReviewRun;
 const idea = (task_id: string, title: string): Idea => ({ project_id: "demo", task_id, title, size: "S", why: "", run_id: 7 });
 
@@ -103,6 +103,11 @@ it("still merges a run with commits first, after a question", async () => {
 it("says which combined run comes first", async () => {
   await show({ commits: 2, merging: true, merge_after: 7 });
   expect(document.body.textContent).toContain("Waiting until r7 is merged or discarded");
+});
+
+it("says why the merge cannot go on", async () => {
+  await show({ commits: 2, merging: true, merge_waits: "Surplus is paused until you resume; resume first" });
+  expect(document.body.textContent).toContain("Cannot be combined with newer work yet: Surplus is paused");
 });
 
 it("still sends without merging a run with commits when you ask for that", async () => {

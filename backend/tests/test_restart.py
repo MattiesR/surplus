@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -191,6 +192,19 @@ async def test_systemctl_errors_are_shown(env: Env, checkout: Path, systemctl: P
     assert len(asked(systemctl)) == 1
     note = r.note()
     assert note is not None and note.problem == "systemctl failed: no bus" and not env.svc.restarting
+
+
+async def test_a_systemctl_that_the_restart_itself_ends_is_no_error(
+    env: Env, checkout: Path, systemctl: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "surplus.install.systemctl", lambda *a: subprocess.CompletedProcess(a, -15, stdout="", stderr="")
+    )
+    r = restarter(env, checkout)
+    commit(checkout, "x = 2\n")
+    await r.tick()
+    note = r.note()
+    assert note is not None and note.problem is None and env.svc.restarting  # nothing new may start now
 
 
 async def test_a_manual_serve_only_says_so(
