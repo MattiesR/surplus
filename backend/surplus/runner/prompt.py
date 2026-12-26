@@ -22,9 +22,9 @@ MAX_DECISIONS = 15
 MAX_RECENT_RUNS = 3
 MAX_REFERENCES = 30
 MAX_REFERENCE_NOTE = 300
-# None: agents ask in text whatever the project's setting (ADR 0051). The dashboard shows the files of a run
-# (ADR 0056), so this can be set to `container.MEDIA`; the rules' text about it then changes too (T-162).
-MEDIA_DIR: str | None = None
+# Where agents save the visuals of a question (ADR 0051): the folder whose listed files the dashboard shows
+# (ADR 0056). None switches visuals off: agents then ask in text whatever the project's setting.
+MEDIA_DIR: str | None = MEDIA
 
 # Read once, at import: a merge into Surplus's own source changes the files under a running server, and its
 # older code in memory cannot render newer templates. Includes resolve from here too.

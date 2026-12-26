@@ -455,7 +455,8 @@ def test_automatic_feedback_picks_the_cheapest_format() -> None:
     assert "look or layout: 2-3 mockup images" in rules
     assert "motion or interaction: a self-contained HTML animation or a short screen recording" in rules
     assert "a short self-contained HTML slide deck" in rules
-    assert "Save these files in `/media-out` and never commit them" in rules
+    assert "Save these files in `/media-out`, never commit them" in rules
+    assert "list them in the `media` of their question" in rules
     assert "text only" not in rules
 
 
@@ -484,11 +485,12 @@ def test_rules_explain_the_folder_for_files_to_hand_over(feedback_format: Feedba
     example = json.loads("{" + section.split('`"media"')[1].split("`")[0].join(['"media"', "}"]))
     assert set(example["media"][0]) == {"file", "caption", "option"}
     assert "png, jpg" in section and "At most 20 files, 50 MB each" in section
+    assert "does not show" not in section
 
 
-def test_no_visuals_while_the_dashboard_cannot_show_them() -> None:
+def test_no_visuals_without_a_folder_for_them() -> None:
     rules = _feedback_rules("automatic", None)
-    assert "cannot show files with a question yet" in rules
+    assert "cannot show files with a question" in rules
     assert "slide deck" not in rules and "2-3 mockup images" not in rules and "None" not in rules
 
 

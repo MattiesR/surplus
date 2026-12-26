@@ -82,7 +82,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   every readable folder. `test_chat_source.py` checks them with the real CLI against a scripted API on localhost (no quota).
   When the CLI no longer has a chat's session, the same turn starts a new one from the chat's stored messages (ADR 0041).
 - Feedback format (ADR 0051): `feedback_format` in project.md (`automatic`/`text_only`) picks the "Asking for feedback" rules in
-  `rules.md.j2`. `prompt.MEDIA_DIR` is None until T-162 switches it on, so agents ask in text whatever the setting.
+  `rules.md.j2`. `prompt.MEDIA_DIR` is where visuals for a question go (`/media`); None would make agents ask in text whatever the setting.
 - Files from a run (ADR 0056): agents save them in `/media` and list them in the report; `runner/media.py` copies the listed ones to
   `.surplus/runs/media/r<id>/`, and `/api/runs/{id}/media/{name}` serves them. Treat them as hostile: never follow links, never serve HTML/SVG
   without their CSP, show HTML only in an `<iframe sandbox="allow-scripts">`, and keep `frame-src 'self'` on the dashboard page.

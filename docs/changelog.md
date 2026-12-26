@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — agents can ask with a mockup, animation or presentation (T-162) · 2026-12-26
+
+**Changed**
+- With *Feedback format* on automatic (the default), agents may now add files to a question when that makes the choice clearer: 2-3 mockup
+  images for look or layout, an HTML animation or short recording for motion, and a short slide deck for a large decision. You see
+  them with the question in the Inbox and on the Review page. Small choices are still asked in text.
+- Every question must still make sense without its files, because Telegram and e-mail show only the text.
+- The hint in the project settings no longer says that agents always ask in text.
+
+Restart Surplus to use it. To keep a project's questions in text, set its *Feedback format* to text only.
+
 ## Unreleased — three possible themes for the dashboard, as a mockup (T-174) · 2026-12-26
 
 **Added**
