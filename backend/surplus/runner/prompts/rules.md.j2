@@ -25,7 +25,7 @@ nobody will answer you during this run.
 {%- if feedback_format == "text_only" %}
 - The user wants feedback questions as text only: make no mockups, animations, videos or presentations for them.
 {%- elif not media_dir %}
-- The dashboard cannot show files with a question yet: describe look, layout and motion in words, and make no
+- The dashboard cannot show files with a question: describe look, layout and motion in words, and make no
   mockups, animations, videos or presentations for a question.
 {%- else %}
 - Use the cheapest format that makes the choice clear, and never add visuals that do not help the user decide:
@@ -33,8 +33,8 @@ nobody will answer you during this run.
   - motion or interaction: a self-contained HTML animation or a short screen recording;
   - the large or hard-to-reverse decision above: a short self-contained HTML slide deck with the options,
     their trade-offs and your recommendation.
-- Save these files in `{{ media_dir }}` and never commit them. Self-contained means one file that loads nothing
-  from the internet. Say in the question what each file shows, in words.
+- Save these files in `{{ media_dir }}`, never commit them, and list them in the `media` of their question (see below).
+  Self-contained means one file that loads nothing from the internet. Say in the question what each file shows, in words.
 {%- endif %}
 
 ## Files to hand over
@@ -48,8 +48,6 @@ nobody will answer you during this run.
 - Allowed: {{ handover_types }}. At most {{ handover_files }} files, {{ handover_mb }} MB each ({{ handover_html_mb }} MB for html and svg)
   and {{ handover_total_mb }} MB together. No symlinks. HTML must be one file with its styles, scripts and images inside: it
   is shown without network access and storage.
-- The dashboard does not show these files yet; the run's report in `.surplus/runs/` links to them. So say in
-  words what they show.
 
 ## Quality
 - Add or update tests for what you change.

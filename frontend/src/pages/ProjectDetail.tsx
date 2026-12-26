@@ -343,7 +343,7 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
         </label>
         <p id="feedback-format-hint" className="mt-1 text-xs muted">
           How agents ask for your feedback. Automatic: in text, or with a mockup, animation, video or presentation when
-          that makes the choice clearer. Until the dashboard can show such files, agents always ask in text.
+          that makes the choice clearer.
         </p>
       </div>
       <fieldset className="space-y-2 rounded-md border p-3" style={{ borderColor: "var(--border)" }}>

@@ -59,4 +59,11 @@ describe("project settings", () => {
     const { format } = await showSettings({ ...PROJECT, feedback_format: "text_only" });
     expect(format.selectedOptions[0]?.textContent).toBe("text only");
   });
+
+  it("explains the format without saying that files cannot be shown", async () => {
+    const { format } = await showSettings(PROJECT);
+    const hint = document.getElementById(format.getAttribute("aria-describedby") ?? "");
+    expect(hint?.textContent).toContain("mockup, animation, video or presentation");
+    expect(hint?.textContent).not.toMatch(/until|always ask in text/i);
+  });
 });
