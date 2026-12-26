@@ -1,8 +1,12 @@
 # Surplus — working notes for Claude Code
 
 The build spec is `IMPLEMENTATION_PLAN.md`. Build phase by phase; a phase is done when its DoD is met,
-`make check` is green, and `docs/changelog.md` has an entry. Ambiguity → choose the safer option (less quota,
+`make check` is green, and it has a changelog entry (next paragraph). Ambiguity → choose the safer option (less quota,
 fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-title.md`.
+
+**Changelog:** add your entry as a new file `docs/changelog.d/T-123.md` (your task's number; form and other names in the `README.md` there).
+Never edit `docs/changelog.md` and never run `make changelog` in a task's branch: runs that all edit that file conflict when they
+are merged. `make changelog` joins the files into it, on `main` only.
 
 ## Status
 - Phase 0: all spikes done (`docs/spikes/`). Phase 3 entry gate passed 2026-11-25: setup-token auth works in a
@@ -125,6 +129,7 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
 - `make install` · `make check` (ruff, ruff format, mypy --strict, tsc --strict, pytest, vitest) · `make e2e`
 - `make test-backend` runs pytest in parallel (xdist, one worker per usable CPU, max 8), so tests must not share ports, files or
   order. `uv run pytest` runs them one by one; `make redteam` always does.
+- `make changelog` joins `docs/changelog.d/` into `docs/changelog.md` (`tools/changelog.py`); only on `main`.
 - `make runner-image` · `make redteam` (real Podman, no quota) · `make redteam-agent` (real Haiku agent: spends quota;
   only run it deliberately). Tests marked `podman`/`quota` are excluded from `make check`.
 - `make build` regenerates `openapi.json` + `frontend/src/api/schema.d.ts` and builds the SPA into `backend/surplus/static`.

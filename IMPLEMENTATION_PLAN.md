@@ -10,7 +10,7 @@ This document is the build spec for Claude Code. Read it in full before writing 
 
 1. Start with **Phase 0 (spikes)**. Several design decisions depend on facts about the Claude Code CLI that must be checked on this machine, not assumed. Record the findings in `docs/spikes/*.md`, and update this plan if a finding contradicts it.
 2. Keep `CLAUDE.md` at the repo root up to date with the conventions in §13.
-3. Every phase ends with passing tests, `make check` green, and a short `docs/changelog.md` entry.
+3. Every phase ends with passing tests, `make check` green, and a short changelog entry (its own file in `docs/changelog.d/`).
 4. When this plan is ambiguous, choose the **safer** option (less quota spent, fewer permissions, more user control) and note the decision in `docs/decisions/NNNN-title.md` (ADR format).
 5. Never read, copy, or send subscription login tokens anywhere except to the official CLI that owns them (see §9.4).
 
@@ -365,7 +365,7 @@ surplus/
   runner-image/Containerfile
   prompts/                 # run.md.j2, report.schema.json
   deploy/surplus.service   # systemd --user unit
-  docs/ (spikes/, decisions/, compliance.md, changelog.md)
+  docs/ (spikes/, decisions/, compliance.md, changelog.md, changelog.d/)
 ```
 
 ---
