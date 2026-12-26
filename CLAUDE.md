@@ -82,10 +82,11 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   every readable folder. `test_chat_source.py` checks them with the real CLI against a scripted API on localhost (no quota).
   When the CLI no longer has a chat's session, the same turn starts a new one from the chat's stored messages (ADR 0041).
 - Feedback format (ADR 0051): `feedback_format` in project.md (`automatic`/`text_only`) picks the "Asking for feedback" rules in
-  `rules.md.j2`. `prompt.MEDIA_DIR` is None until the dashboard shows run files, so agents ask in text whatever the setting.
+  `rules.md.j2`. `prompt.MEDIA_DIR` is None until T-162 switches it on, so agents ask in text whatever the setting.
 - Files from a run (ADR 0056): agents save them in `/media` and list them in the report; `runner/media.py` copies the listed ones to
   `.surplus/runs/media/r<id>/`, and `/api/runs/{id}/media/{name}` serves them. Treat them as hostile: never follow links, never serve HTML/SVG
   without their CSP, show HTML only in an `<iframe sandbox="allow-scripts">`, and keep `frame-src 'self'` on the dashboard page.
+  The dashboard shows them only through `MediaList` (`components/Media.tsx`), in the Inbox, Review and run pages.
   Cleanup (ADR 0058, `cleanup.py`): deleted 90 days after a finished run's last change (`run.updated_at`), never while a question is open.
 - Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
   server; a template change needs a restart.

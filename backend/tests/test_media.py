@@ -244,6 +244,11 @@ async def test_a_run_hands_over_files(env: Env, client_for: Callable[[], TestCli
         {"file": "a.png", "caption": "Menu at the top", "option": "A top"}
     ]
 
+    [asked] = c.get("/api/inbox").json()
+    assert asked["media"] == got["questions"][0]["media"]
+    [waiting] = c.get("/api/review").json()["runs"]
+    assert waiting["media"] == got["media"]
+
     url = f"/api/runs/{run.id}/media"
     png = c.get(f"{url}/a.png")
     assert png.content == PNG and png.headers["content-type"] == "image/png"
