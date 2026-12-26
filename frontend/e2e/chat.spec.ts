@@ -115,6 +115,7 @@ test("chat about a project from any page, find it back in the history, follow a 
   await page.goto("/");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   const chat = page.getByRole("region", { name: "Ask about Surplus" });
+  await expect(chat.getByRole("button", { name: "How are my projects doing?" })).toBeVisible(); // a choice made while it loads is reset
   await chat.getByLabel("What the chat is about").selectOption({ label: "Progress Target" });
   await chat.getByRole("button", { name: "What is the progress so far?" }).click();
   await expect(chat.getByText("Nothing is merged yet.")).toBeVisible();

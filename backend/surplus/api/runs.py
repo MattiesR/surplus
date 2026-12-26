@@ -15,7 +15,7 @@ from surplus.db.models import RunRow
 from surplus.projects.service import NotFoundError
 from surplus.runner.container import image_problem
 from surplus.runner.media import MEDIA_TYPES, response_headers
-from surplus.runner.report import RunReport
+from surplus.runner.report import Check, RunReport
 from surplus.runner.service import (
     PreflightError,
     RunActionError,
@@ -78,6 +78,7 @@ class RunOut(BaseModel):
 class RunDetailOut(RunOut):
     continued_by: int | None = Field(description="The continuation started from this run, if any")
     report: RunReport | None
+    check: Check | None = Field(description="What a second agent found when it tried the work")
     report_path: str | None
     test_output: str
 
@@ -200,6 +201,7 @@ def get_run(request: Request, run_id: int) -> RunDetailOut:
         **_out(row).model_dump(),
         continued_by=svc.continuation_of(run_id),
         report=rep,
+        check=Check.model_validate_json(row.check_json) if row.check_json else None,
         report_path=row.report_path,
         test_output=svc.test_output(run_id)[-20_000:],
     )

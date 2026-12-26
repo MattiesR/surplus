@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,6 +50,22 @@ REPORT_EXAMPLE = {
 }
 
 
+CHECK_EXAMPLE = {
+    "summary": "The page shows the birds, but not the date.",
+    "points": [
+        {
+            "point": "The page lists every bird",
+            "result": "met",
+            "proof": "Opened it with 3 birds; all 3 are there.",
+        },
+        {"point": "Each bird has a date", "result": "not_met", "proof": "The date column stays empty."},
+    ],
+    "fixed": ["…"],
+    "problems": ["…"],
+    "media": [{"file": "check-page.png", "caption": "The page with 3 birds"}],
+}
+
+
 # A file name, not a bare extension or a pattern: "docs/demo.mp4" counts; ".mp4", "*.mp4" and "demo.mp4.py"
 # do not.
 _VIDEO_RE = re.compile(
@@ -60,6 +77,16 @@ _VIDEO_RE = re.compile(
 class RunPrompt:
     prompt: str
     system_append: str
+
+
+@dataclass(frozen=True)
+class CheckInput:
+    """What a checker is told about the finished work (ADR 0064): facts, not the first agent's claims."""
+
+    base_sha: str
+    tests: str  # pass | fail | none
+    test_output: str
+    max_turns: int
 
 
 def decision_lines(decisions: list[Decision], task_id: str) -> list[str]:
@@ -152,6 +179,7 @@ def compose(
     feedback_format: FeedbackFormat = "automatic",
     media_dir: str | None = None,
     references: Sequence[Reference] = (),
+    check: CheckInput | None = None,
 ) -> RunPrompt:
     """`recent_runs` is [(filename, markdown)] newest first; `references` may hold files of other tasks."""
     prompt = _env.get_template("run.md.j2").render(
@@ -163,6 +191,18 @@ def compose(
         decisions=decision_lines(decisions, task.id),
         recent_runs=[run_summary(n, t) for n, t in recent_runs[:MAX_RECENT_RUNS]],
         split=split,
+        check=_env.get_template("check.md.j2").render(
+            branch=branch,
+            base_sha=check.base_sha,
+            tests=check.tests,
+            test_command=test_command,
+            test_output=textwrap.indent(check.test_output.strip()[-3000:], "    "),
+            max_turns=check.max_turns,
+            media_dir=MEDIA,
+            example=json.dumps(CHECK_EXAMPLE, indent=2, ensure_ascii=False),
+        )
+        if check
+        else None,
         extra=_extra_sections(references, task.id, names_video(task)),
     )
     rules = _env.get_template("rules.md.j2").render(

@@ -1781,6 +1781,45 @@ export interface components {
              */
             turn_id: string | null;
         };
+        /**
+         * Check
+         * @description What the user sees of a check. Surplus sets `status` from the findings: a checker cannot claim it.
+         */
+        Check: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "needs_user" | "not_checked";
+            /** Summary */
+            summary: string;
+            /** Points */
+            points?: components["schemas"]["CheckPoint"][];
+            /** Fixed */
+            fixed?: string[];
+            /** Problems */
+            problems?: string[];
+            /**
+             * Spent Pct
+             * @description Its share of the run's estimated spend, in pp
+             */
+            spent_pct?: number | null;
+        };
+        /** CheckPoint */
+        CheckPoint: {
+            /** Point */
+            point: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "met" | "not_met" | "not_checked";
+            /**
+             * Proof
+             * @default
+             */
+            proof: string;
+        };
         /** CoefficientOut */
         CoefficientOut: {
             /** Family */
@@ -2616,6 +2655,11 @@ export interface components {
              * @enum {string}
              */
             feedback_format: "automatic" | "text_only";
+            /**
+             * Check Runs
+             * @default false
+             */
+            check_runs: boolean;
             /** Description Md */
             description_md: string;
             /** Goals */
@@ -2892,6 +2936,8 @@ export interface components {
             exit_reason: string | null;
             /** Tests */
             tests: string | null;
+            /** @description What a second agent found when it tried the work */
+            check: components["schemas"]["Check"] | null;
             /** Commits */
             commits: number;
             /** Base Branch */
@@ -3028,6 +3074,8 @@ export interface components {
              */
             continued_by: number | null;
             report: components["schemas"]["RunReport"] | null;
+            /** @description What a second agent found when it tried the work */
+            check: components["schemas"]["Check"] | null;
             /** Report Path */
             report_path: string | null;
             /** Test Output */
@@ -3227,6 +3275,8 @@ export interface components {
             max_weekly_pct?: number | null;
             /** Feedback Format */
             feedback_format?: ("automatic" | "text_only") | null;
+            /** Check Runs */
+            check_runs?: boolean | null;
             /** Reset */
             reset?: ("effort" | "max_turns" | "run_timeout_minutes" | "max_five_hour_pct" | "max_weekly_pct")[];
         };

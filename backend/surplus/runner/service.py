@@ -2,7 +2,8 @@
 
 Pipeline: preflight → prepare (bundle snapshot, clone, branch, prompt, container) → run the CLI and stream its
 output → wrap up (commit leftovers inside the container, fetch the branch into the project) → verify (the
-project's test command inside the same container) → report (validated JSON, one repair turn, fallback) →
+project's test command inside the same container, and for projects that ask for it a second agent that tries
+the work) → report (validated JSON, one repair turn, fallback) →
 awaiting feedback (the user merges or discards; agents never do).
 """
 
@@ -15,6 +16,7 @@ import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +56,10 @@ log = structlog.get_logger(__name__)
 
 S = RunState
 INGEST_EVERY_SECONDS = 30
+# The checker (ADR 0064): one round per run, inside the run's own hard stops.
+CHECK_MODEL = "sonnet"
+CHECK_MAX_TURNS = 30
+CHECK_TIMEOUT_MINUTES = 15
 # Inside the container, git must not run the agent's hooks or fsmonitor (they would hang or mislead).
 IN_CONTAINER_GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
 
@@ -114,6 +120,7 @@ class _Live:
     stop_detail: str | None = None
     limits: Limits | None = None
     saved: bool = False  # its branch is in the project, so the clone is not needed after the run
+    checking: bool = False  # the checker works: the run is `verifying`, but it can be stopped like an agent
     seq: int = 0
     stream: StreamState = field(default_factory=StreamState)
 
@@ -624,12 +631,14 @@ class RunService:
         """Ask the agent to wrap up: its work is still committed, verified and reported."""
         live = self._live.get(run_id)
         row = self.get(run_id)
-        if live is None or row.state not in (S.QUEUED.value, S.PREPARING.value, S.RUNNING.value):
+        if live is None or not (
+            live.checking or row.state in (S.QUEUED.value, S.PREPARING.value, S.RUNNING.value)
+        ):
             raise RunActionError(f"run {run_name(run_id)} is not running")
         if live.stop_reason is None:
             live.stop_reason, live.stop_detail = reason, detail
             self._log(run_id, "surplus", f"stop requested: {detail or reason.value}")
-            if row.container and row.state == S.RUNNING.value:
+            if row.container and (live.checking or row.state == S.RUNNING.value):
                 await self.runtime.signal_agent(row.container)
 
     async def cancel(self, run_id: int) -> None:
@@ -1102,7 +1111,8 @@ class RunService:
         handed_over.mkdir(exist_ok=True)
         reference_files = await asyncio.to_thread(self._reference_files, run_id, folder, task.id)
         recent = _recent_runs(repo.ProjectFiles(folder).runs_dir)
-        composed = prompt.compose(
+        compose = partial(
+            prompt.compose,
             name=snap.meta.name,
             description=snap.description_md,
             goals=snap.goals.goals,
@@ -1117,6 +1127,7 @@ class RunService:
             media_dir=prompt.MEDIA_DIR,
             references=reference_files,
         )
+        composed = compose()
         (rdir / "prompt.md").write_text(
             composed.prompt + "\n\n---\n\n" + composed.system_append, encoding="utf-8"
         )
@@ -1139,7 +1150,9 @@ class RunService:
         await self.runtime.ensure_network()
         await self.runtime.ensure_proxy(self.settings.runner_image, self.settings.egress_allow)
         timeout_minutes = row.timeout_minutes or self.settings.run_timeout_minutes
-        lifetime = (timeout_minutes + self.settings.test_timeout_minutes + 15) * 60
+        check_wanted = snap.meta.check_runs and row.mode == "work"
+        check_minutes = CHECK_TIMEOUT_MINUTES + self.settings.test_timeout_minutes if check_wanted else 0
+        lifetime = (timeout_minutes + self.settings.test_timeout_minutes + 15 + check_minutes) * 60
         await self.runtime.start(
             RunContainerSpec(
                 name=container,
@@ -1258,22 +1271,8 @@ class RunService:
         verified = "none"
         test_out = ""
         if snap.meta.test_command:
-            self._log(run_id, "surplus", f"running tests: {snap.meta.test_command}")
-            res = await self.runtime.exec(
-                container,
-                ["sh", "-lc", snap.meta.test_command],
-                timeout=self.settings.test_timeout_minutes * 60,
-            )
-            verified = "pass" if res.returncode == 0 and not res.timed_out else "fail"
-            test_out = res.output + ("\n[timed out]" if res.timed_out else "")
-            (rdir / "tests.txt").write_text(test_out, encoding="utf-8")
-            self._log(
-                run_id, "surplus", f"tests {verified} (exit {res.returncode})", is_error=verified == "fail"
-            )
+            verified, test_out = await self._run_tests(run_id, container, snap.meta.test_command)
         self._update(run_id, verified_tests=verified)
-
-        # ---- reporting
-        self._update(run_id, state=S.REPORTING)
         extraction = report.extract_report(st.final_text)
         rep, source = extraction.report, "agent"
         if rep is None and st.session_id and exit_reason is not ExitReason.BUDGET:
@@ -1282,6 +1281,38 @@ class RunService:
             source = "repaired"
         if rep is None:
             rep, source = report.fallback_report(commits, files, verified), "fallback"
+        check: report.Check | None = None
+        if check_wanted and head and commits and exit_reason is ExitReason.COMPLETED:
+            about = prompt.CheckInput(base_sha, verified, test_out, CHECK_MAX_TURNS)
+            try:
+                check, shown, verified, test_out = await self._check(
+                    run_id, container, compose(check=about).prompt, snap.meta.test_command, head, about, token
+                )
+                rep = rep.model_copy(update={"media": [*rep.media, *shown]})
+            except Exception as exc:  # the work itself is safe, so the run must not fail on its check
+                log.exception("run.check_failed", run=run_id)
+                check = _not_checked(f"it stopped on an error ({str(exc)[:300]})")
+            total = await asyncio.to_thread(
+                self._spend, run_id, reading_rise(live.stream, FIVE_HOUR, before.get(FIVE_HOUR)) or rise
+            )
+            if total is not None and spent is not None:
+                check.spent_pct = max(0.0, total - spent)
+            spent = total if total is not None else spent
+            commits = await asyncio.to_thread(gitops.commits_between, folder, base_sha, branch)
+            head = await asyncio.to_thread(gitops.git, folder, "rev-parse", f"refs/heads/{branch}")
+            self._log(run_id, "surplus", f"check: {report.CHECK_LABELS[check.status]}: {check.summary}")
+            log.info("run.checked", run=run_id, status=check.status, spent_pct=check.spent_pct)
+            self._update(
+                run_id,
+                check_json=check.model_dump_json(),
+                verified_tests=verified,
+                spent_pct_est=spent,
+                commits=len(commits),
+                head_sha=head.strip(),
+            )
+
+        # ---- reporting
+        self._update(run_id, state=S.REPORTING)
         rep = await asyncio.to_thread(self._collect_media, run_id, folder, rep)
         ended = self.clock.now()
         facts = report.RunFacts(
@@ -1300,7 +1331,7 @@ class RunService:
             commits=len(commits),
             report_source=source,  # type: ignore[arg-type]
         )
-        report_path = await asyncio.to_thread(self._write_report, folder, row, facts, rep, test_out)
+        report_path = await asyncio.to_thread(self._write_report, folder, row, facts, rep, test_out, check)
         await asyncio.to_thread(self._apply_to_backlog, row.project_id, task, rep, verified, bool(commits))
         self._update(
             run_id,
@@ -1313,6 +1344,90 @@ class RunService:
         if not fixing:  # else `_fix_ended` reports, once it is clear whether the user is needed
             self._publish_reported(run_id)
         return container
+
+    async def _run_tests(self, run_id: int, container: str, command: str) -> tuple[str, str]:
+        self._log(run_id, "surplus", f"running tests: {command}")
+        res = await self.runtime.exec(
+            container, ["sh", "-lc", command], timeout=self.settings.test_timeout_minutes * 60
+        )
+        verified = "pass" if res.returncode == 0 and not res.timed_out else "fail"
+        test_out = res.output + ("\n[timed out]" if res.timed_out else "")
+        (self.run_dir(run_id) / "tests.txt").write_text(test_out, encoding="utf-8")
+        self._log(run_id, "surplus", f"tests {verified} (exit {res.returncode})", is_error=verified == "fail")
+        return verified, test_out
+
+    async def _check(
+        self,
+        run_id: int,
+        container: str,
+        question: str,
+        test_command: str | None,
+        head: str,
+        about: prompt.CheckInput,
+        token: str,
+    ) -> tuple[report.Check, list[report.Media], str, str]:
+        """A second agent, with no memory of the first, tries the finished work (ADR 0064). Its commits reach
+        the project only when it finished properly and the tests did not get worse. Returns its findings, the
+        files that show them, and the test result of the work as it is now."""
+        live = self._live[run_id]
+        row = self.get(run_id)
+        verified, test_out = about.tests, about.test_output
+        clean = [*IN_CONTAINER_GIT, "reset", "--hard", "--quiet"]
+        await self.runtime.exec(container, clean, timeout=120)  # a test run may have changed tracked files
+        argv = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--model", CHECK_MODEL]
+        argv += ["--max-turns", str(CHECK_MAX_TURNS), "--permission-mode", "bypassPermissions"]
+        argv += ["--strict-mcp-config"]
+        self._log(run_id, "surplus", f"checking the work with a new agent ({CHECK_MODEL})")
+        live.stream, live.checking = StreamState(), True
+        try:
+            await self._run_agent(run_id, container, argv, question.encode(), token, CHECK_TIMEOUT_MINUTES)
+        finally:
+            live.checking = False
+        st = live.stream
+        if live.stop_reason is not None:
+            return (
+                _not_checked(f"it was stopped ({live.stop_detail or live.stop_reason.value})"),
+                [],
+                verified,
+                test_out,
+            )
+        if st.result_subtype == "error_max_turns":
+            return _not_checked("it used all its turns"), [], verified, test_out
+        found, error = report.extract_check(st.final_text)
+        if found is None or st.is_error:
+            return (
+                _not_checked(f"it gave no usable answer ({error or st.result_subtype})"),
+                [],
+                verified,
+                test_out,
+            )
+
+        await self.runtime.exec(container, clean, timeout=120)
+        ref = f"refs/heads/{row.branch}"
+        now = await self.runtime.exec(container, [*IN_CONTAINER_GIT, "rev-parse", ref], timeout=60)
+        if now.returncode != 0 or now.output.strip() == head:
+            return (
+                report.judge(found.model_copy(update={"fixed": []}), verified),
+                found.media,
+                verified,
+                test_out,
+            )
+        after, after_out = (
+            await self._run_tests(run_id, container, test_command) if test_command else (verified, test_out)
+        )
+        lost = "they made the tests fail" if after == "fail" and verified != "fail" else None
+        if lost is None:
+            folder, clone = self.projects.folder(row.project_id), self.run_dir(run_id) / "repo"
+            try:
+                await asyncio.to_thread(gitops.fetch_branch, folder, clone, row.branch or "", True)
+                verified, test_out = after, after_out
+            except gitops.GitError as exc:
+                lost = f"they could not be saved ({exc})"
+        if lost:
+            problems = [*found.problems, f"The checker's own fixes were left out: {lost}."]
+            found = found.model_copy(update={"fixed": [], "problems": problems})
+            (self.run_dir(run_id) / "tests.txt").write_text(test_out, encoding="utf-8")
+        return report.judge(found, verified), found.media, verified, test_out
 
     async def _run_agent(
         self,
@@ -1449,11 +1564,17 @@ class RunService:
         return media.stored_file(runs_dir, run_name(run_id), name)
 
     def _write_report(
-        self, folder: Path, row: RunRow, facts: report.RunFacts, rep: report.RunReport, test_out: str
+        self,
+        folder: Path,
+        row: RunRow,
+        facts: report.RunFacts,
+        rep: report.RunReport,
+        test_out: str,
+        check: report.Check | None,
     ) -> Path:
         stamp = (facts.started_at or self.clock.now()).strftime("%Y-%m-%dT%H%MZ")
         path = repo.ProjectFiles(folder).runs_dir / f"{stamp}-{run_name(row.id)}.md"
-        repo.atomic_write(path, report.render_run_md(facts, rep, test_out))
+        repo.atomic_write(path, report.render_run_md(facts, rep, test_out, check))
         return path
 
     def _apply_to_backlog(
@@ -1513,6 +1634,10 @@ class RunService:
             )
             return not stats.errors
         return True
+
+
+def _not_checked(why: str) -> report.Check:
+    return report.Check(status="not_checked", summary=f"The checker did not finish: {why}.")
 
 
 def _recent_runs(runs_dir: Path) -> list[tuple[str, str]]:

@@ -20,6 +20,7 @@ const PROJECT: ProjectDetail = {
   max_share_of_surplus: 0.5,
   test_command: null,
   feedback_format: "automatic",
+  check_runs: false,
   description_md: "",
   goals: [],
   backlog: [],
@@ -53,6 +54,14 @@ describe("project settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]).toEqual(["demo", expect.objectContaining({ base_hash: "h1", feedback_format: "text_only" })]);
+  });
+
+  it("asks for a second agent only when you tick it", async () => {
+    const { save } = await showSettings(PROJECT);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Check finished work with a second agent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]![1]).toMatchObject({ check_runs: true });
   });
 
   it("shows the format the project has", async () => {

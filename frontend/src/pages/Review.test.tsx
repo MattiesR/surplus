@@ -6,7 +6,7 @@ import { ReviewRunPage } from "./Review";
 
 const run = {
   id: 7, project_id: "demo", project_name: "Demo", task_id: "T-1", task_title: "Look around", ended_at: null, exit_reason: "completed",
-  tests: "pass", commits: 0, base_branch: "main", can_continue: false, rating: null, summary: "Looked around.", done: [], not_done: [],
+  tests: "pass", check: null, commits: 0, base_branch: "main", can_continue: false, rating: null, summary: "Looked around.", done: [], not_done: [],
   media: [], merging: false, fix_run_id: null, note: null,
 } as ReviewRun;
 const idea = (task_id: string, title: string): Idea => ({ project_id: "demo", task_id, title, size: "S", why: "", run_id: 7 });
@@ -39,6 +39,21 @@ beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it("shows what the second agent found, in words", async () => {
+  await show({
+    check: {
+      status: "needs_user", summary: "The date is missing.", fixed: ["A crash on an empty list"], problems: ["Which date format?"], spent_pct: 1.25,
+      points: [
+        { point: "Lists every bird", result: "met", proof: "Opened it with 3 birds." },
+        { point: "Shows a date", result: "not_met", proof: "" },
+      ],
+    },
+  });
+  const check = screen.getByRole("region", { name: "Check by a second agent" });
+  for (const words of ["Needs you", "Met: Lists every bird", "Opened it with 3 birds.", "Not met: Shows a date", "A crash on an empty list", "Which date format?"])
+    expect(check.textContent).toContain(words);
 });
 
 it("has nothing to do for a run without commits when nothing is selected", async () => {

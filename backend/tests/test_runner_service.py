@@ -25,7 +25,7 @@ from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
-from surplus.runner import gitops
+from surplus.runner import gitops, report
 from surplus.runner.container import MEDIA, TOKEN_ENV
 from surplus.runner.service import PreflightError, RunActionError, RunService
 
@@ -731,3 +731,138 @@ async def test_spend_is_the_whole_rise_when_a_log_is_unreadable(
     monkeypatch.setattr(env.svc, "_ingest_run_logs", lambda run_id: False)
     env.runtime.agents.append(spending_agent(env.clock))
     assert (await run_to_end(env)).spent_pct_est == pytest.approx(6.0)
+
+
+# ---------------------------------------------------------------- the checker (ADR 0064)
+
+
+def check_block(**over: object) -> str:
+    met = [{"point": "hello.txt exists", "result": "met", "proof": "I read it."}]
+    return "```json\n" + json.dumps({"summary": "It works.", "points": met} | over) + "\n```"
+
+
+def checker(
+    *, change: str | None = None, final: str | None = None, five: float = 13.0, subtype: str = "success"
+):  # type: ignore[no-untyped-def]
+    """A second agent; `change` is the new content of hello.txt that it commits ("" deletes the file)."""
+
+    def agent(ws: Path, argv: list[str], prompt: str, secrets: dict[str, str]) -> list[str]:
+        if change is not None:
+            (ws / "hello.txt").write_text(change) if change else (ws / "hello.txt").unlink()
+            git(ws, "add", "-A")
+            git(
+                ws, "-c", "user.name=C", "-c", "user.email=c@c.invalid", "commit", "-q", "-m", "fix: greeting"
+            )
+        (ws / "README.md").write_text("left behind\n")
+        final_text = check_block() if final is None else final
+        return [init("sess-2"), limits(five, 6), result(final_text, subtype, session="sess-2")]
+
+    return agent
+
+
+def streams(e: Env) -> list[list[str]]:
+    return [c.args["argv"] for c in e.runtime.calls if c.kind == "exec_stream"]
+
+
+async def checked(e: Env, second: object) -> tuple[RunRow, dict[str, object]]:
+    set_runner(e, check_runs=True)
+    e.runtime.agents += [hello_agent(), second]  # type: ignore[list-item]
+    run = await run_to_end(e)
+    assert run.state == "awaiting_feedback", run.error
+    assert run.exit_reason == "completed" and run.session_id == "sess-1"  # still the first agent's
+    return run, json.loads(run.check_json or "null")
+
+
+async def test_runs_are_not_checked_unless_the_project_asks(env: Env) -> None:
+    env.runtime.agents.append(hello_agent())
+    assert (await run_to_end(env)).check_json is None
+    assert len(streams(env)) == 1
+
+
+async def test_a_new_agent_checks_the_work(env: Env) -> None:
+    seen: list[str] = []
+
+    def agent(ws: Path, argv: list[str], prompt: str, secrets: dict[str, str]) -> list[str]:
+        seen.append(prompt)
+        return checker()(ws, argv, prompt, secrets)
+
+    run, check = await checked(env, agent)
+    assert check["status"] == "ready" and check["summary"] == "It works."
+    # 10% before, 12% after the first agent, 13% after the checker.
+    assert (run.spent_pct_est, check["spent_pct"]) == (pytest.approx(3.0), pytest.approx(1.0))
+    argv = streams(env)[1]
+    assert "--resume" not in argv and argv[argv.index("--model") + 1] == "sonnet"
+    assert "hello.txt exists" in seen[0] and "**pass**" in seen[0]
+    assert "Added hello.txt" not in seen[0]  # what the first agent says about its own work
+    assert "implement the task" not in seen[0]
+    assert run.commits == 1 and "left behind" not in git(env.folder, "show", f"{run.branch}:README.md")
+    assert "## Check\n\n**ready**" in Path(run.report_path or "").read_text()
+
+
+async def test_the_checkers_fixes_are_tested_and_saved(env: Env) -> None:
+    run, check = await checked(env, checker(change="hello!\n", final=check_block(fixed=["The greeting"])))
+    assert (check["status"], check["fixed"], run.commits) == ("ready", ["The greeting"], 2)
+    assert git(env.folder, "show", f"{run.branch}:hello.txt") == "hello!\n"
+    assert run.head_sha == git(env.folder, "rev-parse", run.branch or "").strip()
+    assert [c.args for c in env.runtime.calls if c.kind == "exec"].count(
+        ["sh", "-lc", "test -f hello.txt"]
+    ) == 2
+
+
+async def test_fixes_that_break_the_tests_are_left_out(env: Env) -> None:
+    run, check = await checked(env, checker(change="", final=check_block(fixed=["Removed a file"])))
+    assert (check["status"], check["fixed"], run.commits, run.verified_tests) == ("needs_user", [], 1, "pass")
+    assert "left out" in str(check["problems"])
+    assert git(env.folder, "show", f"{run.branch}:hello.txt") == "hello\n"
+
+
+@pytest.mark.parametrize(
+    ("second", "why"),
+    [
+        (checker(change="half\n", final="no idea"), "no usable answer"),
+        (checker(change="half\n", final="", subtype="error_max_turns"), "used all its turns"),
+        (checker(change="half\n", five=86.0), "was stopped"),  # the run's 5-hour hard stop is 85%
+    ],
+)
+async def test_an_unfinished_check_never_looks_ready(env: Env, second: object, why: str) -> None:
+    run, check = await checked(env, second)
+    assert check["status"] == "not_checked" and why in str(check["summary"])
+    assert run.commits == 1 and git(env.folder, "show", f"{run.branch}:hello.txt") == "hello\n"
+    assert bool(env.runtime.signals) is (why == "was stopped")
+
+
+async def test_a_checker_that_crashes_does_not_fail_the_run(env: Env) -> None:
+    def crash(*_: object) -> list[str]:
+        raise RuntimeError("podman went away")
+
+    _, check = await checked(env, crash)
+    assert check["status"] == "not_checked" and "podman went away" in str(check["summary"])
+
+
+async def test_a_run_without_commits_or_stopped_early_is_not_checked(env: Env) -> None:
+    set_runner(env, check_runs=True)
+    env.runtime.agents.append(lambda ws, argv, p, s: [init(), result(report_block())])
+    assert (await run_to_end(env)).check_json is None
+    env.runtime.agents.append(hello_agent(five=86.0))
+    assert (await run_to_end(env)).check_json is None
+    assert len(streams(env)) == 2
+
+
+@pytest.mark.parametrize(
+    ("over", "tests", "status"),
+    [
+        ({}, "pass", "ready"),
+        ({}, "none", "ready"),
+        ({}, "fail", "needs_user"),
+        ({"problems": ["Which colour?"]}, "pass", "needs_user"),
+        ({"points": [{"point": "p", "result": "not_checked"}]}, "pass", "needs_user"),
+        ({"status": "ready", "points": [{"point": "p", "result": "not_met"}]}, "pass", "needs_user"),
+    ],
+)
+def test_surplus_decides_whether_work_is_ready(over: dict[str, object], tests: str, status: str) -> None:
+    found, _ = report.extract_check(check_block(**over))
+    assert found and report.judge(found, tests).status == status
+
+
+def test_a_check_without_points_is_no_check() -> None:
+    assert report.extract_check(check_block(points=[]))[0] is None

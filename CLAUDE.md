@@ -98,6 +98,9 @@ are merged. `make changelog` joins the files into it, on `main` only.
   The dashboard shows them only through `MediaList` (`components/Media.tsx`), in the Inbox, Review and run pages.
   Cleanup (ADR 0058, `cleanup.py`): deleted 90 days after a finished run's last change (`run.updated_at`), never while a question is open.
 - Run clones (ADR 0062): deleted when a run ends and its branch is in the project (`_Live.saved`); those of failed and cancelled runs after 7 days.
+- Checker (ADR 0064, `RunService._check`, opt-in per project with `check_runs`): a second agent tries finished work while the run is `verifying`.
+  `report.judge` sets the verdict, never the checker. `_Live.checking` lets `stop` reach it: without that, no hard stop would. Its commits are fetched
+  only after it finished properly and the tests did not get worse. The prompt must not contain the first agent's report.
 - Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
   server; a template change needs a restart.
 - Videos in tasks (ADR 0052): `prompt.names_video` looks for a video file name in the task's title, acceptance and notes; only then, or
