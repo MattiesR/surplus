@@ -1,10 +1,12 @@
 import type { Media } from "../api/client";
 
-export type MediaKind = "image" | "video" | "page" | "document";
+export type MediaKind = "image" | "video" | "page" | "document" | "text";
 
-const KINDS: Record<string, MediaKind> = { mp4: "video", webm: "video", html: "page", pdf: "document" };
+const KINDS: Record<string, MediaKind> = {
+  mp4: "video", webm: "video", mov: "video", html: "page", pdf: "document", txt: "text", md: "text",
+};
 
-/** The server only keeps a fixed list of types (`MEDIA_TYPES`); all the others are images. */
+/** The server only keeps fixed lists of types (`MEDIA_TYPES`, and `TYPES` for reference files); all the others are images. */
 export const mediaKind = (file: string): MediaKind => KINDS[file.split(".").pop()!.toLowerCase()] ?? "image";
 
 export const mediaUrl = (run: number, file: string): string => `/api/runs/${run}/media/${encodeURIComponent(file)}`;

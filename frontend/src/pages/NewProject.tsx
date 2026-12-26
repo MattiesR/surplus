@@ -1,11 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type CreateProject } from "../api/client";
+import { FileDrop } from "../components/FileDrop";
+import { startUploads } from "../components/References";
+import { check, fileSize, MAX_NOTE } from "../lib/references";
 import { Link, navigate } from "../lib/router";
 
 interface GoalDraft {
   title: string;
   acceptance: string; // one criterion per line
+}
+
+/** A reference file that waits until the project exists. */
+interface Waiting {
+  id: number;
+  file: File;
+  note: string;
 }
 
 const STEPS = ["Name", "Description", "Goals", "Folder", "Create"] as const;
@@ -32,6 +42,9 @@ export function NewProject() {
   const [path, setPath] = useState("");
   const [gitInit, setGitInit] = useState(true);
   const [testCommand, setTestCommand] = useState("");
+  const [files, setFiles] = useState<Waiting[]>([]);
+  const [refused, setRefused] = useState<string[]>([]);
+  const nextFile = useRef(1);
   const system = useQuery({ queryKey: ["system"], queryFn: api.system });
 
   const assist = useMutation({
@@ -71,9 +84,18 @@ export function NewProject() {
     },
     onSuccess: (p) => {
       void qc.invalidateQueries({ queryKey: ["projects"] });
-      navigate(`/projects/${encodeURIComponent(p.id)}`);
+      startUploads(qc, files.map(({ file, note }) => ({ projectId: p.id, taskId: null, file, note })));
+      // The project exists now, whatever happens to the files: its page shows their progress, and what failed.
+      navigate(`/projects/${encodeURIComponent(p.id)}${files.length > 0 ? "/references" : ""}`);
     },
   });
+
+  const addFiles = (added: File[]) => {
+    const checked = check(added, system.data?.reference_limits, files.reduce((sum, f) => sum + f.file.size, 0));
+    const good = checked.filter((c) => !c.problem).map(({ file }) => ({ id: nextFile.current++, file, note: "" }));
+    setFiles((fs) => [...fs, ...good]);
+    setRefused(checked.flatMap((c) => (c.problem ? [`${c.file.name}: ${c.problem}`] : [])));
+  };
 
   const canNext = [name.trim().length > 0, true, true, mode === "new" || path.trim().startsWith("/"), true][step];
   const slug = slugify(name);
@@ -232,6 +254,49 @@ export function NewProject() {
               </span>{" "}
               Container: {system.data?.detail ?? "checking…"}
             </p>
+            <div className="space-y-2 pt-2" data-files>
+              <h2 className="text-sm font-medium">Reference files (optional)</h2>
+              <p className="text-xs muted">
+                Screenshots, PDFs, videos or notes that every agent run on this project can read. They are added when the project is
+                created. Add nothing secret: agents have internet access.
+              </p>
+              <FileDrop label="Add reference files" limits={system.data?.reference_limits} onFiles={addFiles} />
+              {refused.map((r, i) => (
+                <p key={i} role="alert" className="break-words text-xs">
+                  <span aria-hidden style={{ color: "var(--status-critical)" }}>
+                    ▲
+                  </span>{" "}
+                  Not added. {r}
+                </p>
+              ))}
+              {files.length > 0 && (
+                <ul className="space-y-2" aria-label="Files to add">
+                  {files.map((f) => (
+                    <li key={f.id} className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 flex-1 basis-40" style={{ overflowWrap: "anywhere" }}>
+                        {f.file.name} <span className="text-xs whitespace-nowrap muted">{fileSize(f.file.size)}</span>
+                      </span>
+                      <input
+                        className="field min-w-0 flex-1 basis-40"
+                        aria-label={`Note for ${f.file.name}`}
+                        placeholder="What should agents use it for?"
+                        maxLength={MAX_NOTE}
+                        value={f.note}
+                        onChange={(e) => setFiles((fs) => fs.map((x) => (x.id === f.id ? { ...x, note: e.target.value } : x)))}
+                      />
+                      <button
+                        type="button"
+                        className="btn"
+                        aria-label={`Leave out ${f.file.name}`}
+                        onClick={() => setFiles((fs) => fs.filter((x) => x.id !== f.id))}
+                      >
+                        ✕
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             {create.error && (
               <p role="alert">
                 <span aria-hidden style={{ color: "var(--status-critical)" }}>

@@ -51,6 +51,13 @@ class LimitsOut(BaseModel):
     file_bytes: dict[str, int] = Field(description="Per allowed file name extension, such as `.png`")
 
 
+def limits() -> LimitsOut:
+    return LimitsOut(
+        project_bytes=references.MAX_PROJECT_BYTES,
+        file_bytes={suffix: t.max_bytes for suffix, t in references.TYPES.items()},
+    )
+
+
 class ReferencesOut(BaseModel):
     files: list[ReferenceOut]
     unusable: list[UnusableOut] = Field(description="Copied in by hand, but not usable as a reference file")
@@ -110,10 +117,7 @@ def list_references(project_id: str, request: Request) -> ReferencesOut:
         files=[ReferenceOut.model_validate(f) for f in found.files],
         unusable=[UnusableOut.model_validate(u) for u in found.unusable],
         used_bytes=found.used_bytes,
-        limits=LimitsOut(
-            project_bytes=references.MAX_PROJECT_BYTES,
-            file_bytes={suffix: t.max_bytes for suffix, t in references.TYPES.items()},
-        ),
+        limits=limits(),
     )
 
 

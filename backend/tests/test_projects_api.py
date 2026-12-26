@@ -265,5 +265,7 @@ def test_assist_prompt_and_reply_parsing() -> None:
 
 def test_system_check(client: TestClient) -> None:
     data = client.get("/api/system").json()
-    assert set(data) == {"projects_root", "podman", "runner_image", "token", "detail"}
+    assert set(data) == {"projects_root", "podman", "runner_image", "token", "detail", "reference_limits"}
     assert data["token"] is False  # only presence is ever reported, never the value
+    # The wizard checks files before a project exists.
+    assert data["reference_limits"]["file_bytes"][".png"] > 0

@@ -3,6 +3,8 @@ import { type DragEvent, type FormEvent, type ReactNode, useEffect, useState } f
 import { api, ApiError, type ProjectDetail, type Task } from "../api/client";
 import { mergeOrder, split, type View, VIEWS, viewOf } from "../lib/backlog";
 import { Link } from "../lib/router";
+import { useUploads } from "../lib/uploads";
+import { AttachButton, ReferenceFiles, useReferences } from "./References";
 import { RunNow } from "./Runs";
 
 const SIZES = ["", "S", "M", "L"] as const;
@@ -29,6 +31,9 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
   const tasks = project.backlog ?? [];
   const [dragId, setDragId] = useState<string | null>(null);
   const [runFor, setRunFor] = useState<string | null>(null);
+  const [filesFor, setFilesFor] = useState<string | null>(null);
+  const references = useReferences(project.id);
+  const uploads = useUploads(project.id);
   const [error, setError] = useState<string | null>(null);
   const [moved, setMoved] = useState("");
   const [ticked, setTicked] = useState<string[]>([]);
@@ -170,6 +175,18 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
             onMove={(d) => move(t.id, d)}
             runPanel={runFor === t.id ? <RunNow projectId={project.id} task={t} onClose={() => setRunFor(null)} /> : null}
             onRun={() => setRunFor(runFor === t.id ? null : t.id)}
+            attach={
+              t.done ? null : (
+                <AttachButton
+                  taskId={t.id}
+                  count={references.data?.files.filter((f) => f.task_id === t.id).length}
+                  uploads={uploads.filter((u) => u.taskId === t.id)}
+                  open={filesFor === t.id}
+                  onClick={() => setFilesFor(filesFor === t.id ? null : t.id)}
+                />
+              )
+            }
+            filesPanel={!t.done && filesFor === t.id ? <ReferenceFiles projectId={project.id} taskId={t.id} /> : null}
             onToggle={() => change(t, { done: !t.done })}
             selected={selected.includes(t)}
             onSelect={() => setTicked((ids) => (ids.includes(t.id) ? ids.filter((x) => x !== t.id) : [...ids, t.id]))}
@@ -238,6 +255,9 @@ function TaskRow(props: {
   onMove: (delta: number) => void;
   onRun: () => void;
   runPanel: ReactNode;
+  /** Open tasks only: the button for reference files, and what it opens. */
+  attach: ReactNode;
+  filesPanel: ReactNode;
   onToggle: () => void;
   /** Proposals only: ticked for "Accept selected" and "Delete selected". */
   selected: boolean;
@@ -250,9 +270,9 @@ function TaskRow(props: {
   const runnable = !t.done && !proposed && !t.flags.includes("blocked");
   return (
     <li
-      className="flex items-start gap-3 p-3"
+      className="flex flex-wrap items-start gap-3 p-3"
       style={{ borderColor: "var(--border)", opacity: props.dragging ? 0.4 : 1 }}
-      draggable={props.sortable}
+      draggable={props.sortable && props.filesPanel == null} // else text in a note cannot be selected with the mouse
       onDragStart={props.onDragStart}
       onDragOver={(e) => e.preventDefault()}
       onDrop={props.onDrop}
@@ -303,6 +323,7 @@ function TaskRow(props: {
             Run
           </button>
         )}
+        {props.attach}
         {proposed && (
           <button className="btn" onClick={props.onAccept} disabled={props.busy} title="Accept the agent's suggestion">
             Accept
@@ -333,6 +354,7 @@ function TaskRow(props: {
           ✕
         </button>
       </div>
+      {props.filesPanel && <div className="basis-full">{props.filesPanel}</div>}
     </li>
   );
 }

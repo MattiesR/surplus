@@ -4,6 +4,7 @@ import { api, ApiError, EFFORTS, type Effort, type FeedbackFormat, type ProjectD
 import { Backlog } from "../components/Backlog";
 import { DocEditor } from "../components/DocEditor";
 import { Markdown } from "../components/Markdown";
+import { ReferencesTab } from "../components/References";
 import { RunsList } from "../components/Runs";
 import { split, toView } from "../lib/backlog";
 import { Link } from "../lib/router";
@@ -12,6 +13,7 @@ const TABS = [
   ["overview", "Overview"],
   ["goals", "Goals"],
   ["backlog", "Backlog"],
+  ["references", "References"],
   ["decisions", "Decisions"],
   ["runs", "Runs"],
   ["settings", "Settings"],
@@ -120,6 +122,8 @@ function TabBody({ p, tab, view }: { p: ProjectDetail; tab: string; view?: strin
           )}
         </section>
       );
+    case "references":
+      return <ReferencesTab project={p} />;
     case "decisions":
       return (
         <section className="space-y-3" aria-label="Decisions">

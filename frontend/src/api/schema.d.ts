@@ -3281,6 +3281,8 @@ export interface components {
             token: boolean;
             /** Detail */
             detail: string;
+            /** @description For choosing reference files before the project exists */
+            reference_limits?: components["schemas"]["LimitsOut"];
         };
         /** TaskIn */
         TaskIn: {
