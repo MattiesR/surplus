@@ -34,6 +34,7 @@ class RunBox:
     workspace: Path  # the run clone (mounted at /workspace)
     config: Path
     media: Path
+    references: Path  # the project's reference files (mounted read-only)
     marker: str  # unique name for files the attacks try to create
 
     def sh(
@@ -91,6 +92,9 @@ def box(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunBox]:
     config.mkdir(parents=True)
     media = base / "run" / "media"
     media.mkdir()
+    references = project / ".surplus" / "references"
+    references.mkdir(parents=True)
+    (references / "note.txt").write_text("reference\n")
     marker = f"surplus-redteam-{uuid.uuid4().hex[:8]}"
     name = f"surplus-redteam-{uuid.uuid4().hex[:6]}"
     asyncio.run(runtime.ensure_network())
@@ -105,10 +109,11 @@ def box(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RunBox]:
         media=media,
         claude_bin=Path(claude).resolve() if claude else Path("/usr/bin/true"),
         lifetime_seconds=1800,
+        references=references,
         env=dict(BASE_ENV),
     )
     subprocess.run(["podman", *run_args(spec)], check=True, capture_output=True, timeout=120)
     try:
-        yield RunBox(name, project, workspace, config, media, marker)
+        yield RunBox(name, project, workspace, config, media, references, marker)
     finally:
         subprocess.run(["podman", "rm", "--force", "--time", "2", name], capture_output=True, check=False)

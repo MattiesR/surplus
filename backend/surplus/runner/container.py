@@ -5,8 +5,9 @@ Every run gets its own container:
   `--cap-drop=all`, `no-new-privileges`, memory/CPU/pids caps, and a `sleep` entrypoint that ends the
   container by itself if Surplus dies;
 - mounts: the run's git clone at /workspace (rw), the run's own Claude config dir (rw), its folder for files
-  to hand over at /media (rw, ADR 0056) and the host's Claude CLI binary (ro). Nothing else from the host: no
-  home, no `~/.claude`, no sockets;
+  to hand over at /media (rw, ADR 0056), the host's Claude CLI binary (ro) and, only when there are any for
+  the run, the project's reference files at /references (ro, ADR 0059). Nothing else from the host: no home,
+  no `~/.claude`, no sockets;
 - network: the internal `surplus-agents` network only; the `surplus-egress` proxy is the only way out.
 
 Secrets: only `CLAUDE_CODE_OAUTH_TOKEN`, and only for the `claude` exec. It is passed as `-e NAME` (no value),
@@ -44,6 +45,7 @@ INSTANCE_LABEL = "org.surplus.instance"
 WORKSPACE = "/workspace"
 CLAUDE_CONFIG = "/cfg"
 MEDIA = "/media"
+REFERENCES = "/references"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 - a variable name, not a secret
 
 # Fixed, non-secret environment for every run container.
@@ -79,6 +81,7 @@ class RunContainerSpec:
     media: Path
     claude_bin: Path
     lifetime_seconds: int
+    references: Path | None = None  # the project's reference files, when there are any for this run
     memory: str = "4g"
     cpus: float = 2.0
     pids: int = 1024
@@ -215,6 +218,7 @@ def run_args(spec: RunContainerSpec) -> list[str]:
         f"{spec.media}:{MEDIA}:rw",
         "--volume",
         f"{spec.claude_bin}:/usr/local/bin/claude:ro",
+        *(["--volume", f"{spec.references}:{REFERENCES}:ro"] if spec.references else []),
         "--workdir",
         WORKSPACE,
     ]

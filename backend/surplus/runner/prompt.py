@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,13 +12,16 @@ from jinja2 import DictLoader, Environment, StrictUndefined
 
 from surplus.projects.backlog import BacklogItem
 from surplus.projects.documents import Decision, Goal
+from surplus.projects.references import Reference
 from surplus.projects.repo import FeedbackFormat
 from surplus.runner import media
-from surplus.runner.container import MEDIA
+from surplus.runner.container import MEDIA, REFERENCES
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 MAX_DECISIONS = 15
 MAX_RECENT_RUNS = 3
+MAX_REFERENCES = 30
+MAX_REFERENCE_NOTE = 300
 # Set to `container.MEDIA` once the dashboard shows the files of a run (they are already kept and served, ADR
 # 0056). None: it does not yet, so agents ask in text whatever the project's setting (ADR 0051).
 MEDIA_DIR: str | None = None
@@ -72,8 +76,56 @@ def decision_lines(decisions: list[Decision], task_id: str) -> list[str]:
 
 
 def names_video(task: BacklogItem) -> bool:
-    """Whether the task's own text names a video file; tasks have no list of reference files (ADR 0052)."""
+    """Whether the task's own text names a video file (ADR 0052)."""
     return any(_VIDEO_RE.search(text) for text in (task.title, task.acceptance or "", *task.notes))
+
+
+def references_for(files: Sequence[Reference], task_id: str) -> list[Reference]:
+    """What a run on this task is told about: its own files, then the project's, never another task's."""
+    return [f for f in files if f.task_id == task_id] + [f for f in files if f.task_id is None]
+
+
+def _code(text: str) -> str:
+    """As Markdown code, also when the text has backticks: a file may have any visible name."""
+    fence = "`" * (max((len(m) for m in re.findall("`+", text)), default=0) + 1)
+    pad = " " if "`" in text else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def _references_section(files: list[Reference], task_id: str) -> str:
+    listed = files[:MAX_REFERENCES]
+    left_out = files[MAX_REFERENCES:]
+    folders = [f"{REFERENCES}/{task_id}"] if any(f.task_id for f in left_out) else []
+    if any(f.task_id is None for f in left_out):
+        folders.append(REFERENCES)
+
+    def clip(note: str) -> str:
+        return note if len(note) <= MAX_REFERENCE_NOTE else note[: MAX_REFERENCE_NOTE - 1].rstrip() + "…"
+
+    return _env.get_template("references.md.j2").render(
+        dir=REFERENCES,
+        files=[
+            {
+                "path": _code("/".join(p for p in (REFERENCES, f.task_id, f.name) if p)),
+                "type": f.media_type.partition(";")[0],
+                "own": f.task_id is not None,
+                "note": clip(f.note or ""),
+            }
+            for f in listed
+        ],
+        left_out=len(left_out),
+        folders=" ".join(folders),
+        clipped=any(len(f.note or "") > MAX_REFERENCE_NOTE for f in listed),
+    )
+
+
+def _extra_sections(files: Sequence[Reference], task_id: str, video: bool = False) -> str:
+    """The reference files of this run (ADR 0059) and how to look at video; empty when there is neither."""
+    own = references_for(files, task_id)
+    sections = [_references_section(own, task_id)] if own else []
+    if video or any(f.media_type.startswith("video/") for f in own):
+        sections.append(_env.get_template("video.md.j2").render())
+    return "\n".join(sections).rstrip()
 
 
 _SUMMARY_RE = re.compile(r"^## Summary\s*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
@@ -99,8 +151,9 @@ def compose(
     split: bool = False,
     feedback_format: FeedbackFormat = "automatic",
     media_dir: str | None = None,
+    references: Sequence[Reference] = (),
 ) -> RunPrompt:
-    """`recent_runs` is [(filename, markdown)] newest first."""
+    """`recent_runs` is [(filename, markdown)] newest first; `references` may hold files of other tasks."""
     prompt = _env.get_template("run.md.j2").render(
         name=name,
         description=description.strip() or "(no description)",
@@ -110,7 +163,7 @@ def compose(
         decisions=decision_lines(decisions, task.id),
         recent_runs=[run_summary(n, t) for n, t in recent_runs[:MAX_RECENT_RUNS]],
         split=split,
-        has_video=names_video(task),
+        extra=_extra_sections(references, task.id, names_video(task)),
     )
     rules = _env.get_template("rules.md.j2").render(
         branch=branch,
@@ -135,9 +188,17 @@ def branch_name(task: BacklogItem) -> str:
     return f"surplus/{task.id}-{slug}" if slug else f"surplus/{task.id}"
 
 
-def merge_prompt(task: BacklogItem, target: str, branch: str, files: list[str], summary: str) -> str:
+def merge_prompt(
+    task: BacklogItem,
+    target: str,
+    branch: str,
+    files: list[str],
+    summary: str,
+    references: Sequence[Reference] = (),
+) -> str:
     """The user message of a run that solves a merge conflict (ADR 0037)."""
     listed = "\n".join(f"- {f}" for f in files) or "- see `git status`"
+    extra = _extra_sections(references, task.id)
     return (
         f"The user approved the finished work on {task.id} ({task.title}), but it conflicts with newer work "
         f"on `{target}`. A merge of that work (branch `{branch}`) into the newer code is already started in "
@@ -152,7 +213,7 @@ def merge_prompt(task: BacklogItem, target: str, branch: str, files: list[str], 
         "not abort the merge, rebase or squash.\n\n"
         "If both sides truly cannot be combined, stop and explain it in `questions`. End with the report "
         "JSON block as the rules describe: `summary` says in plain words how you combined them; leave "
-        "`next_suggestions` empty."
+        "`next_suggestions` empty." + (f"\n\n{extra}" if extra else "")
     )
 
 
@@ -165,8 +226,15 @@ STOP_EXPLANATIONS = {
 }
 
 
-def continuation_prompt(task: BacklogItem, exit_reason: str, cap_five_hour_pct: float, max_turns: int) -> str:
+def continuation_prompt(
+    task: BacklogItem,
+    exit_reason: str,
+    cap_five_hour_pct: float,
+    max_turns: int,
+    references: Sequence[Reference] = (),
+) -> str:
     """The user message that resumes a stopped run's session after the user allowed it to continue."""
+    extra = _extra_sections(references, task.id)
     why = STOP_EXPLANATIONS.get(exit_reason, "it was stopped")
     return (
         f"Your previous run on {task.id} was stopped because {why}. Surplus committed and tested what you "
@@ -174,5 +242,5 @@ def continuation_prompt(task: BacklogItem, exit_reason: str, cap_five_hour_pct: 
         f"the 5-hour hard stop for this continuation is {cap_five_hour_pct:.0f}%, and you have {max_turns} "
         "more turns. Check `git log` and `git status`, continue the task from where you stopped, commit your "
         "work, and end with the report JSON block exactly as the rules describe. The report covers the whole "
-        "task, including what the previous run did."
+        "task, including what the previous run did." + (f"\n\n{extra}" if extra else "")
     )

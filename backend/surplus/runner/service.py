@@ -37,9 +37,10 @@ from surplus.config import Paths, Settings
 from surplus.db.models import RunRow
 from surplus.domain.events import Event, EventBus
 from surplus.domain.models import FIVE_HOUR
+from surplus.files import RefusedError
 from surplus.optimizer import control
 from surplus.predictor.spend import run_spend
-from surplus.projects import repo
+from surplus.projects import references, repo
 from surplus.projects.backlog import Backlog, BacklogItem, Size
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, ProjectService
@@ -1007,6 +1008,7 @@ class RunService:
         cfg.mkdir(parents=True, exist_ok=True)
         handed_over = rdir / "media"
         handed_over.mkdir(exist_ok=True)
+        reference_files = await asyncio.to_thread(self._reference_files, run_id, folder, task.id)
         recent = _recent_runs(repo.ProjectFiles(folder).runs_dir)
         composed = prompt.compose(
             name=snap.meta.name,
@@ -1021,6 +1023,7 @@ class RunService:
             split=row.mode == "split",
             feedback_format=snap.meta.feedback_format,
             media_dir=prompt.MEDIA_DIR,
+            references=reference_files,
         )
         (rdir / "prompt.md").write_text(
             composed.prompt + "\n\n---\n\n" + composed.system_append, encoding="utf-8"
@@ -1056,6 +1059,9 @@ class RunService:
                 media=handed_over,
                 claude_bin=claude_bin,
                 lifetime_seconds=lifetime,
+                references=repo.ProjectFiles(folder).meta_dir / references.FOLDER
+                if reference_files
+                else None,
                 memory=self.settings.run_memory,
                 cpus=self.settings.run_cpus,
             )
@@ -1088,7 +1094,7 @@ class RunService:
         if resume:
             parent = self.get(row.parent_run_id or 0)
             user_prompt = prompt.continuation_prompt(
-                task, parent.exit_reason or "", live.limits.max_five_hour_pct, row.max_turns
+                task, parent.exit_reason or "", live.limits.max_five_hour_pct, row.max_turns, reference_files
             )
         elif fixing:
             parent = self.get(row.parent_run_id or 0)
@@ -1097,7 +1103,7 @@ class RunService:
             )
             summary = json.loads(parent.report_json)["summary"] if parent.report_json else ""
             user_prompt = prompt.merge_prompt(
-                task, row.base_branch or "HEAD", parent.branch or "", conflicts, summary
+                task, row.base_branch or "HEAD", parent.branch or "", conflicts, summary, reference_files
             )
         if user_prompt != composed.prompt:
             (rdir / "prompt.md").write_text(
@@ -1301,6 +1307,26 @@ class RunService:
                 is_error=True,
             )
         return extraction.report
+
+    def _reference_files(self, run_id: int, folder: Path, task_id: str) -> list[references.Reference]:
+        """The reference files for this run (ADR 0059). One that cannot be used is named in the run's log and
+        never fails the run."""
+        try:
+            found = references.listing(folder)
+            if ":" in str(folder) and found.files:
+                raise RefusedError("Podman cannot mount a folder with a colon in its path")
+        except (RefusedError, OSError) as exc:
+            log.warning("run.references_failed", run=run_id, reason=str(exc))
+            self._log(run_id, "surplus", f"the agent does not get the reference files: {exc}", is_error=True)
+            return []
+        for u in found.unusable:
+            if "/" not in u.path or u.path.startswith(f"{task_id}/"):
+                self._log(
+                    run_id, "surplus", f"reference file {u.path} is not used: {u.reason}", is_error=True
+                )
+        files = prompt.references_for(found.files, task_id)
+        log.info("run.references", run=run_id, files=len(files))
+        return files
 
     def _collect_media(self, run_id: int, folder: Path, rep: report.RunReport) -> report.RunReport:
         """Keep the files the report lists (ADR 0056). One that cannot be kept is logged, never an error."""
