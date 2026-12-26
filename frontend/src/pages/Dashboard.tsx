@@ -4,6 +4,7 @@ import { api, type Status } from "../api/client";
 import { Gauge } from "../components/Gauge";
 import { NeedsYou } from "../components/NeedsYou";
 import { PlanTimeline } from "../components/PlanTimeline";
+import { RebuildBanner } from "../components/RebuildBanner";
 import { RestartBanner } from "../components/RestartBanner";
 import { isActive, KeptGoingList } from "../components/Runs";
 import { UsageChart } from "../components/UsageChart";
@@ -125,8 +126,9 @@ export function Dashboard() {
     <div>
       <div className="calm pt-2 sm:pt-6">
         <h1 className="sr-only">Dashboard</h1>
-        <div className="empty:hidden mb-4">
+        <div className="empty:hidden mb-4 space-y-4">
           <RestartBanner restart={s?.restart ?? null} />
+          <RebuildBanner rebuild={s?.rebuild ?? null} />
         </div>
         {probe.error && <Alert>Reading the limits failed: {probe.error.message}</Alert>}
         {failed && <Alert>{failed.message}</Alert>}

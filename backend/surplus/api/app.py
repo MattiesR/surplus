@@ -76,7 +76,7 @@ from surplus.secrets import (
     read_secret,
     read_secrets,
 )
-from surplus.source import RunningSource
+from surplus.source import NPM_LOCKFILE, BuiltPages, RunningSource
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 ICON = Path(__file__).resolve().parent.parent / "icon.svg"
@@ -127,6 +127,10 @@ class RestartOut(BaseModel):
     problem: str | None = Field(description="why Surplus does not restart by itself, though it would")
 
 
+class RebuildOut(BaseModel):
+    install: bool = Field(description="True → the npm packages changed too, so `make install` comes first")
+
+
 class StatusOut(BaseModel):
     version: str
     now: datetime
@@ -136,6 +140,9 @@ class StatusOut(BaseModel):
     sources: list[SourceOut]
     restart: RestartOut | None = Field(
         description="set when Surplus's own code changed since this server started (ADR 0053)"
+    )
+    rebuild: RebuildOut | None = Field(
+        description="set when `frontend/` changed after the pages were built: run `make build` (ADR 0056)"
     )
 
 
@@ -160,8 +167,10 @@ def create_app(
     runtime: ContainerRuntime | None = None,
     contextual: ContextualForecaster | None = None,
     source: RunningSource | None = None,
+    pages: BuiltPages | None = None,
 ) -> FastAPI:
     source = source or RunningSource()
+    pages = pages or BuiltPages()
     paths = paths or Paths.from_env()
     settings = settings or Settings()
     clock = clock or SystemClock()
@@ -370,6 +379,7 @@ def create_app(
     def status() -> StatusOut:
         now = clock.now()
         split = collector.week_split()
+        stale = pages.changed()
         return StatusOut(
             version=__version__,
             now=now,
@@ -391,6 +401,7 @@ def create_app(
             resets_fresh=collector.resets_fresh(),
             sources=[SourceOut.model_validate(s) for s in collector.source_health()],
             restart=restart_out(),
+            rebuild=RebuildOut(install=NPM_LOCKFILE in stale) if stale else None,
         )
 
     @app.get("/api/usage/week")
