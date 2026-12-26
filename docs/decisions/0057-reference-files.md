@@ -27,8 +27,7 @@ images, PDFs, videos and notes, from the dashboard, from a phone, or by copying 
    the next one. Files of a deleted task stay until the user deletes them.
 
 ## Consequences
-- Agents do not get these files yet, and the dashboard has no page for them. When agents do, `names_video` (ADR 0052) must look at
-  a task's reference files too.
+- The dashboard has no page for these files yet. Agents get them since ADR 0059.
 - The help chat can read these files, like everything else in `.surplus/`. It can only read, and treats text in files as data.
 - A file that was already committed before the `.gitignore` existed stays in git; the user has to remove it.
 - Two Surplus servers on one project could together pass the 1 GB limit: the lock is per process.

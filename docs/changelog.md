@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — agents get the reference files (T-135) · 2026-12-26
+
+**Added**
+- Every agent run gets the reference files of its project and its task: they are in the container at `/references`, read-only, and the
+  prompt lists each one with its type and your note, and asks the agent to open the ones that matter before it starts. This also holds for
+  runs that split a task, continue an earlier run or solve a merge conflict (ADR 0059).
+- When one of them is a video, the prompt also explains how to look at its frames.
+- The run's log names a file that cannot be used, with the reason. That never stops a run.
+
+Restart Surplus to use it. The runner image does not change.
+
+**Known**
+- The list has at most 30 files, those of the task first, and shows the first 300 characters of a note. The agent is told how to find the rest.
+- The prompt never names files of other tasks, but the whole folder is mounted, so an agent could open them.
+- A project whose folder has a colon in its path gets no reference files, because Podman cannot mount it.
+
 ## Unreleased — TypeScript's build cache is no longer in git (T-203) · 2026-12-25
 
 **Changed**
