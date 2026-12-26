@@ -25,6 +25,7 @@ from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
+from surplus.runner import gitops
 from surplus.runner.container import MEDIA, TOKEN_ENV
 from surplus.runner.service import PreflightError, RunActionError, RunService
 
@@ -420,6 +421,59 @@ async def test_recover_marks_interrupted_runs(env: Env) -> None:
     row = env.svc.list_runs()[0]
     assert row.state == "failed" and row.exit_reason == "interrupted"
     assert "c1" in env.runtime.removed
+
+
+async def test_a_finished_run_loses_its_clone_once_its_work_is_in_the_project(env: Env) -> None:
+    env.runtime.agents.append(hello_agent())
+    run = await run_to_end(env)
+    assert run.state == "awaiting_feedback" and run.head_sha
+    assert git(env.folder, "rev-parse", run.branch or "").strip() == run.head_sha
+    assert not (env.svc.run_dir(run.id) / "repo").exists()
+    assert env.svc.diff(run.id)[0]  # the review still works
+
+
+async def test_the_clone_stays_when_its_work_could_not_be_fetched(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object) -> str:
+        raise gitops.GitError("disk full")
+
+    monkeypatch.setattr(gitops, "fetch_branch", fail)
+    env.runtime.agents.append(hello_agent())
+    lost = await run_to_end(env)
+    assert lost.state == "awaiting_feedback" and not lost.head_sha
+    assert (env.svc.run_dir(lost.id) / "repo/hello.txt").exists()  # the only copy of the work
+
+
+async def test_recover_saves_the_new_work_of_a_continued_run(env: Env) -> None:
+    env.runtime.agents.append(hello_agent(final="no json", five=91.0))
+    first = await run_to_end(env)
+    branch, now = first.branch or "", env.clock.now()
+    with env.sm.begin() as s:
+        row = RunRow(
+            project_id="demo",
+            task_id="T-001",
+            state="running",
+            model="sonnet",
+            max_turns=5,
+            commits=0,
+            base_dirty=False,
+            created_at=now,
+            updated_at=now,
+            branch=branch,
+            parent_run_id=first.id,
+        )
+        s.add(row)
+        s.flush()
+        child = row.id
+    clone = env.svc.run_dir(child) / "repo"
+    gitops.prepare_clone(env.folder, clone, branch, existing=True)
+    (clone / "more.txt").write_text("x")
+    git(clone, "add", "-A")
+    git(clone, "commit", "-qm", "more work")
+    await env.svc.recover()
+    assert env.svc.get(child).head_sha == git(env.folder, "rev-parse", branch).strip() != first.head_sha
+    assert git(env.folder, "show", f"{branch}:more.txt").strip() == "x"
 
 
 async def test_agent_usage_is_ingested_as_agent(env: Env) -> None:

@@ -3,6 +3,10 @@
 
 A folder goes only when Surplus knows the run it belongs to, the run is over, nothing happened to it for
 `KEEP`, and all its questions are answered. Whatever is unclear stays. Reports are never touched.
+
+Also deletes the clones of failed and cancelled runs, after `KEEP_CLONE` (ADR 0062). They may hold the only
+copy of unfinished work, so they do not go at once. A finished run loses its clone when it ends
+(`RunService._drive`).
 """
 
 from __future__ import annotations
@@ -29,12 +33,13 @@ from surplus.runner.state import TERMINAL
 log = structlog.get_logger(__name__)
 
 KEEP = timedelta(days=90)  # after the run's last change: its end, your merge or discard, or your rating
+KEEP_CLONE = timedelta(days=7)
 EVERY = timedelta(hours=24)
 _FOLDER_RE = re.compile(r"r([1-9]\d{0,8})")
 
 
-def expired(row: RunRow, now: datetime) -> bool:
-    return row.state in TERMINAL and now - row.updated_at >= KEEP
+def expired(row: RunRow, now: datetime, keep: timedelta = KEEP) -> bool:
+    return row.state in TERMINAL and now - row.updated_at >= keep
 
 
 class MediaCleanup:
@@ -60,7 +65,13 @@ class MediaCleanup:
             except (OSError, RefusedError, NotFoundError) as exc:  # e.g. the folder went away just now
                 log.warning("cleanup.project_failed", project=project.id, error=str(exc))
         root = self.runs.paths.runs_dir
-        for row in self._expired(os.listdir(root) if root.is_dir() else []):
+        names = os.listdir(root) if root.is_dir() else []
+        for row in self._expired(names, keep=KEEP_CLONE):
+            clone = self.runs.run_dir(row.id) / "repo"
+            if clone.is_dir():
+                shutil.rmtree(clone, ignore_errors=True)
+                log.info("cleanup.clone_deleted", run=row.id, last_change=str(row.updated_at))
+        for row in self._expired(names):
             # Merged and discarded runs lost this folder at once; failed and cancelled ones still have it.
             shutil.rmtree(self.runs.run_dir(row.id) / "media", ignore_errors=True)
         return deleted
@@ -84,7 +95,9 @@ class MediaCleanup:
             os.close(media)
         return deleted
 
-    def _expired(self, names: list[str], project_id: str | None = None) -> Iterator[RunRow]:
+    def _expired(
+        self, names: list[str], project_id: str | None = None, keep: timedelta = KEEP
+    ) -> Iterator[RunRow]:
         """The runs these folders belong to, if their files may go."""
         now = self.clock.now()
         for name in sorted(names):
@@ -96,5 +109,5 @@ class MediaCleanup:
                 continue
             if project_id is not None and row.project_id != project_id:
                 continue  # a number from another Surplus database
-            if expired(row, now) and not self.inbox.waits_for_answer(row):
+            if expired(row, now, keep) and not self.inbox.waits_for_answer(row):
                 yield row

@@ -113,6 +113,7 @@ class _Live:
     stop_reason: ExitReason | None = None
     stop_detail: str | None = None
     limits: Limits | None = None
+    saved: bool = False  # its branch is in the project, so the clone is not needed after the run
     seq: int = 0
     stream: StreamState = field(default_factory=StreamState)
 
@@ -914,8 +915,9 @@ class RunService:
             clone = self.run_dir(row.id) / "repo"
             if row.branch and clone.is_dir():
                 with contextlib.suppress(gitops.GitError, OSError, repo.UnsafePathError, KeyError):
+                    # `update`: a continued run's branch is in the project already, and may only move forward.
                     head = await asyncio.to_thread(
-                        gitops.fetch_branch, self.projects.folder(row.project_id), clone, row.branch
+                        gitops.fetch_branch, self.projects.folder(row.project_id), clone, row.branch, True
                     )
             if row.container:
                 await self.runtime.remove(row.container)
@@ -1030,6 +1032,10 @@ class RunService:
                     await asyncio.shield(self.runtime.remove(container))
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(self._ingest_run_logs, run_id)
+            done = self._live.get(run_id)
+            if done and done.saved and self.get(run_id).state == S.AWAITING_FEEDBACK.value:
+                # Often 500 MB of installed packages: do not keep them while the run waits for you (ADR 0062).
+                await asyncio.to_thread(shutil.rmtree, self.run_dir(run_id) / "repo", ignore_errors=True)
             self._tasks.pop(run_id, None)
             self._live.pop(run_id, None)
             if self.get(run_id).mode == MERGE_MODE:
@@ -1238,6 +1244,7 @@ class RunService:
             # e.g. the agent deleted its clone's .git: nothing to bring back; the project is untouched.
             head = None
             self._log(run_id, "error", f"could not fetch {branch} from the run clone: {exc}", is_error=True)
+        live.saved = head is not None
         commits = await asyncio.to_thread(gitops.commits_between, folder, base_sha, branch) if head else []
         files = await asyncio.to_thread(gitops.files_between, folder, base_sha, branch) if head else []
         if head == base_sha:

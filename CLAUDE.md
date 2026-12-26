@@ -94,6 +94,7 @@ are merged. `make changelog` joins the files into it, on `main` only.
   without their CSP, show HTML only in an `<iframe sandbox="allow-scripts">`, and keep `frame-src 'self'` on the dashboard page.
   The dashboard shows them only through `MediaList` (`components/Media.tsx`), in the Inbox, Review and run pages.
   Cleanup (ADR 0058, `cleanup.py`): deleted 90 days after a finished run's last change (`run.updated_at`), never while a question is open.
+- Run clones (ADR 0062): deleted when a run ends and its branch is in the project (`_Live.saved`); those of failed and cancelled runs after 7 days.
 - Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
   server; a template change needs a restart.
 - Videos in tasks (ADR 0052): `prompt.names_video` looks for a video file name in the task's title, acceptance and notes; only then, or

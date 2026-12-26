@@ -13,7 +13,7 @@ from test_media import PNG, QUESTION, media_agent
 from test_review import client_for  # noqa: F401 - fixture
 from test_runner_service import Env, env, git_identity, run_to_end  # noqa: F401 - fixtures
 
-from surplus.cleanup import EVERY, KEEP, MediaCleanup
+from surplus.cleanup import EVERY, KEEP, KEEP_CLONE, MediaCleanup
 from surplus.db.models import RunRow
 from surplus.inbox import Inbox
 from surplus.projects import repo
@@ -85,6 +85,23 @@ async def test_only_runs_that_are_over_lose_their_files(env: Env, state: RunStat
     assert kept(env, run.id).exists() is not over
     assert (env.svc.run_dir(run.id) / "media").exists() is not over  # the agent's own folder
     assert (env.svc.run_dir(run.id) / "log.jsonl").exists()
+
+
+@pytest.mark.parametrize("state", list(RunState))
+async def test_a_clone_left_by_a_run_that_is_over_goes_after_a_week(env: Env, state: RunState) -> None:
+    run = await handed_over(env)
+    clone = env.svc.run_dir(run.id) / "repo"
+    clone.mkdir()
+    (clone / "unsaved.txt").write_text("x")
+    set_state(env, run.id, state)
+    env.clock.advance(KEEP_CLONE - timedelta(minutes=1))
+    cleanup(env).clean()
+    assert clone.is_dir()
+    env.clock.advance(timedelta(minutes=1))
+    cleanup(env).clean()
+    over = state in {"done", "failed", "cancelled", "paused_by_user", "budget_exhausted"}
+    assert clone.exists() is not over
+    assert kept(env, run.id).is_dir()  # the files for you stay 90 days
 
 
 async def test_files_of_an_open_question_stay_until_it_is_answered(env: Env) -> None:
