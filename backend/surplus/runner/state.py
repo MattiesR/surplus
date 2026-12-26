@@ -13,6 +13,7 @@ queued → preparing → running → wrapping_up → verifying → reporting →
 from __future__ import annotations
 
 import itertools
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
@@ -63,6 +64,20 @@ TERMINAL = frozenset({S.DONE, S.PAUSED_BY_USER, S.BUDGET_EXHAUSTED, S.FAILED, S.
 Rating = Literal["good", "bad"]
 # States in which a container may be running and an asyncio task is driving the run.
 ACTIVE = frozenset({S.QUEUED, S.PREPARING, S.RUNNING, S.WRAPPING_UP, S.VERIFYING, S.REPORTING})
+
+
+@dataclass(frozen=True)
+class Unmerged:
+    """The (project, task) pairs with a run whose work is not in the project yet (ADR 0060)."""
+
+    active: frozenset[tuple[str, str]] = frozenset()  # an agent works on it
+    waiting: frozenset[tuple[str, str]] = frozenset()  # it waits for the user to merge or discard it
+
+    def working(self, project_id: str) -> frozenset[str]:
+        return frozenset(t for p, t in self.active if p == project_id)
+
+    def to_review(self, project_id: str) -> frozenset[str]:
+        return frozenset(t for p, t in self.waiting if p == project_id)
 
 
 def as_rating(value: str | None) -> Rating | None:

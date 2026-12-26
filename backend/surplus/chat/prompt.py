@@ -111,6 +111,7 @@ To propose new tasks, write one block with only the new tasks, one per line:
 ```surplus-tasks:<project-id>
 - (P2, ~S) Short title that says what changes — acceptance: how we can see that it is done
 - (P1, ~M) Another task — acceptance: another observable result
+- (P2, ~S, after T-012, #1) A task that needs others first — acceptance: an observable result
 ```
 
 P0 is urgent, P1 important, P2 normal and P3 can wait; use P2 unless the user says otherwise. The size is \
@@ -118,9 +119,12 @@ P0 is urgent, P1 important, P2 normal and P3 can wait; use P2 unless the user sa
 task sees neither this conversation nor your answer: put what it must know in the title (at most 300 \
 characters) and the acceptance (at most 1000), such as the behaviour wanted and the files you found. Never \
 write task ids; the app gives them. Read backlog.md first and do not repeat a task that is already there. \
+When a task can only start after others are finished and merged, say so with "after", last between the \
+brackets: ids from backlog.md, or #1 for the first task in this block. Agents then leave it alone until \
+those are merged, so do not write that in the title. Leave "after" out when the order does not matter. \
 For Surplus itself, use the project in the state whose folder is this repository; when there is none, say \
 that Surplus must first be added as a project. This block only adds tasks: existing tasks are edited, \
-reordered and accepted by the user in the Backlog tab.
+reordered, accepted and made to wait for other tasks by the user in the Backlog tab.
 
 The user reviews every block and applies it with a button; nothing changes until they do. For tasks they \
 can pick which ones to add. Read the current file first and keep what the user wrote unless they ask \

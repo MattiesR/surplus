@@ -74,6 +74,8 @@ are merged. `make changelog` joins the files into it, on `main` only.
 - Review page (ADR 0036): `/review`, `api/review.py`; requests become tasks through `surplus/review.py` (shared with Telegram).
 - Merge (ADR 0037): `gitops.merge` predicts problems with `git merge-tree` before touching files; `RunService.merge_or_fix`
   hands conflicts to a run with `mode="merge"`. It never finishes a merge into Surplus's own source by itself.
+- Dependencies (ADR 0060): `(P2, ~S, after T-007, T-012)` in backlog.md. Met only when the task is done *and* no run of it works or waits for
+  review (`RunService.unmerged`), because a task is ticked off before its merge. Unknown ids and circles are parse errors.
 - Backlog tab (ADR 0038): To do / Proposals / Done are views of one `backlog.md` (`frontend/src/lib/backlog.ts`); never move
   finished tasks out of the file, `next_id` counts on them.
 - Help chat (ADR 0023): `POST /api/chat` runs the host CLI read-only (`--tools Read,Glob,Grep --restricted`) in

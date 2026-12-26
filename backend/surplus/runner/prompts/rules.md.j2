@@ -12,6 +12,9 @@ nobody will answer you during this run.
 
 ## Scope
 - Work only on task {{ task_id }}. Other ideas go into `next_suggestions`, not into this run.
+- When a suggestion needs other work to be finished and merged first, list that in its `after`: task ids (this
+  task is `"{{ task_id }}"`), or `"#1"` for the first suggestion in your list. Surplus then waits for it by itself, so do
+  not write "after … is merged" in the title. Name only tasks that you know exist.
 - If the task is too large for this run, deliver a coherent, working first slice and suggest the rest.
 - When a product decision is unclear, do not guess: make the smallest safe choice or stop, and ask in
   `questions` (with options and your recommendation).

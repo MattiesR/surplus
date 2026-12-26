@@ -10,6 +10,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
 
+from surplus.projects.backlog import MAX_AFTER
+
 MAX_TEXT = 2000
 
 
@@ -58,11 +60,21 @@ class Question(BaseModel):
     media: MediaList = Field(default_factory=list)
 
 
+def _lenient_refs(value: object) -> list[str]:
+    """Which tasks a suggestion waits for, as written; a strange entry must not cost the run its report."""
+    items = value if isinstance(value, list) else [value]
+    refs = [_one_line(str(i), 40) for i in items if isinstance(i, str | int) and not isinstance(i, bool)]
+    return list(dict.fromkeys(r for r in refs if r))[:MAX_AFTER]
+
+
 class Suggestion(BaseModel):
     model_config = ConfigDict(extra="ignore")
     title: str = Field(min_length=1, max_length=200)
     why: str = Field(default="", max_length=MAX_TEXT)
     size: Literal["S", "M", "L"] = "M"
+    after: Annotated[list[str], BeforeValidator(_lenient_refs)] = Field(
+        default_factory=list, description='Tasks it waits for: "T-012", or "#1" for the first suggestion'
+    )
 
     @field_validator("title")
     @classmethod
@@ -256,7 +268,8 @@ def render_run_md(facts: RunFacts, report: RunReport, test_output: str = "") -> 
     lines += ["", "## Suggestions", ""]
     if report.next_suggestions:
         lines.extend(
-            f"- (~{s.size}) {s.title}" + (f" — {_one_line(s.why, 500)}" if s.why else "")
+            f"- (~{s.size}{', after ' + ', '.join(s.after) if s.after else ''}) {s.title}"
+            + (f" — {_one_line(s.why, 500)}" if s.why else "")
             for s in report.next_suggestions
         )
     else:

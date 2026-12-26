@@ -6476,6 +6476,15 @@
               }
             ],
             "title": "Acceptance"
+          },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "After",
+            "description": "Tasks this one waits for: \"T-012\", or \"#2\" for the second task of the same request"
           }
         },
         "type": "object",
@@ -9264,6 +9273,14 @@
             ],
             "title": "Size",
             "default": "M"
+          },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "After",
+            "description": "Tasks it waits for: \"T-012\", or \"#1\" for the first suggestion"
           }
         },
         "type": "object",
@@ -9353,6 +9370,15 @@
             ],
             "title": "Acceptance"
           },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "After",
+            "description": "Tasks this one waits for: \"T-012\", or \"#2\" for the second task of the same request"
+          },
           "base_hash": {
             "type": "string",
             "title": "Base Hash"
@@ -9418,6 +9444,30 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "After",
+            "description": "Ids of the tasks this one depends on"
+          },
+          "waits_for": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Waits For",
+            "description": "Those of `after` that are not done, or still being worked on"
+          },
+          "waits_for_review": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Waits For Review",
+            "description": "Those of `after` that an agent finished, but whose run waits for your merge or discard"
           }
         },
         "type": "object",
@@ -9429,7 +9479,10 @@
           "done",
           "acceptance",
           "flags",
-          "notes"
+          "notes",
+          "after",
+          "waits_for",
+          "waits_for_review"
         ],
         "title": "TaskOut"
       },
@@ -9526,6 +9579,22 @@
               }
             ],
             "title": "Blocked"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After",
+            "description": "The ids of all tasks this one waits for"
           }
         },
         "type": "object",

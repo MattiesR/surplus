@@ -27,6 +27,7 @@ from surplus.optimizer import control
 from surplus.optimizer.budget import WeeklyBudget
 from surplus.projects import backlog as bl
 from surplus.projects import repo
+from surplus.runner.service import PreflightError
 
 
 @dataclass
@@ -438,6 +439,37 @@ async def test_waiting_counts_what_the_user_can_unblock_and_follows_their_action
     await d.tick()
     assert d.status.waiting is None  # there is work again; only the loop starts it
     assert env.svc.active_runs() == []
+
+
+async def test_a_task_starts_only_after_the_work_it_depends_on_is_merged(env: Env, paths: Paths) -> None:
+    """Surplus ticks a task off when its tests pass: before the merge, its work is not in the project yet."""
+    d, _ = make(env, paths)
+    turn_on(env)
+    env.runtime.agents.append(hello_agent())
+    _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    env.projects.add_task("demo", h, "Say more", 0, bl.Size.S, None, after=("T-001",))
+    pf = env.svc.preflight("demo", "T-002")
+    assert pf.ok and "T-002 waits for T-001 to be done" in pf.warnings  # the user may still start it
+    with pytest.raises(PreflightError, match="T-002 waits for T-001"):
+        await env.svc.start("demo", "T-002", trigger="auto")
+
+    await d.loop_tick()
+    assert [r.task_id for r in env.svc.active_runs()] == ["T-001"]  # P0, but it has to wait
+    await settle(env)
+    backlog = env.projects.snapshot("demo").backlog
+    assert backlog is not None and backlog.get("T-001").done
+    assert env.svc.get(1).state == "awaiting_feedback"
+    await d.loop_tick()
+    assert env.svc.active_runs() == []
+    assert d.status.waiting is not None
+    assert (d.status.waiting.review, d.status.waiting.review_runs) == (1, (1,))
+    assert "T-002 waits for your review of the work on T-001" in env.svc.preflight("demo", "T-002").warnings
+
+    await env.svc.merge(1)
+    env.runtime.agents.append(hello_agent())
+    await d.loop_tick()
+    assert [r.task_id for r in env.svc.active_runs()] == ["T-002"]
+    await settle(env)
 
 
 async def test_a_run_replaced_by_its_combined_run_is_not_counted(

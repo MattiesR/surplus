@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, ApiError } from "../api/client";
-import { parseTasks, sameTask } from "../lib/chat";
+import { parseTasks, sameTask, toAdd } from "../lib/chat";
 import { Link } from "../lib/router";
 
 /** Backlog tasks drafted in the chat (ADR 0039): pick which ones to add. Nothing is written before the click. */
@@ -17,8 +17,12 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
   const picked = rows.filter((r) => !r.existing && !skipped.has(r.i));
   const allThere = rows.length > 0 && rows.every((r) => r.existing);
 
+  const inBacklog = new Map(rows.flatMap((r) => (r.existing ? [[r.task.n, r.existing.id] as const] : [])));
+  const { tasks: chosen, problems } = toAdd(picked.map((r) => r.task), inBacklog);
+  const numbered = tasks.some((t) => t.after.some((a) => a.startsWith("#")));
+
   const add = useMutation({
-    mutationFn: () => api.addTasks(projectId, picked.map((r) => r.task)),
+    mutationFn: () => api.addTasks(projectId, chosen),
     // Wait for the new backlog: until it is here, the added tasks would look as if they could be added again.
     onSettled: () =>
       Promise.all([
@@ -54,10 +58,11 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
               />
               <span className="min-w-0 flex-1 break-words">
                 <span className="muted">
-                  P{task.priority}
+                  {numbered ? `#${task.n} · ` : ""}P{task.priority}
                   {task.size ? ` · ~${task.size}` : ""}
                 </span>{" "}
                 {task.title}
+                {task.after.length > 0 ? <span className="block muted">Starts only after: {task.after.join(", ")}</span> : null}
                 {task.acceptance ? <span className="block muted">Done when: {task.acceptance}</span> : null}
                 {existing ? (
                   <span className="block" style={{ color: "var(--status-good)" }}>
@@ -80,6 +85,13 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
           ))}
         </div>
       ) : null}
+      {ready && p && problems.length > 0 ? (
+        <div role="status" className="px-2 pb-1.5 text-xs" style={warning}>
+          {problems.map((text) => (
+            <div key={text}>{text}</div>
+          ))}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2 border-t px-2 py-1.5 text-xs" style={{ borderColor: "var(--border)" }}>
         {missing ? (
           <span style={warning}>No project “{projectId}”.</span>
@@ -90,7 +102,7 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
             type="button"
             className="btn text-xs"
             onClick={() => add.mutate()}
-            disabled={!ready || !p || picked.length === 0 || add.isPending}
+            disabled={!ready || !p || picked.length === 0 || problems.length > 0 || add.isPending}
             title={ready ? "Agents can then work on them, also in automatic runs" : "Wait for the answer to finish"}
           >
             Add {picked.length} {picked.length === 1 ? "task" : "tasks"} to the backlog

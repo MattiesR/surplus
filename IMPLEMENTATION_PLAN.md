@@ -129,7 +129,7 @@ test_command: "uv run pytest -q"
 
 **Rules**
 - The UI edits these files. The DB **indexes** them (mtime and hash) but never becomes the authority for intent. A file watcher (`watchfiles`) re-indexes on external edits, so you can also edit them in your own editor.
-- Backlog item syntax: `- [ ] T-007 (P1, ~S) Add CSV export — acceptance: …`. The parser is strict and has round-trip tests (parse → serialise → identical bytes).
+- Backlog item syntax: `- [ ] T-007 (P1, ~S) Add CSV export — acceptance: …`; `(P1, ~S, after T-003, T-005)` waits for other tasks (ADR 0060). The parser is strict and has round-trip tests (parse → serialise → identical bytes).
 
 ### 4.2 SQLite tables (core)
 

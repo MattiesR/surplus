@@ -413,7 +413,8 @@ async def test_the_dispatcher_reports_idle_with_counts(env: Env, paths: Paths) -
         "nothing to run: 1 task waits for your review of a run; 1 proposed task waits for you to accept them"
     )
     [ev] = [e for e in events if e.type == "dispatcher.idle"]
-    assert ev.data == {"allowed_now": 20.0, "review": 1, "answer": 0, "proposed": 1, "user_can_unblock": True}
+    counts = {"review": 1, "answer": 0, "proposed": 1, "after": 0}
+    assert ev.data == {"allowed_now": 20.0, **counts, "user_can_unblock": True}
 
 
 # ------------------------------------------------------------------ the HTTP client and the secret

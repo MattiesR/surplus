@@ -45,7 +45,7 @@ REPORT_EXAMPLE = {
     "questions": [
         {"id": "Q1", "text": "Should …?", "options": ["A …", "B …"], "recommended": "A"},
     ],
-    "next_suggestions": [{"title": "Follow-up task", "why": "Because …", "size": "S"}],
+    "next_suggestions": [{"title": "Follow-up task", "why": "Because …", "size": "S", "after": []}],
 }
 
 

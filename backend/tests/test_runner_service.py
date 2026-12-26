@@ -319,6 +319,26 @@ async def test_rerun_gets_a_unique_branch(env: Env) -> None:
     assert second.branch == "surplus/T-001-say-hello-2"
 
 
+async def test_suggestions_can_wait_for_other_tasks(env: Env) -> None:
+    suggestions = [
+        {"title": "Second", "after": ["#2", "T-001"], "size": "S"},
+        {"title": "First", "after": ["#1", "T-099", {"odd": 1}]},  # a circle, unknown, and nonsense
+        {"title": "Third", "after": "#4"},
+        {"title": "Say hello"},  # already in the backlog as T-001
+    ]
+    env.runtime.agents.append(hello_agent(final=report_block(next_suggestions=suggestions)))
+    row = await run_to_end(env)
+    assert row.report_source == "agent"
+    text, _ = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    assert text.endswith(
+        "- [ ] T-002 (P2, ~S, proposed, after T-003, T-001) Second\n"
+        "- [ ] T-003 (P2, ~M, proposed) First\n"
+        "  The agent also wanted this to wait for #1, T-099, but that is not possible.\n"
+        "- [ ] T-004 (P2, ~M, proposed, after T-001) Third\n"
+    )
+    assert "- (~S, after #2, T-001) Second" in Path(row.report_path or "").read_text()
+
+
 def test_preflight_problems(env: Env) -> None:
     pf = env.svc.preflight("demo", "T-001")
     assert pf.ok, pf.problems

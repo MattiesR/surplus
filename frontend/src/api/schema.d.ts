@@ -2347,6 +2347,11 @@ export interface components {
             size?: ("S" | "M" | "L") | null;
             /** Acceptance */
             acceptance?: string | null;
+            /**
+             * After
+             * @description Tasks this one waits for: "T-012", or "#2" for the second task of the same request
+             */
+            after?: string[];
         };
         /** NoteIn */
         NoteIn: {
@@ -3264,6 +3269,11 @@ export interface components {
              * @enum {string}
              */
             size: "S" | "M" | "L";
+            /**
+             * After
+             * @description Tasks it waits for: "T-012", or "#1" for the first suggestion
+             */
+            after?: string[];
         };
         /** SystemOut */
         SystemOut: {
@@ -3297,6 +3307,11 @@ export interface components {
             size?: ("S" | "M" | "L") | null;
             /** Acceptance */
             acceptance?: string | null;
+            /**
+             * After
+             * @description Tasks this one waits for: "T-012", or "#2" for the second task of the same request
+             */
+            after?: string[];
             /** Base Hash */
             base_hash: string;
         };
@@ -3318,6 +3333,21 @@ export interface components {
             flags: string[];
             /** Notes */
             notes: string[];
+            /**
+             * After
+             * @description Ids of the tasks this one depends on
+             */
+            after: string[];
+            /**
+             * Waits For
+             * @description Those of `after` that are not done, or still being worked on
+             */
+            waits_for: string[];
+            /**
+             * Waits For Review
+             * @description Those of `after` that an agent finished, but whose run waits for your merge or discard
+             */
+            waits_for_review: string[];
         };
         /** TaskPatch */
         TaskPatch: {
@@ -3337,6 +3367,11 @@ export interface components {
             proposed?: boolean | null;
             /** Blocked */
             blocked?: boolean | null;
+            /**
+             * After
+             * @description The ids of all tasks this one waits for
+             */
+            after?: string[] | null;
         };
         /** TasksAddedOut */
         TasksAddedOut: {

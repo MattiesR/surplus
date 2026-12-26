@@ -30,3 +30,18 @@ export function mergeOrder(all: string[], shown: string[]): string[] {
   const queue = [...shown];
   return all.map((id) => (moving.has(id) ? queue.shift()! : id));
 }
+
+/** The tasks `id` can wait for: all but itself and those that already wait for it, directly or through others. */
+export function canWaitFor(tasks: Task[], id: string | null): Task[] {
+  const circle = new Set(id ? [id] : []);
+  for (let before = -1; before !== circle.size; ) {
+    before = circle.size;
+    for (const t of tasks) if (t.after.some((a) => circle.has(a))) circle.add(t.id);
+  }
+  return tasks.filter((t) => !circle.has(t.id));
+}
+
+/** A title such as "After T-133 is merged: …" says that the task waits, but Surplus only looks at `after`. */
+export function titleSaysAfter(task: Pick<Task, "title" | "done" | "after">): boolean {
+  return !task.done && task.after.length === 0 && /^(once|when|after)\b.*\bmerged\b/i.test(task.title);
+}

@@ -702,9 +702,12 @@ class TelegramBot:
     async def _accept(
         self, api: TelegramApi, chat_id: int, project_id: str, task_id: str
     ) -> tuple[str, bool]:
+        after: list[str] = []
+
         def edit(doc: bl.Backlog) -> None:
             if not review.accept(doc, task_id):
                 raise ValueError(f"{task_id} is not a proposal any more")
+            after[:] = doc.get(task_id).after
 
         try:
             await asyncio.to_thread(self.projects.edit_backlog_latest, project_id, edit)
@@ -712,4 +715,5 @@ class TelegramBot:
             await self._send(api, chat_id, f"{task_id} not accepted: {exc}")
             return "Not accepted.", True
         log.info("telegram.accepted", project=project_id, task=task_id)
-        return f"Accepted {task_id}: agents may work on it now.", True
+        when = f"once {', '.join(after)} {'is' if len(after) == 1 else 'are'} finished" if after else "now"
+        return f"Accepted {task_id}: agents may work on it {when}.", True

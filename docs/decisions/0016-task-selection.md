@@ -1,6 +1,6 @@
 # 0016 — Task selection for automatic runs
 
-- Status: accepted · Date: 2026-11-26
+- Status: accepted · Date: 2026-11-26 · Extended by ADR 0060 (tasks that wait for other tasks)
 
 ## Context
 Plan §7.4: "answered questions that unblock a task first, then by project priority × goal order × task size

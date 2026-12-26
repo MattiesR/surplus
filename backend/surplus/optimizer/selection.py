@@ -2,7 +2,7 @@
 
 1. **Eligible:** the project is active and not over its fair share (below), the task is open, not proposed,
    not blocked, has no question waiting for the user, and no run of it is waiting for review (no second run
-   while the user has not looked at the first).
+   while the user has not looked at the first). Every task it depends on is finished and merged (ADR 0060).
 2. **Order:** tasks with a freshly answered question first (they were waiting for the user), then project
    priority (1 = most important), then task priority (P0 first), then backlog order (the user's ordering,
    which stands in for goal order: tasks do not reference goals).
@@ -40,6 +40,8 @@ class Candidate:
     answered: bool = False  # a question about this task was answered since its last run
     question_pending: bool = False  # a question about this task waits for the user
     awaiting_review: bool = False  # a run of this task waits for merge/discard
+    waits_for: tuple[str, ...] = ()  # tasks it depends on that are not done yet
+    waits_for_review: tuple[str, ...] = ()  # and those that are done, but whose run waits for merge/discard
     active: bool = True  # project status active, task open, not proposed, not blocked
 
 
@@ -80,10 +82,14 @@ def select_task(candidates: Sequence[Candidate], room: float, spend_7d: Mapping[
         name = f"{c.project_id}/{c.task_id}"
         if not c.active:
             continue  # not a candidate at all: done, proposed, blocked or a paused project
-        if c.question_pending:
+        if c.waits_for:  # first: an answer or a review would not let it start either
+            skipped.append((name, f"{AFTER_WHY}{', '.join(c.waits_for)}"))
+        elif c.question_pending:
             skipped.append((name, ANSWER_WHY))
         elif c.awaiting_review:
             skipped.append((name, REVIEW_WHY))
+        elif c.waits_for_review:
+            skipped.append((name, f"{AFTER_REVIEW_WHY}{', '.join(c.waits_for_review)}"))
         elif (mode := _fits(c, room)) is None:
             skipped.append((name, f"needs {SIZE_NEED.get(c.size, 15.0):.0f} pp, {room:.1f} available"))
         else:
@@ -132,17 +138,20 @@ def select_task(candidates: Sequence[Candidate], room: float, spend_7d: Mapping[
 
 REVIEW_WHY = "a run of it waits for your review"
 ANSWER_WHY = "waits for your answer to a question"
+AFTER_WHY = "waits until these tasks are done: "
+AFTER_REVIEW_WHY = "waits for your review of the runs on: "
 
 
 @dataclass(frozen=True)
 class Idle:
     """Why nothing could start, counted: what the user can do to give the agents work."""
 
-    review: int  # open tasks held back because a run of them waits for review
+    review: int  # open tasks held back because a run of them, or of a task they depend on, waits for review
     answer: int  # open tasks held back by a question
     too_large: int
     fair_share: int
     proposed: int  # tasks an agent proposed that the user has not accepted yet
+    after: int = 0  # open tasks that depend on a task that is not done
 
     @property
     def user_can_unblock(self) -> bool:
@@ -156,6 +165,9 @@ class Idle:
             f"{self.answer} {_tasks(self.answer)} {_wait(self.answer)} for an answer" if self.answer else "",
             f"{self.proposed} proposed {_tasks(self.proposed)} {_wait(self.proposed)} for you to accept them"
             if self.proposed
+            else "",
+            f"{self.after} {_tasks(self.after)} {_wait(self.after)} for other tasks to be done"
+            if self.after
             else "",
             f"{self.too_large} {_tasks(self.too_large)} too large for the room" if self.too_large else "",
             f"{self.fair_share} over the fair share" if self.fair_share else "",
@@ -175,9 +187,10 @@ def _wait(n: int) -> str:
 def idle(skipped: Sequence[tuple[str, str]], proposed: int) -> Idle:
     whys = [why for _, why in skipped]
     return Idle(
-        review=sum(w == REVIEW_WHY for w in whys),
+        review=sum(w == REVIEW_WHY or w.startswith(AFTER_REVIEW_WHY) for w in whys),
         answer=sum(w == ANSWER_WHY for w in whys),
         too_large=sum(w.startswith("needs ") for w in whys),
         fair_share=sum(w.startswith("over its fair share") for w in whys),
         proposed=proposed,
+        after=sum(w.startswith(AFTER_WHY) for w in whys),
     )

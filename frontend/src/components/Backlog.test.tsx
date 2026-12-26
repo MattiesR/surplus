@@ -15,6 +15,9 @@ const task = (id: string, done = false, flags: string[] = []): Task => ({
   acceptance: null,
   flags,
   notes: [],
+  after: [],
+  waits_for: [],
+  waits_for_review: [],
 });
 
 const PROJECT = {
@@ -132,6 +135,27 @@ describe("Backlog", () => {
     expect(labelled("Files for T-003: 0")).not.toBeNull();
     await show("done");
     expect(host.querySelector('[aria-label^="Files for"]')).toBeNull();
+  });
+
+  it("shows what a task waits for, and changes it", async () => {
+    const update = vi.spyOn(api, "updateTask").mockResolvedValue({ hash: "h2" });
+    const waiting = { ...task("T-004"), after: ["T-001", "T-002"], waits_for: ["T-001"], waits_for_review: ["T-002"] };
+    await show("todo", { ...PROJECT, backlog: [...PROJECT.backlog!.slice(0, 3), waiting] });
+    expect(host.textContent).toContain("Waits for T-001 (not done yet), T-002 (waits for your review)");
+    await act(async () => labelled("Choose what T-004 waits for")?.click());
+    const pick = labelled("Add a task that T-004 waits for") as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.value)).toEqual(["", "T-003"]);
+    await act(async () => {
+      pick.value = "T-003";
+      pick.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(update).toHaveBeenLastCalledWith("demo", "T-004", { base_hash: "h1", after: ["T-001", "T-002", "T-003"] });
+    await vi.waitFor(() => expect((labelled("Do not wait for T-001") as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => labelled("Do not wait for T-001")?.click());
+    expect(update).toHaveBeenLastCalledWith("demo", "T-004", { base_hash: "h1", after: ["T-002"] });
+    await act(async () => labelled("Choose what T-001 waits for")?.click());
+    const other = labelled("Add a task that T-001 waits for") as HTMLSelectElement;
+    expect([...other.options].map((o) => o.value)).not.toContain("T-004"); // that would be a circle
   });
 
   describe("several proposals at once", () => {
