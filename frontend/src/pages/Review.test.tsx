@@ -7,7 +7,7 @@ import { ReviewRunPage } from "./Review";
 const run = {
   id: 7, project_id: "demo", project_name: "Demo", task_id: "T-1", task_title: "Look around", ended_at: null, exit_reason: "completed",
   tests: "pass", commits: 0, base_branch: "main", can_continue: false, rating: null, summary: "Looked around.", done: [], not_done: [],
-  merging: false, fix_run_id: null, note: null,
+  media: [], merging: false, fix_run_id: null, note: null,
 } as ReviewRun;
 const idea = (task_id: string, title: string): Idea => ({ project_id: "demo", task_id, title, size: "S", why: "", run_id: 7 });
 
@@ -100,4 +100,9 @@ it("only sends while Claude is combining the run with newer work", async () => {
   fireEvent.click(button("Send 1 task"));
   await waitFor(() => expect(improve).toHaveBeenCalledOnce());
   expect(merge).not.toHaveBeenCalled();
+});
+
+it("shows the files of the run under its summary", async () => {
+  await show({ media: [{ file: "a.png", caption: "The new door", option: null }] });
+  expect(screen.getByAltText("The new door").getAttribute("src")).toBe("/api/runs/7/media/a.png");
 });

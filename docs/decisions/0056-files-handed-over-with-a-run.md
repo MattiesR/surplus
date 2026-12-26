@@ -29,8 +29,9 @@ tag and navigation were all blocked. Creating a WebRTC connection object is stil
 only what the agent, which had internet access itself, put there.
 
 ## Consequences
-- The dashboard does not show the files yet; the Markdown report links to them. `prompt.MEDIA_DIR` (ADR 0051) stays None until it
-  does, so agents still ask questions in text. Then set it to `container.MEDIA` and drop the last point of "Files to hand over".
+- The dashboard shows the files with their question, on the Review page and on the run page (T-137, `components/Media.tsx`).
+  `prompt.MEDIA_DIR` (ADR 0051) is still None, so agents still ask questions in text. To switch that on (T-162), set it to
+  `container.MEDIA` and drop the last point of "Files to hand over".
 - The page that shows HTML must use a frame, also for full screen. `<iframe sandbox="allow-scripts">` is enough; never add
   `allow-same-origin`.
 - The self-contained check on HTML helps the agent find mistakes; it does not see what scripts load. The CSP is the protection.

@@ -23,7 +23,7 @@ from surplus.db.models import RunRow
 from surplus.domain.events import Event, EventBus
 from surplus.projects import documents, repo
 from surplus.projects.service import ProjectService
-from surplus.runner.report import RunReport
+from surplus.runner.report import Media, RunReport
 from surplus.runner.service import run_name
 
 log = structlog.get_logger(__name__)
@@ -46,6 +46,7 @@ class PendingQuestion:
     options: tuple[str, ...]
     recommended: str | None
     asked_at: datetime
+    media: tuple[Media, ...] = ()
 
     @property
     def ref(self) -> str:
@@ -129,6 +130,7 @@ class Inbox:
                         options=tuple(q.options),
                         recommended=q.recommended,
                         asked_at=row.ended_at or row.updated_at,
+                        media=tuple(q.media),
                     )
                 )
         return out

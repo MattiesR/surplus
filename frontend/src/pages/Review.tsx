@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, type Idea, type Review, type ReviewRun } from "../api/client";
+import { MediaList } from "../components/Media";
 import { RateRun, RatingMark } from "../components/Rating";
 import { SpeakField } from "../components/SpeakField";
 import { since } from "../lib/format";
@@ -367,6 +368,7 @@ export function ReviewRunPage({ id }: { id: number }) {
           </button>
         )}
       </p>
+      <MediaList run={id} items={run.media ?? []} />
       <RateRun run={run} />
       <Points title="What changed" items={run.done} />
       <Points title="Not done" items={run.not_done} />
