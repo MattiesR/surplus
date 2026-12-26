@@ -139,7 +139,7 @@ Tests never use real quota: Claude is faked.
 - `docs/beta.md`: the guide for beta testers.
 - `IMPLEMENTATION_PLAN.md`: the build spec.
 - `docs/decisions/`: architecture decisions (ADRs).
-- `docs/changelog.md`: what changed, per phase.
+- `docs/changelog.md`: what changed, per phase. The newest changes wait in `docs/changelog.d/` until `make changelog` joins them.
 - `docs/design/themes/index.html`: a mockup of three possible themes; open it in a browser.
 - `docs/compliance.md`: how subscription tokens are handled.
 - `CLAUDE.md`: working notes for Claude Code.
