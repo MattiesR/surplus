@@ -18,7 +18,13 @@ window is open or not (ADR 0019).
 Option 2, the safest of the three: it adds nothing to install and keeps one UI.
 
 1. `surplus app` opens the window and `surplus app --install` adds `~/.local/share/applications/surplus.desktop`
-   with an icon (`StartupWMClass=Surplus`). `surplus install` adds the launcher too, and `uninstall` removes it.
+   with an icon. `surplus install` adds the launcher too, and `uninstall` removes it.
+   `StartupWMClass` is `chrome-127.0.0.1__auth-Default` (changed 2026-12-26, was `Surplus`): on Wayland, Chromium ignores
+   `--class` and names the window after the URL it opens, so the dock showed Chromium's icon. `--class` sets the same
+   name on X11. Changing the sign-in path `/auth` changes this name. Brave, Edge and Vivaldi may use another prefix on Wayland.
+   A snap browser (Ubuntu's Chromium) keeps its own icon: GNOME recognises a snap by its security label before it looks at
+   the name. A window with the system's WebKitGTK was tried and rejected: Ubuntu 24.04's AppArmor blocks its sandbox, and without
+   the sandbox it must not show the agents' HTML (ADR 0056).
 2. **No token on a command line.** On Linux, any local user can read a process's arguments (`ps`). So
    `surplus app` asks the running server for a **one-time sign-in code** with a bearer token in a header
    (`POST /api/auth/code`) and opens `/auth?code=…`. A code is valid for one sign-in within 60 s. Codes live
