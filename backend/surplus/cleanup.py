@@ -6,7 +6,7 @@ A folder goes only when Surplus knows the run it belongs to, the run is over, no
 
 Also deletes the clones of failed and cancelled runs, after `KEEP_CLONE` (ADR 0062). They may hold the only
 copy of unfinished work, so they do not go at once. A finished run loses its clone when it ends
-(`RunService._drive`).
+(`RunService._drive`). The packages installed in those clones, by far the largest part, go after an hour.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import re
 import shutil
 from collections.abc import Iterator
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import structlog
 
@@ -34,12 +35,26 @@ log = structlog.get_logger(__name__)
 
 KEEP = timedelta(days=90)  # after the run's last change: its end, your merge or discard, or your rating
 KEEP_CLONE = timedelta(days=7)
+KEEP_PACKAGES = timedelta(hours=1)  # the end of a run may still be at work in its clone
 EVERY = timedelta(hours=24)
 _FOLDER_RE = re.compile(r"r([1-9]\d{0,8})")
 
 
 def expired(row: RunRow, now: datetime, keep: timedelta = KEEP) -> bool:
     return row.state in TERMINAL and now - row.updated_at >= keep
+
+
+def delete_packages(clone: Path) -> int:
+    """Delete what `npm` and `uv` can install again; returns how many folders. Never through a link."""
+    found: list[Path] = []
+    for folder, names, _ in os.walk(clone):
+        here = Path(folder)
+        packages = [n for n in names if n == "node_modules" or (here / n / "pyvenv.cfg").is_file()]
+        found += [here / n for n in packages if not (here / n).is_symlink()]
+        names[:] = [n for n in names if n not in packages and n != ".git"]
+    for path in found:
+        shutil.rmtree(path, ignore_errors=True)
+    return len(found)
 
 
 class MediaCleanup:
@@ -71,6 +86,9 @@ class MediaCleanup:
             if clone.is_dir():
                 shutil.rmtree(clone, ignore_errors=True)
                 log.info("cleanup.clone_deleted", run=row.id, last_change=str(row.updated_at))
+        for row in self._expired(names, keep=KEEP_PACKAGES):
+            if n := delete_packages(self.runs.run_dir(row.id) / "repo"):
+                log.info("cleanup.packages_deleted", run=row.id, folders=n)
         for row in self._expired(names):
             # Merged and discarded runs lost this folder at once; failed and cancelled ones still have it.
             shutil.rmtree(self.runs.run_dir(row.id) / "media", ignore_errors=True)

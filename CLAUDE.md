@@ -101,7 +101,8 @@ are merged. `make changelog` joins the files into it, on `main` only.
   without their CSP, show HTML only in an `<iframe sandbox="allow-scripts">`, and keep `frame-src 'self'` on the dashboard page.
   The dashboard shows them only through `MediaList` (`components/Media.tsx`), in the Inbox, Review and run pages.
   Cleanup (ADR 0058, `cleanup.py`): deleted 90 days after a finished run's last change (`run.updated_at`), never while a question is open.
-- Run clones (ADR 0062): deleted when a run ends and its branch is in the project (`_Live.saved`); those of failed and cancelled runs after 7 days.
+- Run clones (ADR 0062): deleted when a run ends and its branch is in the project (`_Live.saved`); those of failed and cancelled runs after 7 days
+  (their installed packages in the next daily cleanup, `cleanup.delete_packages`).
 - Checker (ADR 0064, `RunService._check`, opt-in per project with `check_runs`): a second agent tries finished work while the run is `verifying`.
   `report.judge` sets the verdict, never the checker. `_Live.checking` lets `stop` reach it: without that, no hard stop would. Its commits are fetched
   only after it finished properly and the tests did not get worse. The prompt must not contain the first agent's report.
