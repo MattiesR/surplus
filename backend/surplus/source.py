@@ -1,4 +1,5 @@
-"""Whether the running server is older than its own source files (ADR 0053, ADR 0061).
+"""Whether the running server and the built pages are older than their own source files
+(ADR 0053, 0056, 0061).
 
 A running Python process keeps the code it started with. After a merge into Surplus's own repository, or any
 other change to these files, the new code only works after a restart.
@@ -6,6 +7,9 @@ other change to these files, the new code only works after a restart.
 Two comparisons, both by content and not by date or commit:
 - `changed`: the files on disk differ from what the server loaded, saved or half saved. Only worth a note.
 - `new_code`: the *committed* code differs. Agent runs wait for it, and Surplus may restart itself for it.
+
+The pages in `static/` are built from `frontend/`: a change there only works after `make build`
+(`BuiltPages`).
 """
 
 from __future__ import annotations
@@ -16,6 +20,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import TypeAdapter, ValidationError
+
 from surplus.runner import gitops
 
 PACKAGE = Path(__file__).resolve().parent
@@ -23,6 +29,11 @@ LOCKFILE = PACKAGE.parents[1] / "uv.lock"  # the service installs what it lists 
 # Read once by a running server; migrations are `*.py` too. `static/` is served from disk, so it is not here.
 LOADED = ("*.py", "*.j2")
 GIT_SECONDS = 20.0
+STATIC = PACKAGE / "static"
+FRONTEND = PACKAGE.parents[1] / "frontend"
+BUILT_FROM = "built-from.json"  # written by `frontend/build/builtFrom.ts`: file name → SHA-256
+NPM_LOCKFILE = "package-lock.json"
+_HASHES = TypeAdapter(dict[str, str])
 
 Files = Mapping[str, str]  # path below the repository → git's hash of the content
 
@@ -103,3 +114,36 @@ class RunningSource:
         if commit is None or commit in (self._started_at, self._loaded):
             return None
         return compare(self._loaded, self._started_at, commit, on_disk(self._package, self._lockfile))
+
+
+def _sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:  # removed, or a merge is replacing files right now
+        return None
+
+
+class BuiltPages:
+    """Compares the pages in `static/` with the files they were built from. The build itself lists those
+    files, so tests and other files that are not in the pages never count."""
+
+    def __init__(self, frontend: Path = FRONTEND, static: Path = STATIC) -> None:
+        self._frontend = frontend
+        self._static = static
+
+    def changed(self) -> set[str]:
+        """The files that differ from the built pages; empty without pages or without sources to compare."""
+        if not self._frontend.is_dir() or not (self._static / "index.html").is_file():
+            return set()
+        try:
+            built = _HASHES.validate_json((self._static / BUILT_FROM).read_bytes())
+        except (OSError, ValidationError):  # built before ADR 0056: everything counts as changed
+            built = {}
+        public = (p for p in (self._frontend / "public").rglob("*") if p.is_file())  # a new one counts too
+        names = {
+            *built,
+            "index.html",
+            NPM_LOCKFILE,
+            *(p.relative_to(self._frontend).as_posix() for p in public),
+        }
+        return {name for name in names if built.get(name) != _sha256(self._frontend / name)}
