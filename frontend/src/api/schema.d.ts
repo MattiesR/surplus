@@ -2978,6 +2978,11 @@ export interface components {
              */
             fix_run_id: number | null;
             /**
+             * Merge After
+             * @description The combined run to merge or discard before that starts
+             */
+            merge_after: number | null;
+            /**
              * Note
              * @description Why it is not merged yet, after such an attempt
              */

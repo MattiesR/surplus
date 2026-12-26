@@ -8107,6 +8107,18 @@
             "title": "Fix Run Id",
             "description": "The run that is doing that now; empty while it waits its turn"
           },
+          "merge_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge After",
+            "description": "The combined run to merge or discard before that starts"
+          },
           "note": {
             "anyOf": [
               {
@@ -8141,6 +8153,7 @@
           "media",
           "merging",
           "fix_run_id",
+          "merge_after",
           "note"
         ],
         "title": "ReviewRunOut"

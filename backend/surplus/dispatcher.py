@@ -246,6 +246,7 @@ class Dispatcher:
             if snap.meta is None or snap.backlog is None or snap.meta.status is not repo.ProjectStatus.ACTIVE:
                 continue
             working, to_review = unmerged.working(prow.id), unmerged.to_review(prow.id)
+            to_merge = tuple(sorted(unmerged.to_merge(prow.id)))
             for pos, item in enumerate(snap.backlog.items):
                 if item.done or item.proposed or "blocked" in item.flags:
                     continue
@@ -264,6 +265,7 @@ class Dispatcher:
                         awaiting_review=item.id in to_review,
                         waits_for=waits.open,
                         waits_for_review=waits.review,
+                        to_merge=to_merge,
                         question_pending=bool(q and q.pending),
                         answered=bool(
                             q
@@ -309,7 +311,11 @@ class Dispatcher:
                 (c.project_id, task_id)
                 for c in cands
                 if not c.waits_for and not c.question_pending
-                for task_id in ([c.task_id] if c.awaiting_review else c.waits_for_review)
+                for task_id in (
+                    [c.task_id]
+                    if c.awaiting_review
+                    else c.waits_for_review or (c.to_merge if c.project_full else ())
+                )
             }
             self._waiting = Waiting(
                 review=why.review,

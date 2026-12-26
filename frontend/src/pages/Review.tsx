@@ -65,7 +65,11 @@ function Tests({ run }: { run: ReviewRun }) {
 
 /** Newer work was in the way of the merge: what Claude is doing about it. */
 const mergeStatus = (r: ReviewRun) =>
-  r.fix_run_id ? "Claude is combining it with newer work" : "Waiting for Claude to combine it with newer work";
+  r.fix_run_id
+    ? "Claude is combining it with newer work"
+    : r.merge_after
+      ? `Waiting until r${r.merge_after} is merged or discarded: they change the same project, so they go one at a time`
+      : "Waiting for Claude to combine it with newer work";
 
 /** Suggestions to tick, and a box for your own words. */
 function Improve({ ideas, draft, onDraft, id, prompt }: { ideas: Idea[]; draft: Draft; onDraft: (d: Draft) => void; id: string; prompt: string }) {

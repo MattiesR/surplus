@@ -242,6 +242,13 @@ def merge_tree(repo: Path, ours: str, theirs: str, base: str | None = None) -> t
     return tree, files
 
 
+def merges_cleanly(repo: Path, target: str, branch: str) -> bool:
+    """Whether `branch` still goes into `target` without conflicts; False when either is gone."""
+    if not branch_exists(repo, target) or not branch_exists(repo, branch):
+        return False
+    return not merge_tree(repo, f"refs/heads/{target}", f"refs/heads/{branch}")[1]
+
+
 def _operation_in_progress(repo: Path) -> bool:
     marks = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
     return any((repo / git(repo, "rev-parse", "--git-path", m).strip()).exists() for m in marks)

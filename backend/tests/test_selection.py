@@ -71,6 +71,18 @@ def test_a_task_waits_for_the_tasks_it_depends_on() -> None:
     assert reason.startswith("waits until") and not idle([("a/T-002", reason)], 0).user_can_unblock
 
 
+def test_a_project_with_enough_unmerged_work_gets_no_more() -> None:
+    three = ("T-001", "T-002", "T-003")
+    full = cand(task="T-004", task_priority=0, answered=True, to_merge=three)
+    assert chosen([replace(full, to_merge=three[:2])]) == "a/T-004"
+    assert chosen([full, cand("b", "T-009", project_priority=5)]) == "b/T-009"  # other projects go on
+    sel = select_task([full], 50, {})
+    assert sel.skipped == (
+        ("a/T-004", "this project has enough work waiting for your review: T-001, T-002, T-003"),
+    )
+    assert sel.choice is None and idle(sel.skipped, 0).review == 1
+
+
 def test_size_fit_and_split_mode() -> None:
     small, medium, large = cand(task="T-1", size="S"), cand(task="T-2", size="M"), cand(task="T-3", size="L")
     unsized = cand(task="T-4", size=None)

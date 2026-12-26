@@ -472,6 +472,30 @@ async def test_a_task_starts_only_after_the_work_it_depends_on_is_merged(env: En
     await settle(env)
 
 
+async def test_a_project_with_three_unmerged_runs_waits_for_the_user(env: Env, paths: Paths) -> None:
+    d, _ = make(env, paths)
+    turn_on(env)
+    _, h = repo.ProjectFiles(env.folder).read(repo.DocName.BACKLOG)
+    for n in range(2, 6):
+        h = env.projects.add_task("demo", h, f"Task {n}", 1, bl.Size.S, None)
+    env.runtime.agents += [hello_agent() for _ in range(3)]
+    for _ in range(3):
+        await d.loop_tick()
+        await settle(env)
+    waiting = env.svc.unmerged().to_merge("demo")
+    assert waiting == {"T-001", "T-002", "T-003"}
+    await d.loop_tick()
+    assert env.svc.active_runs() == []
+    assert d.status.waiting is not None and d.status.waiting.review_runs == (1, 2, 3)
+    assert env.svc.preflight("demo", "T-004").ok  # the user may still start one
+
+    await env.svc.discard(1)
+    env.runtime.agents.append(hello_agent())
+    await d.loop_tick()
+    assert len(env.svc.active_runs()) == 1
+    await settle(env)
+
+
 async def test_a_run_replaced_by_its_combined_run_is_not_counted(
     env: Env, paths: Paths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
