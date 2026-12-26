@@ -92,6 +92,8 @@ def _outcome(run: RunFacts) -> str:
         return "open"
     if run.state == RunState.DONE.value and run.resolution in ("merged", "discarded"):
         return run.resolution
+    if run.resolution == "undone":  # merged, and then taken out again
+        return "discarded"
     return "failed"
 
 

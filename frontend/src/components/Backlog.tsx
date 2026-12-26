@@ -5,6 +5,7 @@ import { mergeOrder, split, titleSaysAfter, type View, VIEWS, viewOf } from "../
 import { Link } from "../lib/router";
 import { useUploads } from "../lib/uploads";
 import { DependencyPicker, WaitsFor } from "./Dependencies";
+import { Order } from "./Order";
 import { AttachButton, ReferenceFiles, useReferences } from "./References";
 import { RunNow } from "./Runs";
 
@@ -152,6 +153,18 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
           {error}
         </p>
       )}
+      {view === "todo" && project.held_by && project.held_by.length > 0 && (
+        <p className="text-sm">
+          <span aria-hidden style={{ color: "var(--status-warning)" }}>
+            ▲
+          </span>{" "}
+          Automatic runs start nothing new here: the work on {project.held_by.join(", ")} waits for you to merge or discard it.{" "}
+          <Link href="/review" className="underline">
+            Review
+          </Link>
+        </p>
+      )}
+      {view === "todo" && shown.length > 1 && <Order project={project} />}
       {view === "proposals" && shown.length > 0 && (
         <SelectionBar
           total={shown.length}
@@ -168,6 +181,7 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
           <TaskRow
             key={t.id}
             task={t}
+            next={t.id === project.next_task}
             first={i === 0}
             last={i === shown.length - 1}
             sortable={view === "todo"}
@@ -262,6 +276,8 @@ function SelectionBar(props: {
 
 function TaskRow(props: {
   task: Task;
+  /** What an automatic run would take next. */
+  next: boolean;
   first: boolean;
   last: boolean;
   /** Only the order of tasks waiting to run means something. */
@@ -321,6 +337,11 @@ function TaskRow(props: {
           {t.size && (
             <span className="rounded px-1 text-xs" style={{ background: "var(--surface-2)" }}>
               ~{t.size}
+            </span>
+          )}
+          {props.next && (
+            <span className="rounded px-1 text-xs" style={{ background: "var(--surface-2)" }} title="An automatic run takes this task next, when there is room for it">
+              next
             </span>
           )}
           {t.flags.map((f) => (

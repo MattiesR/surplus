@@ -43,10 +43,10 @@ from surplus.files import RefusedError
 from surplus.optimizer import control
 from surplus.predictor.spend import run_spend
 from surplus.projects import references, repo
-from surplus.projects.backlog import Backlog, BacklogItem, Size, resolve_ref
+from surplus.projects.backlog import Backlog, BacklogItem, Size, resolve_ref, same_work
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, ProjectService
-from surplus.runner import gitops, media, prompt, report
+from surplus.runner import auto_merge, gitops, media, prompt, report
 from surplus.runner.container import TOKEN_ENV, ContainerRuntime, RunContainerSpec, image_problem, instance_id
 from surplus.runner.guard import Limits, budget_pct, over_limit
 from surplus.runner.state import ACTIVE, ExitReason, Rating, RunState, Unmerged, recover, transition
@@ -151,18 +151,26 @@ def can_continue(row: RunRow) -> bool:
     )
 
 
-def _add_suggestions(doc: Backlog, suggestions: list[report.Suggestion]) -> None:
-    """Add an agent's suggestions as proposals, except those that are already there. A dependency that cannot
-    be kept becomes a note on the proposal, so the user sees it before accepting."""
+def can_undo(row: RunRow) -> bool:
+    """Whether Surplus knows the commit that merged this run."""
+    return row.state == RunState.DONE.value and row.resolution == "merged" and row.merge_sha is not None
 
-    def key(title: str) -> str:
-        return " ".join(title.lower().split())
 
-    known = {key(i.title): i.id for i in doc.items}
+def _add_suggestions(doc: Backlog, suggestions: list[report.Suggestion], limit: int | None) -> None:
+    """Add an agent's suggestions as proposals, except those that are already there, and at most `limit`. A
+    dependency that cannot be kept becomes a note on the proposal, so the user sees it before accepting."""
     new: list[tuple[BacklogItem, report.Suggestion]] = []
     ids: list[str] = []  # per suggestion, the task it became or already was
+    # The parts of a split task may look alike, and none may get lost: only the very same title counts there.
+    same = same_work if limit is not None else lambda a, b: a.lower().split() == b.lower().split()
     for sug in suggestions:
-        if (there := known.get(key(sug.title))) is None:
+        there = next((i.id for i in doc.items if same(i.title, sug.title)), None)
+        if there:
+            log.info("run.suggestion_known", title=sug.title, task=there)
+        if there is None and limit is not None and len(new) >= limit:
+            log.info("run.suggestion_left_out", title=sug.title)
+            there = ""  # what waits for it gets a note
+        if there is None:
             item = BacklogItem(
                 id=doc.next_id(), title=sug.title, priority=2, size=Size(sug.size), flags=["proposed"]
             )
@@ -658,9 +666,10 @@ class RunService:
                 run_id, state=S.CANCELLED, exit_reason=ExitReason.USER_STOP, ended_at=self.clock.now()
             )
 
-    async def merge(self, run_id: int, save_local: bool = False) -> RunRow:
+    async def merge(self, run_id: int, save_local: bool = False, by_itself: bool = False) -> RunRow:
         """Merge a run's branch. With `save_local`, the user's uncommitted changes in the same files are
-        committed first (only ever when the user said so)."""
+        committed first (only ever when the user said so). `by_itself` first asks whether that is safe, here
+        inside the lock: of two runs that end together, the second must see the first one's merge."""
         async with self._merge_lock:
             if self.restarting:
                 raise RunActionError("Surplus is restarting to use its new code; try again in a moment")
@@ -669,6 +678,8 @@ class RunService:
                 raise RunActionError("only a finished run with a branch can be merged")
             if not row.head_sha:
                 raise RunActionError("the run made no commits; discard it instead")
+            if by_itself and (why := await asyncio.to_thread(self._auto_merge_problem, row)):
+                raise RunActionError(why)
             folder = self.projects.folder(row.project_id)
             title = f"{row.task_id} {row.task_title or ''}".strip()
             msg = f"Merge {row.branch} (Surplus run {run_name(run_id)}: {title})"
@@ -684,11 +695,90 @@ class RunService:
             except gitops.GitError as exc:
                 raise RunActionError(str(exc)) from exc
             log.info("run.merged", run=run_id, branch=row.branch, sha=sha)
+            # Not when it was merged by hand before: `sha` is then just the newest commit.
+            if await asyncio.to_thread(gitops.merged_commit, folder, sha) == row.head_sha:
+                self._update(run_id, merge_sha=sha, auto_merged=by_itself)
             self._finish_feedback(run_id, "merged")
             # A run that solved conflicts contains the runs it was started for.
             for older in self._merge_ancestors(row):
                 if older.state == S.AWAITING_FEEDBACK.value:
                     self._finish_feedback(older.id, "merged")
+        return self.get(run_id)
+
+    # ------------------------------------------------------------------ merging by itself (ADR 0067)
+
+    def checked_runs(self) -> int:
+        """Runs a second agent has tried to the end, over all projects."""
+        with self.sm() as session:
+            stmt = select(func.count()).where(
+                func.json_extract(RunRow.check_json, "$.status") != "not_checked"
+            )
+            return session.scalar(stmt) or 0
+
+    async def _auto_merge(self, run_id: int) -> None:
+        """Merge a run that just finished when its project asks for that and nothing speaks against it."""
+        row = self.get(run_id)
+        meta = self.projects.snapshot(row.project_id).meta
+        if meta is None or not meta.auto_merge or row.mode != "work" or not row.head_sha:
+            return
+        try:
+            await self.merge(run_id, by_itself=True)
+            self._log(run_id, "surplus", "merged by Surplus: checked, tested and nothing in the way")
+        except RunActionError as exc:
+            log.info("run.not_auto_merged", run=run_id, reason=str(exc))
+            self._log(run_id, "surplus", f"not merged by itself: {exc}")
+
+    def _auto_merge_problem(self, row: RunRow) -> str | None:
+        folder = self.projects.folder(row.project_id)
+        if not (row.base_sha and row.base_branch and row.head_sha):
+            return "the project was on a detached HEAD"
+        tip = gitops.git(folder, "rev-parse", "--verify", f"refs/heads/{row.base_branch}", check=False)
+        rep = report.RunReport.model_validate_json(row.report_json) if row.report_json else None
+        return auto_merge.why_not(
+            auto_merge.Finished(
+                check=report.Check.model_validate_json(row.check_json).status if row.check_json else None,
+                tests=row.verified_tests,
+                questions=len(rep.questions) if rep else 1,
+                checked_runs=self.checked_runs(),
+                own_source=folder.resolve() == SOURCE_ROOT,
+                base_moved=tip.strip() != row.base_sha,
+                files=gitops.files_between(folder, row.base_sha, row.head_sha),
+            )
+        )
+
+    async def undo_merge(self, run_id: int) -> RunRow:
+        """Take a merged run out of the project again, with a new commit. Its task goes back to the proposals:
+        an agent must not start on it before the user has said what was wrong."""
+        async with self._merge_lock:
+            if self.restarting:
+                raise RunActionError("Surplus is restarting to use its new code; try again in a moment")
+            row = self.get(run_id)
+            if not can_undo(row) or not row.merge_sha or not row.base_branch:
+                raise RunActionError("only a run that Surplus merged can be undone")
+            folder = self.projects.folder(row.project_id)
+            title = f"{row.task_id} {row.task_title or ''}".strip()
+            msg = f"Undo the merge of {row.branch} (Surplus run {run_name(run_id)}: {title})"
+            try:
+                sha = await asyncio.to_thread(gitops.undo_merge, folder, row.merge_sha, row.base_branch, msg)
+            except gitops.GitError as exc:
+                raise RunActionError(f"Not undone: {exc}") from exc
+            log.info("run.undone", run=run_id, sha=sha, auto_merged=row.auto_merged)
+            self._update(run_id, resolution="undone")
+            for older in self._merge_ancestors(row):  # their work came in with this merge
+                if older.resolution == "merged" and older.merge_sha is None:
+                    self._update(older.id, resolution="undone")
+
+            def reopen(doc: Backlog) -> None:
+                with contextlib.suppress(KeyError):
+                    task = doc.get(row.task_id or "")
+                    task.done = False
+                    task.flags = [*(f for f in task.flags if f != "proposed"), "proposed"]
+                    task.notes.append(f"  The work of {run_name(run_id)} was merged and then undone.")
+
+            try:
+                await asyncio.to_thread(self.projects.edit_backlog_latest, row.project_id, reopen)
+            except (repo.ConflictError, InvalidDocumentError, ValueError) as exc:
+                log.warning("run.backlog_update_failed", project=row.project_id, error=str(exc))
         return self.get(run_id)
 
     # ------------------------------------------------------------------ conflicts (ADR 0037)
@@ -1083,7 +1173,8 @@ class RunService:
                 await asyncio.to_thread(shutil.rmtree, self.run_dir(run_id) / "repo", ignore_errors=True)
             self._tasks.pop(run_id, None)
             self._live.pop(run_id, None)
-            if self.get(run_id).mode == MERGE_MODE:
+            row = self.get(run_id)
+            if row.mode == MERGE_MODE:
                 self._ending.add(run_id)
                 try:
                     await self._fix_ended(run_id)
@@ -1091,6 +1182,15 @@ class RunService:
                     log.exception("run.fix_end_failed", run=run_id)
                 finally:
                     self._ending.discard(run_id)
+            elif row.state == S.AWAITING_FEEDBACK.value:
+                self._ending.add(run_id)
+                try:
+                    await self._auto_merge(run_id)
+                except Exception:
+                    log.exception("run.auto_merge_failed", run=run_id)
+                finally:
+                    self._ending.discard(run_id)
+                    self._publish_reported(run_id)
 
     async def _execute(self, run_id: int) -> str | None:
         row = self.get(run_id)
@@ -1162,6 +1262,7 @@ class RunService:
             feedback_format=snap.meta.feedback_format,
             media_dir=prompt.MEDIA_DIR,
             references=reference_files,
+            backlog=snap.backlog.items,
         )
         composed = compose()
         (rdir / "prompt.md").write_text(
@@ -1368,7 +1469,10 @@ class RunService:
             report_source=source,  # type: ignore[arg-type]
         )
         report_path = await asyncio.to_thread(self._write_report, folder, row, facts, rep, test_out, check)
-        await asyncio.to_thread(self._apply_to_backlog, row.project_id, task, rep, verified, bool(commits))
+        limit = None if row.mode == "split" else prompt.MAX_SUGGESTIONS  # a split task needs all its parts
+        await asyncio.to_thread(
+            self._apply_to_backlog, row.project_id, task, rep, verified, bool(commits), limit
+        )
         self._update(
             run_id,
             state=S.AWAITING_FEEDBACK,
@@ -1377,9 +1481,7 @@ class RunService:
             report_path=str(report_path),
             ended_at=ended,
         )
-        if not fixing:  # else `_fix_ended` reports, once it is clear whether the user is needed
-            self._publish_reported(run_id)
-        return container
+        return container  # `_drive` reports it, once it is clear whether the user is needed
 
     async def _run_tests(self, run_id: int, container: str, command: str) -> tuple[str, str]:
         self._log(run_id, "surplus", f"running tests: {command}")
@@ -1614,7 +1716,13 @@ class RunService:
         return path
 
     def _apply_to_backlog(
-        self, project_id: str, task: BacklogItem, rep: report.RunReport, verified: str, has_commits: bool
+        self,
+        project_id: str,
+        task: BacklogItem,
+        rep: report.RunReport,
+        verified: str,
+        has_commits: bool,
+        limit: int | None,
     ) -> None:
         """Tick the task off only if Surplus's own test run passed; add suggestions as `proposed` items."""
 
@@ -1622,7 +1730,7 @@ class RunService:
             if verified == "pass" and has_commits:
                 with contextlib.suppress(KeyError):
                     doc.get(task.id).done = True
-            _add_suggestions(doc, rep.next_suggestions)
+            _add_suggestions(doc, rep.next_suggestions, limit)
 
         try:
             self.projects.edit_backlog_latest(project_id, fn)

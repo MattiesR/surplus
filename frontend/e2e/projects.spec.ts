@@ -129,3 +129,25 @@ test("a broken backlog line is reported with its line number", async ({ page }) 
   appendFileSync(`${E2E}/projects/chart-maker/.surplus/backlog.md`, "- [ ] T-3 broken\n");
   await expect(page.getByRole("alert").filter({ hasText: "backlog.md" }).first()).toContainText("line");
 });
+
+test("the order of the tasks is suggested, and stored with one click", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const made = await page.request.get("/api/projects");
+  expect(made.ok()).toBe(true);
+  await page.goto("/projects/new");
+  await page.getByLabel("Project name").fill("Order Demo");
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page).toHaveURL(/\/projects\/order-demo$/);
+  const file = `${E2E}/projects/order-demo/.surplus/backlog.md`;
+  appendFileSync(file, "- [ ] T-001 (P2) Read the file\n- [ ] T-002 (P1) Draw a chart\n- [ ] T-003 (P2) Draw the chart of the file\n");
+  await page.goto("/projects/order-demo/backlog");
+  await page.getByRole("button", { name: "Suggest the order" }).click();
+  const found = page.getByRole("region", { name: "Suggested order" });
+  await expect(found).toContainText("It draws what T-001 reads.");
+  await expect(found).toContainText("Probably the same task twice");
+  expect(readFileSync(file, "utf8")).not.toContain("after T-001) Draw");
+  await page.getByRole("button", { name: "Use this link" }).click();
+  await expect(page.getByText("Saved: agents now follow this order.")).toBeVisible();
+  expect(readFileSync(file, "utf8")).toContain("- [ ] T-002 (P1, after T-001) Draw a chart\n");
+});

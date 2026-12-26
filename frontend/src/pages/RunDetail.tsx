@@ -6,7 +6,7 @@ import { MediaList } from "../components/Media";
 import { RateRun } from "../components/Rating";
 import { isActive, KeptGoing, RunStateBadge } from "../components/Runs";
 import { since } from "../lib/format";
-import { mergeRun } from "../lib/review";
+import { mergeRun, undoQuestion } from "../lib/review";
 import { Link, navigate } from "../lib/router";
 
 /** Called for every `run.log` SSE event: append to the cached log (if this run's log is loaded). */
@@ -260,7 +260,7 @@ export function RunDetailPage({ id }: { id: number }) {
   const [showDiff, setShowDiff] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const action = useMutation({
-    mutationFn: (a: "stop" | "cancel" | "merge" | "discard") => (a === "merge" ? mergeRun(id) : api.runAction(id, a)),
+    mutationFn: (a: "stop" | "cancel" | "merge" | "discard" | "undo") => (a === "merge" ? mergeRun(id) : api.runAction(id, a)),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["run", id] });
       void qc.invalidateQueries({ queryKey: ["runs"] });
@@ -309,6 +309,16 @@ export function RunDetailPage({ id }: { id: number }) {
                 </button>
               </>
             )}
+            {r.can_undo && (
+              <button
+                className="btn"
+                disabled={action.isPending}
+                title={`Take this work out of ${r.base_branch} again, with a new commit`}
+                onClick={() => confirm(undoQuestion(r.name)) && action.mutate("undo")}
+              >
+                Undo merge
+              </button>
+            )}
             {r.state === "awaiting_feedback" && (
               <>
                 <button
@@ -347,6 +357,7 @@ export function RunDetailPage({ id }: { id: number }) {
             Continued in <Link href={`/runs/${r.continued_by}`} className="underline">r{r.continued_by}</Link>.
           </p>
         )}
+        {r.auto_merged && r.resolution === "merged" && <p className="mt-1 text-xs muted">Merged by Surplus itself: checked, tested and nothing in the way.</p>}
         <KeptGoing run={r} />
         {r.state === "awaiting_feedback" && r.resolution === "merging" && (
           <p role="status" className="mt-1 text-sm">

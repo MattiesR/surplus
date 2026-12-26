@@ -356,3 +356,40 @@ def test_checking_runs_is_off_until_you_ask(client: TestClient) -> None:
         assert client.patch(f"{url}/settings", json=body).status_code == 200
     d = client.get(url).json()
     assert d["check_runs"] is False and "check_runs: false" in d["docs"]["project"]["content"]
+
+
+def test_the_order_is_a_suggestion_until_you_store_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _create(client)
+    url = "/api/projects/my-cool-idea"
+    tasks = [{"title": "Draw a chart"}, {"title": "Read the file"}]
+    assert client.post(f"{url}/backlog/tasks", json={"tasks": tasks}).status_code in (200, 201)
+    before = client.get(url).json()
+    assert before["next_task"] == "T-001" and before["held_by"] == []
+    asked: list[str] = []
+
+    async def ask(claude_bin: str, workdir: Path, question: str, model: str, timeout: float) -> str:
+        asked.append(question)
+        return '{"links": [{"task": "T-001", "after": "T-002", "why": "It draws the file."}]}'
+
+    monkeypatch.setattr("surplus.projects.assist.ask", ask)
+    r = client.post(f"{url}/backlog/order")
+    link = {"task": "T-001", "after": "T-002", "why": "It draws the file."}
+    assert r.json() == {"links": [link], "duplicates": []} and "T-002 (P2) Read the file" in asked[0]
+    assert client.get(url).json()["backlog"] == before["backlog"]
+
+    circle = {"links": [link, {"task": "T-002", "after": "T-001"}]}
+    assert client.post(f"{url}/backlog/links", json=circle).status_code == 422
+    assert client.get(url).json()["backlog"] == before["backlog"]  # all or none
+    assert client.post(f"{url}/backlog/links", json={"links": [link]}).status_code == 200
+    after = client.get(url).json()
+    assert after["backlog"][0]["after"] == ["T-002"] and after["next_task"] == "T-002"
+
+
+def test_an_unusable_order_is_an_error(client: TestClient) -> None:
+    _create(client)  # the fake CLI answers with goals: links and duplicates are then just empty
+    assert client.post("/api/projects/my-cool-idea/backlog/order").json() == {"links": [], "duplicates": []}
+    client.app.state.settings = Settings(claude_bin="/nonexistent/claude")  # type: ignore[attr-defined]
+    assert client.post("/api/projects/my-cool-idea/backlog/order").status_code == 502
+    assert client.post("/api/projects/nope/backlog/order").status_code == 404

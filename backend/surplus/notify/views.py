@@ -41,6 +41,7 @@ def run_view(projects: ProjectService, row: RunRow) -> tuple[msg.RunView, RunRep
         commits=row.commits,
         trigger=row.trigger,
         rating=as_rating(row.rating),
+        auto_merged=row.auto_merged and row.resolution == "merged",
         summary=summary,
         done=tuple(report.done) if report else (),
         not_done=tuple(report.not_done) if report else (),

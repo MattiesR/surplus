@@ -185,6 +185,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/backlog/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest Order
+         * @description Ask Claude which open tasks should wait for each other (ADR 0069). Changes nothing.
+         */
+        post: operations["suggest_order_api_projects__project_id__backlog_order_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/backlog/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Links
+         * @description Let tasks wait for others: all of these links or none.
+         */
+        post: operations["add_links_api_projects__project_id__backlog_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assist/acceptance": {
         parameters: {
             query?: never;
@@ -476,6 +516,26 @@ export interface paths {
         put?: never;
         /** Discard Run */
         post: operations["discard_run_api_runs__run_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Run
+         * @description Take a merged run out of the project again, with a new commit; its task becomes a proposal.
+         */
+        post: operations["undo_run_api_runs__run_id__undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1504,6 +1564,21 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** AutoMergedOut */
+        AutoMergedOut: {
+            /** Id */
+            id: number;
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Task Title */
+            task_title: string | null;
+            /** Summary */
+            summary: string;
+            /** Ended At */
+            ended_at: string | null;
+        };
         /** BacktestOut */
         BacktestOut: {
             /** Reports */
@@ -2111,6 +2186,18 @@ export interface components {
             /** Hash */
             hash: string;
         };
+        /** Duplicate */
+        Duplicate: {
+            /** Task */
+            task: string;
+            /** Same As */
+            same_as: string;
+            /**
+             * Why
+             * @default
+             */
+            why: string;
+        };
         /**
          * ExportFormat
          * @enum {string}
@@ -2315,6 +2402,36 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** Link */
+        Link: {
+            /** Task */
+            task: string;
+            /**
+             * After
+             * @description The task it should wait for
+             */
+            after: string;
+            /**
+             * Why
+             * @default
+             */
+            why: string;
+        };
+        /** LinkIn */
+        LinkIn: {
+            /** Task */
+            task: string;
+            /**
+             * After
+             * @description The task it should wait for
+             */
+            after: string;
+        };
+        /** LinksIn */
+        LinksIn: {
+            /** Links */
+            links: components["schemas"]["LinkIn"][];
+        };
         /** LogEntryOut */
         LogEntryOut: {
             /** Seq */
@@ -2432,6 +2549,13 @@ export interface components {
              * @description busy hours in the coming 7 days
              */
             busy_hours_next_week: number | null;
+        };
+        /** Order */
+        Order: {
+            /** Links */
+            links: components["schemas"]["Link"][];
+            /** Duplicates */
+            duplicates: components["schemas"]["Duplicate"][];
         };
         /** PairCodeOut */
         PairCodeOut: {
@@ -2667,6 +2791,33 @@ export interface components {
              * @default false
              */
             check_runs: boolean;
+            /**
+             * Auto Merge
+             * @default false
+             */
+            auto_merge: boolean;
+            /**
+             * Checked Runs
+             * @description Runs a second agent has checked, over all projects
+             * @default 0
+             */
+            checked_runs: number;
+            /**
+             * Auto Merge After
+             * @description Checked runs before it merges anything
+             * @default 20
+             */
+            auto_merge_after: number;
+            /**
+             * Next Task
+             * @description What an automatic run would take next here
+             */
+            next_task?: string | null;
+            /**
+             * Held By
+             * @description Tasks with unmerged work that keep automatic runs from starting
+             */
+            held_by?: string[];
             /** Description Md */
             description_md: string;
             /** Goals */
@@ -2913,6 +3064,11 @@ export interface components {
              */
             runs: components["schemas"]["ReviewRunOut"][];
             /**
+             * Auto Merged
+             * @description Merged by Surplus itself in the last 7 days, and not undone
+             */
+            auto_merged: components["schemas"]["AutoMergedOut"][];
+            /**
              * Ideas
              * @description Tasks agents proposed that you have not accepted
              */
@@ -3062,6 +3218,16 @@ export interface components {
              */
             can_continue: boolean;
             /**
+             * Auto Merged
+             * @description Surplus merged it by itself
+             */
+            auto_merged: boolean;
+            /**
+             * Can Undo
+             * @description Its merge can be taken out of the project again
+             */
+            can_undo: boolean;
+            /**
              * Rating
              * @description What you thought of it
              */
@@ -3180,6 +3346,16 @@ export interface components {
              */
             can_continue: boolean;
             /**
+             * Auto Merged
+             * @description Surplus merged it by itself
+             */
+            auto_merged: boolean;
+            /**
+             * Can Undo
+             * @description Its merge can be taken out of the project again
+             */
+            can_undo: boolean;
+            /**
              * Rating
              * @description What you thought of it
              */
@@ -3289,6 +3465,8 @@ export interface components {
             feedback_format?: ("automatic" | "text_only") | null;
             /** Check Runs */
             check_runs?: boolean | null;
+            /** Auto Merge */
+            auto_merge?: boolean | null;
             /** Reset */
             reset?: ("effort" | "max_turns" | "run_timeout_minutes" | "max_five_hour_pct" | "max_weekly_pct")[];
         };
@@ -4480,6 +4658,108 @@ export interface operations {
             };
         };
     };
+    suggest_order_api_projects__project_id__backlog_order_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+        };
+    };
+    add_links_api_projects__project_id__backlog_links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinksIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HashOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__projects__ErrorOut"];
+                };
+            };
+        };
+    };
     assist_acceptance_api_assist_acceptance_post: {
         parameters: {
             query?: never;
@@ -5396,6 +5676,55 @@ export interface operations {
         };
     };
     discard_run_api_runs__run_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["surplus__api__runs__ErrorOut"];
+                };
+            };
+        };
+    };
+    undo_run_api_runs__run_id__undo_post: {
         parameters: {
             query?: never;
             header?: never;

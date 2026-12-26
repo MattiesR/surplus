@@ -21,6 +21,8 @@ export type Run = S["RunOut"];
 export type Rating = NonNullable<Run["rating"]>;
 export type RunDetail = S["RunDetailOut"];
 export type RunLogEntry = S["LogEntryOut"];
+export type TaskOrder = S["Order"];
+export type AutoMerged = S["AutoMergedOut"];
 export type Check = S["Check"];
 export type RunReport = S["RunReport"];
 export type Preflight = S["PreflightOut"];
@@ -239,6 +241,9 @@ export const api = {
     request<{ hash: string }>(`/api/projects/${enc(id)}/backlog/reorder`, json("POST", { ids, base_hash })),
   decideProposals: (id: string, body: S["ProposalsIn"]) =>
     request<{ hash: string }>(`/api/projects/${enc(id)}/backlog/proposals`, json("POST", body)),
+  suggestOrder: (id: string) => request<TaskOrder>(`/api/projects/${enc(id)}/backlog/order`, { method: "POST" }),
+  addLinks: (id: string, links: S["LinkIn"][]) =>
+    request<{ hash: string }>(`/api/projects/${enc(id)}/backlog/links`, json("POST", { links })),
   assist: (name: string, description: string, goals: string[]) =>
     request<{ goals: GoalIn[] }>("/api/assist/acceptance", json("POST", { name, description, goals })),
   system: () => request<SystemInfo>("/api/system"),
@@ -305,6 +310,6 @@ export const api = {
     }),
   refreshCalendar: () => request<ForecastContext>("/api/forecast/calendar/refresh", { method: "POST" }),
   telegramTest: () => request<TelegramTest>("/api/telegram/test", { method: "POST" }),
-  runAction: (id: number, action: "stop" | "cancel" | "discard") => request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
+  runAction: (id: number, action: "stop" | "cancel" | "discard" | "undo") => request<Run>(`/api/runs/${id}/${action}`, { method: "POST" }),
   merge: (id: number, saveLocal = false) => request<Run>(`/api/runs/${id}/merge?save_local=${saveLocal}`, { method: "POST" }),
 };

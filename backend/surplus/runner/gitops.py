@@ -11,6 +11,7 @@ agent's clone runs inside the run container (see `service.py`). Bringing the age
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -90,6 +91,9 @@ def repo_state(repo: Path) -> RepoState:
     dirty = [e[3:] for e in status.split("\0") if len(e) > 3]
     dirty = [p for p in dirty if not p.startswith(".surplus/")]
     return RepoState(head, branch, dirty)
+
+
+_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def branch_exists(repo: Path, branch: str) -> bool:
@@ -193,7 +197,7 @@ def commits_between(repo: Path, base: str, branch: str) -> list[str]:
 
 
 def files_between(repo: Path, base: str, branch: str) -> list[str]:
-    ref = branch if branch.startswith("refs/") else f"refs/heads/{branch}"
+    ref = branch if branch.startswith("refs/") or _SHA.fullmatch(branch) else f"refs/heads/{branch}"
     out = git(repo, "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", f"{base}...{ref}")
     return [f for f in out.split("\0") if f]
 
@@ -324,6 +328,40 @@ def merge(repo: Path, branch: str, expected_branch: str | None, message: str) ->
             git(repo, "merge", "--abort", check=False)
         raise GitError(f"merge failed and was undone: {(proc.stdout + proc.stderr).strip()[-400:]}")
     return git(repo, "rev-parse", "HEAD").strip()
+
+
+def merged_commit(repo: Path, merge_sha: str) -> str | None:
+    """The commit that `merge_sha` brought in; None when it is not a merge of two."""
+    _, *parents = git(repo, "rev-list", "--parents", "--max-count=1", merge_sha).split()
+    return parents[1] if len(parents) == 2 else None
+
+
+def undo_merge(repo: Path, merge_sha: str, target: str, message: str) -> str:
+    """Take a merge out of `target` again with a new commit. History stays, and so does all newer work: when
+    that touches the same lines, nothing changes. Uncommitted work is left alone, as in `merge`."""
+    state = repo_state(repo)
+    if _operation_in_progress(repo):
+        raise GitError("the project is in the middle of a merge or rebase; finish or abort that first")
+    ours = f"refs/heads/{target}"
+    if not branch_exists(repo, target) or not is_ancestor(repo, merge_sha, ours):
+        raise GitError(f"that merge is not in {target}")
+    old = git(repo, "rev-parse", ours).strip()
+    tree, conflicts = merge_tree(repo, old, f"{merge_sha}^1", base=merge_sha)
+    if conflicts:
+        raise GitError(f"newer work on {target} builds on it, in {_names(conflicts)}")
+    if tree == git(repo, "rev-parse", f"{old}^{{tree}}").strip():
+        raise GitError(f"nothing of it is left in {target}")
+    new = git(repo, "commit-tree", tree, "-p", old, "-m", message).strip()
+    if state.branch != target:
+        if f"branch {ours}\n" in git(repo, "worktree", "list", "--porcelain"):
+            raise GitError(f"{target} is checked out in another worktree; undo it there")
+        git(repo, "update-ref", "-m", message, ours, new, old)
+        return new
+    if overlap := _local_overlap(repo, new, state.dirty_files):
+        raise LocalChangesError(overlap)
+    aside = ["--autostash"] if git(repo, "diff", "--cached", "--name-only") else []
+    git(repo, "merge", "--ff-only", "--quiet", *aside, new)
+    return new
 
 
 def begin_merge(clone: Path, sha: str, message: str) -> None:

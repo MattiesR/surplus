@@ -27,7 +27,7 @@ from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
 from surplus.runner import gitops, report
 from surplus.runner.container import MEDIA, TOKEN_ENV
-from surplus.runner.service import PreflightError, RunActionError, RunService
+from surplus.runner.service import PreflightError, RunActionError, RunService, _add_suggestions
 
 from conftest import T0
 
@@ -335,9 +335,27 @@ async def test_suggestions_can_wait_for_other_tasks(env: Env) -> None:
         "- [ ] T-002 (P2, ~S, proposed, after T-003, T-001) Second\n"
         "- [ ] T-003 (P2, ~M, proposed) First\n"
         "  The agent also wanted this to wait for #1, T-099, but that is not possible.\n"
-        "- [ ] T-004 (P2, ~M, proposed, after T-001) Third\n"
-    )
+    )  # and no third: two new ideas per run is what a user can read (ADR 0068)
     assert "- (~S, after #2, T-001) Second" in Path(row.report_path or "").read_text()
+
+
+def test_a_run_adds_two_new_ideas_but_a_split_task_keeps_every_part() -> None:
+    def titles(limit: int | None) -> list[str]:
+        doc = bl.parse(
+            "- [x] T-001 (P1) Set a test command for the project\n- [ ] T-002 (P1) Export, part 1\n"
+        )
+        names = ["Set the test command for the project", "Export, part 2", "Import", "Chart", "Report"]
+        _add_suggestions(doc, [report.Suggestion(title=n) for n in names], limit)
+        return [i.title for i in doc.items[2:]]
+
+    assert titles(2) == ["Export, part 2", "Import"]
+    assert titles(None) == [
+        "Set the test command for the project",
+        "Export, part 2",
+        "Import",
+        "Chart",
+        "Report",
+    ]
 
 
 def test_preflight_problems(env: Env) -> None:

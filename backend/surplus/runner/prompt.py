@@ -20,6 +20,8 @@ from surplus.runner.container import MEDIA, REFERENCES
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 MAX_DECISIONS = 15
+MAX_SUGGESTIONS = 2  # new ideas per run: more than the user can read is noise (ADR 0068)
+MAX_KNOWN_TASKS = 120
 MAX_RECENT_RUNS = 3
 MAX_REFERENCES = 30
 MAX_REFERENCE_NOTE = 300
@@ -180,9 +182,12 @@ def compose(
     media_dir: str | None = None,
     references: Sequence[Reference] = (),
     check: CheckInput | None = None,
+    backlog: Sequence[BacklogItem] = (),
 ) -> RunPrompt:
     """`recent_runs` is [(filename, markdown)] newest first; `references` may hold files of other tasks."""
+    others = [i.title for i in backlog if not i.done and i.id != task.id]
     prompt = _env.get_template("run.md.j2").render(
+        known_tasks=[" ".join(t.split())[:120] for t in others[-MAX_KNOWN_TASKS:]],
         name=name,
         description=description.strip() or "(no description)",
         goals=goals,
@@ -209,6 +214,8 @@ def compose(
         branch=branch,
         task_id=task.id,
         test_command=test_command,
+        suggest_tests=not any("test command" in t.lower() for t in [task.title, *others]),
+        max_suggestions=None if split else MAX_SUGGESTIONS,
         max_turns=max_turns,
         feedback_format=feedback_format,
         media_dir=media_dir,

@@ -250,6 +250,15 @@ class Backlog:
         return text + "\n" if self.final_newline else text
 
 
+def same_work(a: str, b: str) -> bool:
+    """Whether two titles name the same task in nearly the same words. "Part 1" and "Part 2" never do."""
+    one, two = (set(re.findall(r"[a-z0-9]+", t.lower())) for t in (a, b))
+    numbers = [{w for w in words if any(c.isdigit() for c in w)} for words in (one, two)]
+    if all(numbers) and numbers[0] != numbers[1]:
+        return False
+    return len(one & two) >= 0.75 * len(one | two) if one | two else a == b
+
+
 def resolve_ref(ref: str, new_ids: list[str]) -> str:
     """The id behind what a new task says it waits for: "#2" is the second task of the same list."""
     if not ref.startswith("#"):

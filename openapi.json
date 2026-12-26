@@ -906,6 +906,136 @@
         }
       }
     },
+    "/api/projects/{project_id}/backlog/order": {
+      "post": {
+        "summary": "Suggest Order",
+        "description": "Ask Claude which open tasks should wait for each other (ADR 0069). Changes nothing.",
+        "operationId": "suggest_order_api_projects__project_id__backlog_order_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        }
+      }
+    },
+    "/api/projects/{project_id}/backlog/links": {
+      "post": {
+        "summary": "Add Links",
+        "description": "Let tasks wait for others: all of these links or none.",
+        "operationId": "add_links_api_projects__project_id__backlog_links_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinksIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HashOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__projects__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/api/assist/acceptance": {
       "post": {
         "summary": "Assist Acceptance",
@@ -2242,6 +2372,69 @@
         ],
         "summary": "Discard Run",
         "operationId": "discard_run_api_runs__run_id__discard_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/surplus__api__runs__ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/undo": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Undo Run",
+        "description": "Take a merged run out of the project again, with a new commit; its task becomes a proposal.",
+        "operationId": "undo_run_api_runs__run_id__undo_post",
         "parameters": [
           {
             "name": "run_id",
@@ -4426,6 +4619,59 @@
         ],
         "title": "AutoIn"
       },
+      "AutoMergedOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "project_name": {
+            "type": "string",
+            "title": "Project Name"
+          },
+          "task_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Title"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "project_name",
+          "task_title",
+          "summary",
+          "ended_at"
+        ],
+        "title": "AutoMergedOut"
+      },
       "BacktestOut": {
         "properties": {
           "reports": {
@@ -5947,6 +6193,29 @@
         ],
         "title": "DocOut"
       },
+      "Duplicate": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "title": "Task"
+          },
+          "same_as": {
+            "type": "string",
+            "title": "Same As"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "task",
+          "same_as"
+        ],
+        "title": "Duplicate"
+      },
       "ExportFormat": {
         "type": "string",
         "enum": [
@@ -6419,6 +6688,69 @@
         ],
         "title": "LimitsOut"
       },
+      "Link": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "title": "Task"
+          },
+          "after": {
+            "type": "string",
+            "title": "After",
+            "description": "The task it should wait for"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "task",
+          "after"
+        ],
+        "title": "Link"
+      },
+      "LinkIn": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Task"
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "After",
+            "description": "The task it should wait for"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task",
+          "after"
+        ],
+        "title": "LinkIn"
+      },
+      "LinksIn": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkIn"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Links"
+          }
+        },
+        "type": "object",
+        "required": [
+          "links"
+        ],
+        "title": "LinksIn"
+      },
       "LogEntryOut": {
         "properties": {
           "seq": {
@@ -6687,6 +7019,30 @@
         ],
         "title": "OnDemandCalendarOut",
         "description": "The calendar that is fetched only when the user asks. `CalendarOut` is the hourly one (ADR 0048)."
+      },
+      "Order": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/Duplicate"
+            },
+            "type": "array",
+            "title": "Duplicates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "links",
+          "duplicates"
+        ],
+        "title": "Order"
       },
       "PairCodeOut": {
         "properties": {
@@ -7318,6 +7674,43 @@
             "title": "Check Runs",
             "default": false
           },
+          "auto_merge": {
+            "type": "boolean",
+            "title": "Auto Merge",
+            "default": false
+          },
+          "checked_runs": {
+            "type": "integer",
+            "title": "Checked Runs",
+            "description": "Runs a second agent has checked, over all projects",
+            "default": 0
+          },
+          "auto_merge_after": {
+            "type": "integer",
+            "title": "Auto Merge After",
+            "description": "Checked runs before it merges anything",
+            "default": 20
+          },
+          "next_task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Task",
+            "description": "What an automatic run would take next here"
+          },
+          "held_by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Held By",
+            "description": "Tasks with unmerged work that keep automatic runs from starting"
+          },
           "description_md": {
             "type": "string",
             "title": "Description Md"
@@ -7913,6 +8306,14 @@
             "title": "Runs",
             "description": "Waiting for you to merge or discard; newest first"
           },
+          "auto_merged": {
+            "items": {
+              "$ref": "#/components/schemas/AutoMergedOut"
+            },
+            "type": "array",
+            "title": "Auto Merged",
+            "description": "Merged by Surplus itself in the last 7 days, and not undone"
+          },
           "ideas": {
             "items": {
               "$ref": "#/components/schemas/IdeaOut"
@@ -7926,6 +8327,7 @@
         "required": [
           "projects",
           "runs",
+          "auto_merged",
           "ideas"
         ],
         "title": "ReviewOut"
@@ -8396,6 +8798,16 @@
             "title": "Can Continue",
             "description": "Stopped by its cap, turns or time; the user may let it continue"
           },
+          "auto_merged": {
+            "type": "boolean",
+            "title": "Auto Merged",
+            "description": "Surplus merged it by itself"
+          },
+          "can_undo": {
+            "type": "boolean",
+            "title": "Can Undo",
+            "description": "Its merge can be taken out of the project again"
+          },
           "rating": {
             "anyOf": [
               {
@@ -8533,6 +8945,8 @@
           "trigger",
           "mode",
           "can_continue",
+          "auto_merged",
+          "can_undo",
           "rating",
           "kept_going_at",
           "created_at",
@@ -8852,6 +9266,16 @@
             "title": "Can Continue",
             "description": "Stopped by its cap, turns or time; the user may let it continue"
           },
+          "auto_merged": {
+            "type": "boolean",
+            "title": "Auto Merged",
+            "description": "Surplus merged it by itself"
+          },
+          "can_undo": {
+            "type": "boolean",
+            "title": "Can Undo",
+            "description": "Its merge can be taken out of the project again"
+          },
           "rating": {
             "anyOf": [
               {
@@ -8941,6 +9365,8 @@
           "trigger",
           "mode",
           "can_continue",
+          "auto_merged",
+          "can_undo",
           "rating",
           "kept_going_at",
           "created_at",
@@ -9296,6 +9722,17 @@
               }
             ],
             "title": "Check Runs"
+          },
+          "auto_merge": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Merge"
           },
           "reset": {
             "items": {

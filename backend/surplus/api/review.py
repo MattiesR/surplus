@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
@@ -15,7 +15,7 @@ from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.service import NotFoundError, ProjectService
 from surplus.runner.report import Check, Media, RunReport
-from surplus.runner.service import MERGING, RunService, can_continue
+from surplus.runner.service import MERGING, RunService, can_continue, can_undo
 from surplus.runner.state import Rating, RunState, as_rating
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -63,9 +63,21 @@ class ReviewProjectOut(BaseModel):
     name: str
 
 
+class AutoMergedOut(BaseModel):
+    id: int
+    project_id: str
+    project_name: str
+    task_title: str | None
+    summary: str
+    ended_at: datetime | None
+
+
 class ReviewOut(BaseModel):
     projects: list[ReviewProjectOut]
     runs: list[ReviewRunOut] = Field(description="Waiting for you to merge or discard; newest first")
+    auto_merged: list[AutoMergedOut] = Field(
+        description="Merged by Surplus itself in the last 7 days, and not undone"
+    )
     ideas: list[IdeaOut] = Field(description="Tasks agents proposed that you have not accepted")
 
 
@@ -95,10 +107,23 @@ def get_review(request: Request) -> ReviewOut:
     names = {r.id: r.name or r.id for r in request.app.state.registry.rows(include_missing=False)}
     reasons: dict[tuple[str, str], tuple[int, str]] = {}
     waiting: list[ReviewRunOut] = []
+    auto_merged: list[AutoMergedOut] = []
+    since = runs.clock.now() - timedelta(days=7)
     for row in runs.list_runs(limit=MAX_RUNS):
         rep = _report(row)
         for s in rep.next_suggestions if rep else []:
             reasons.setdefault((row.project_id, _key(s.title)), (row.id, s.why))
+        if row.auto_merged and can_undo(row) and row.updated_at >= since:
+            auto_merged.append(
+                AutoMergedOut(
+                    id=row.id,
+                    project_id=row.project_id,
+                    project_name=names.get(row.project_id, row.project_id),
+                    task_title=row.task_title,
+                    summary=rep.summary if rep else "",
+                    ended_at=row.ended_at,
+                )
+            )
         if row.state != RunState.AWAITING_FEEDBACK.value:
             continue
         fix = runs.fix_of(row.id)
@@ -138,7 +163,10 @@ def get_review(request: Request) -> ReviewOut:
             )
         )
     return ReviewOut(
-        projects=[ReviewProjectOut(id=i, name=n) for i, n in names.items()], runs=waiting, ideas=ideas
+        projects=[ReviewProjectOut(id=i, name=n) for i, n in names.items()],
+        runs=waiting,
+        auto_merged=auto_merged,
+        ideas=ideas,
     )
 
 

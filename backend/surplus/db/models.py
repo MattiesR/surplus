@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     TypeDecorator,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -182,7 +183,7 @@ class RunRow(Base):
     report_path: Mapped[str | None] = mapped_column(String, nullable=True)
     resolution: Mapped[str | None] = mapped_column(
         String, nullable=True
-    )  # merged|discarded|continued; "merging" while the user's Merge waits for an agent (ADR 0037)
+    )  # merged|discarded|continued|undone; "merging" while the user's Merge waits for an agent (ADR 0037)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_dirty: Mapped[bool] = mapped_column(Boolean, default=False)
     # Limits this run was started with (project overrides or global defaults; ADR 0008).
@@ -203,6 +204,9 @@ class RunRow(Base):
     kept_going_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     # What a second agent found when it tried the work (`report.Check`, ADR 0064); None: not asked to.
     check_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The merge commit, so that it can be undone; and whether Surplus merged by itself (ADR 0067).
+    merge_sha: Mapped[str | None] = mapped_column(String, nullable=True)
+    auto_merged: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

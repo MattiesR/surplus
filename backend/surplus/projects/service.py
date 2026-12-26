@@ -268,6 +268,18 @@ class ProjectService:
             self.add_decisions(project_id, decided, ", ".join(ids))
         return ids
 
+    def add_links(self, project_id: str, links: Sequence[tuple[str, str]]) -> str:
+        """Let tasks wait for others, all or none: (task, the task it waits for)."""
+
+        def fn(doc: bl.Backlog) -> None:
+            for task_id, first in links:
+                item = doc.get(task_id)
+                if first not in item.after:
+                    item.after.append(first)
+                item.validate()
+
+        return self.edit_backlog_latest(project_id, fn)
+
     def update_task(self, project_id: str, task_id: str, base_hash: str, **fields: object) -> str:
         def fn(doc: bl.Backlog) -> None:
             item = doc.get(task_id)

@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api, type Idea, type Review, type ReviewRun } from "../api/client";
+import { api, type AutoMerged, type Idea, type Review, type ReviewRun } from "../api/client";
 import { CheckMark, CheckResult } from "../components/Check";
 import { MediaList } from "../components/Media";
 import { RateRun, RatingMark } from "../components/Rating";
 import { SpeakField } from "../components/SpeakField";
 import { since } from "../lib/format";
-import { brief, byProject, type Draft, mergeRun, nextId, useDraft } from "../lib/review";
+import { brief, byProject, type Draft, mergeRun, nextId, undoQuestion, useDraft } from "../lib/review";
 import { Link, navigate } from "../lib/router";
 import { QuestionCard } from "./Inbox";
 
@@ -225,9 +225,53 @@ export function ReviewPage() {
               );
             })}
           </ul>
+          <MergedByItself runs={mine(d.auto_merged)} />
         </>
       )}
     </div>
+  );
+}
+
+/** What Surplus merged without asking (ADR 0067), with the way back. */
+function MergedByItself({ runs }: { runs: AutoMerged[] }) {
+  const qc = useQueryClient();
+  const undo = useMutation({
+    mutationFn: (id: number) => api.runAction(id, "undo"),
+    onSettled: () => {
+      for (const key of ["review", "runs", "run", "projects", "project"]) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+  if (runs.length === 0 && !undo.error) return null;
+  return (
+    <section aria-label="Merged by itself" className="space-y-2">
+      <h2 className="text-sm font-medium">Merged by itself this week</h2>
+      <Problem error={undo.error} />
+      <ul className="card divide-y">
+        {runs.map((r) => (
+          <li key={r.id} className="flex items-start gap-3 p-3 text-sm" style={{ borderColor: "var(--border)" }}>
+            <div className="min-w-0 flex-1">
+              <Link href={`/runs/${r.id}`} className="font-medium">
+                {r.task_title ?? `Run ${r.id}`}
+              </Link>
+              <span className="block text-xs muted">
+                {r.project_name}
+                {r.ended_at ? ` · ${since(r.ended_at)}` : ""}
+              </span>
+              <span className="block muted">{brief(r.summary, 130)}</span>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              aria-label={`Undo r${r.id}`}
+              disabled={undo.isPending}
+              onClick={() => confirm(undoQuestion(`r${r.id}`)) && undo.mutate(r.id)}
+            >
+              Undo
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

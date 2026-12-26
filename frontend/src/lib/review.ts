@@ -66,3 +66,6 @@ export function useDraft(key: string): [Draft, (d: Draft) => void] {
   );
   return [draft, save];
 }
+
+export const undoQuestion = (name: string) =>
+  `Undo the merge of ${name}? Its work is taken out with a new commit, and its task goes back to your proposals.`;

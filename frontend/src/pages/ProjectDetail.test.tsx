@@ -21,6 +21,11 @@ const PROJECT: ProjectDetail = {
   test_command: null,
   feedback_format: "automatic",
   check_runs: false,
+  auto_merge: false,
+  checked_runs: 3,
+  auto_merge_after: 20,
+  next_task: null,
+  held_by: [],
   description_md: "",
   goals: [],
   backlog: [],
@@ -54,6 +59,17 @@ describe("project settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]).toEqual(["demo", expect.objectContaining({ base_hash: "h1", feedback_format: "text_only" })]);
+  });
+
+  it("says what merging by itself still needs", async () => {
+    const { save } = await showSettings(PROJECT);
+    expect(document.body.textContent).toContain("It starts after 20 checked runs; there are 3 now.");
+    expect(document.body.textContent).not.toContain("Nothing is merged yet");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Merge safe work without asking me" }));
+    expect(document.body.textContent).toContain("this also needs the second agent and a test command");
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0]![1]).toMatchObject({ auto_merge: true, check_runs: false });
   });
 
   it("asks for a second agent only when you tick it", async () => {
