@@ -59,6 +59,7 @@ INGEST_EVERY_SECONDS = 30
 # The checker (ADR 0064): one round per run, inside the run's own hard stops.
 CHECK_MODEL = "sonnet"
 CHECK_MAX_TURNS = 30
+MIN_FREE_GB = 5  # one run can take 1 GB, and a full disk also breaks the database and the logs
 CHECK_TIMEOUT_MINUTES = 15
 # Inside the container, git must not run the agent's hooks or fsmonitor (they would hang or mislead).
 IN_CONTAINER_GIT = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
@@ -430,6 +431,9 @@ class RunService:
         problems: list[str] = []
         if new_code := self.new_code():
             problems.append(new_code)
+        free = shutil.disk_usage(self.paths.data_dir).free / 1e9
+        if free < MIN_FREE_GB:
+            problems.append(f"the disk is almost full ({free:.1f} GB left; a run needs {MIN_FREE_GB} GB)")
         with self.sm() as session:
             pause = control.get_pause(session, self.clock.now())
         if pause is not None:
@@ -815,7 +819,16 @@ class RunService:
             stmt = select(RunRow).where(RunRow.mode == MERGE_MODE, RunRow.state.in_(open_states))
             rows = list(session.scalars(stmt.order_by(RunRow.id.desc())))
             session.expunge_all()
-        return next((r for r in rows if any(a.id == run_id for a in self._merge_ancestors(r))), None)
+            # All links at once: the Review page asks this for every run, and a query per ancestor was slow.
+            links = select(RunRow.id, RunRow.parent_run_id).where(RunRow.mode == MERGE_MODE)
+            made_for = {child: parent for child, parent in session.execute(links)}
+        for r in rows:
+            at: int | None = r.id
+            while at is not None:
+                at = made_for.get(at)
+                if at == run_id:
+                    return r
+        return None
 
     def _comes_first(self, row: RunRow) -> int | None:
         """The run that must be merged or discarded before an agent combines `row` with newer work (ADR 0066):
@@ -1114,7 +1127,9 @@ class RunService:
         self._write_entry(run_id, LogEntry(self.clock.now(), kind, text, is_error))  # type: ignore[arg-type]
 
     def _write_entry(self, run_id: int, entry: LogEntry) -> None:
-        live = self._live.setdefault(run_id, _Live())
+        live = self._live.get(run_id)
+        if live is None:  # the run is over: go on counting, because the page skips a number it already has
+            live = _Live(seq=max((e.get("seq", 0) for e in self.log_entries(run_id)), default=0))
         live.seq += 1
         data = {"seq": live.seq, **entry.to_json()}
         path = self.run_dir(run_id) / "log.jsonl"

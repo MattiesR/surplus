@@ -367,3 +367,4 @@ async def test_circuit_breaker_pauses_the_project_after_three_failures(env: Env,
     env.projects.update_settings("demo", {"status": "active"}, h)
     await d.tick()
     assert env.projects.snapshot("demo").meta.status is repo.ProjectStatus.ACTIVE  # type: ignore[union-attr]
+    assert d.status.tripped == []  # and the dashboard stops asking for it
