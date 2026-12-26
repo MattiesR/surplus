@@ -30,8 +30,7 @@ only what the agent, which had internet access itself, put there.
 
 ## Consequences
 - The dashboard shows the files with their question, on the Review page and on the run page (T-137, `components/Media.tsx`).
-  `prompt.MEDIA_DIR` (ADR 0051) is still None, so agents still ask questions in text. To switch that on (T-162), set it to
-  `container.MEDIA` and drop the last point of "Files to hand over".
+  `prompt.MEDIA_DIR` (ADR 0051) points agents to the same folder for the visuals of a question (T-162).
 - The page that shows HTML must use a frame, also for full screen. `<iframe sandbox="allow-scripts">` is enough; never add
   `allow-same-origin`.
 - The self-contained check on HTML helps the agent find mistakes; it does not see what scripts load. The CSP is the protection.
