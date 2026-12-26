@@ -77,7 +77,9 @@ def test_desktop_entry() -> None:
     text = desktop.render_desktop_entry(Path("/opt/s p/bin/surplus"))
     assert text.startswith("[Desktop Entry]")
     assert "Exec='/opt/s p/bin/surplus' app\n" in text
-    assert "StartupWMClass=Surplus" in text and "Icon=surplus" in text and "Terminal=false" in text
+    # The name Chromium itself gives a window for http://127.0.0.1:<port>/auth on Wayland (seen in its protocol log).
+    assert "StartupWMClass=chrome-127.0.0.1__auth-Default\n" in text
+    assert "Icon=surplus" in text and "Terminal=false" in text
     assert "--port 9000" in desktop.render_desktop_entry(Path("/x/surplus"), 9000)
 
 
@@ -120,7 +122,7 @@ def test_profile_dir_and_command(tmp_path: Path) -> None:
     assert desktop.profile_dir(plain, {"XDG_DATA_HOME": str(tmp_path)}) == tmp_path / "surplus/app-profile"
     cmd = desktop.browser_command(plain, f"{BASE}/auth?code=abc", tmp_path / "p")
     assert cmd[0] == "/usr/bin/google-chrome" and f"--app={BASE}/auth?code=abc" in cmd
-    assert f"--user-data-dir={tmp_path / 'p'}" in cmd and "--class=Surplus" in cmd
+    assert f"--user-data-dir={tmp_path / 'p'}" in cmd and "--class=chrome-127.0.0.1__auth-Default" in cmd
 
 
 # --- window placement ------------------------------------------------------------------------------------

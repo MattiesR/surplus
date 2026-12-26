@@ -26,7 +26,10 @@ import httpx
 
 ICON = Path(__file__).resolve().parent / "icon.svg"
 DESKTOP_FILE = "surplus.desktop"
-WM_CLASS = "Surplus"
+# On Wayland, Chromium ignores --class and names an app window after its URL's host and path, here /auth.
+# The launcher must carry that same name, or the dock shows the browser's icon; on X11, --class sets it.
+# A snap browser keeps its own icon anyway: GNOME recognises a snap before it looks at the name.
+WM_CLASS = "chrome-127.0.0.1__auth-Default"
 CANDIDATES = (
     "google-chrome-stable",
     "google-chrome",
