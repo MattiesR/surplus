@@ -2831,6 +2831,26 @@ export interface components {
              * @description agent runs a restart would end early
              */
             active_runs: number;
+            /**
+             * Blocks Runs
+             * @description committed code changed: no agent run starts before the restart
+             */
+            blocks_runs: boolean;
+            /**
+             * Automatic
+             * @description Surplus restarts by itself once `waiting_for` is empty (ADR 0061)
+             */
+            automatic: boolean;
+            /**
+             * Waiting For
+             * @description what is still working, for example "an agent run"
+             */
+            waiting_for: string[];
+            /**
+             * Problem
+             * @description why Surplus does not restart by itself, though it would
+             */
+            problem: string | null;
         };
         /** ReviewOut */
         ReviewOut: {

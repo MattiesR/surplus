@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -64,6 +63,7 @@ from surplus.preferences import get_phone_host
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import ProjectService
 from surplus.projects.watcher import ProjectWatcher
+from surplus.restart import SelfRestart
 from surplus.runner.container import ContainerRuntime, PodmanRuntime
 from surplus.runner.media import DASHBOARD_CSP
 from surplus.runner.service import RunService
@@ -121,6 +121,10 @@ class SourceOut(BaseModel):
 class RestartOut(BaseModel):
     service: bool = Field(description="True → runs as the systemd user service, so systemctl can restart it")
     active_runs: int = Field(description="agent runs a restart would end early")
+    blocks_runs: bool = Field(description="committed code changed: no agent run starts before the restart")
+    automatic: bool = Field(description="Surplus restarts by itself once `waiting_for` is empty (ADR 0061)")
+    waiting_for: list[str] = Field(description='what is still working, for example "an agent run"')
+    problem: str | None = Field(description="why Surplus does not restart by itself, though it would")
 
 
 class StatusOut(BaseModel):
@@ -188,6 +192,7 @@ def create_app(
         runtime or PodmanRuntime(),
         token=lambda: read_secret(paths.secrets_file, CLAUDE_TOKEN),
         claude_bin=lambda: resolve_claude_bin(settings.claude_bin),
+        new_code=lambda: restart.block_reason(),
     )
     # r14's v2 model behind the promotion path (ADR 0031); v1 stays live until the user promotes v2.
     planner = PlanService(sm, clock, collector, contextual or CollectorContextual(collector))
@@ -243,6 +248,7 @@ def create_app(
         settings.chat_max_turns,
         on_unseen=chat_unseen,
     )
+    restart = SelfRestart(sm, clock, bus, source, runs, chat)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -260,6 +266,7 @@ def create_app(
                 asyncio.create_task(push.run_forever()),
                 asyncio.create_task(email.run_forever()),
                 asyncio.create_task(calendar.run_forever()),
+                asyncio.create_task(restart.run_forever()),
             ]
             if background
             else []
@@ -286,6 +293,7 @@ def create_app(
     app.state.planner = planner
     app.state.inbox = inbox
     app.state.chat = chat
+    app.state.restart = restart
     app.state.chats = ChatStore(sm, clock, bus)
     app.state.telegram = telegram
     app.state.ntfy = ntfy
@@ -345,6 +353,19 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
+    def restart_out() -> RestartOut | None:
+        note = restart.note()
+        if note is None:
+            return None
+        return RestartOut(
+            service=note.service,
+            active_runs=runs.active_count(),
+            blocks_runs=note.blocks_runs,
+            automatic=note.automatic,
+            waiting_for=note.waiting_for,
+            problem=note.problem,
+        )
+
     @app.get("/api/status")
     def status() -> StatusOut:
         now = clock.now()
@@ -369,11 +390,7 @@ def create_app(
             else SplitOut(manual=split.manual, agent=split.agent, invisible=split.invisible),
             resets_fresh=collector.resets_fresh(),
             sources=[SourceOut.model_validate(s) for s in collector.source_health()],
-            restart=RestartOut(
-                service=bool(os.environ.get("SURPLUS_SERVICE")), active_runs=runs.active_count()
-            )
-            if source.changed()
-            else None,
+            restart=restart_out(),
         )
 
     @app.get("/api/usage/week")

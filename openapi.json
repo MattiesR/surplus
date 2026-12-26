@@ -7724,12 +7724,46 @@
             "type": "integer",
             "title": "Active Runs",
             "description": "agent runs a restart would end early"
+          },
+          "blocks_runs": {
+            "type": "boolean",
+            "title": "Blocks Runs",
+            "description": "committed code changed: no agent run starts before the restart"
+          },
+          "automatic": {
+            "type": "boolean",
+            "title": "Automatic",
+            "description": "Surplus restarts by itself once `waiting_for` is empty (ADR 0061)"
+          },
+          "waiting_for": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Waiting For",
+            "description": "what is still working, for example \"an agent run\""
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "why Surplus does not restart by itself, though it would"
           }
         },
         "type": "object",
         "required": [
           "service",
-          "active_runs"
+          "active_runs",
+          "blocks_runs",
+          "automatic",
+          "waiting_for",
+          "problem"
         ],
         "title": "RestartOut"
       },

@@ -39,6 +39,7 @@ CONTINUED_NOTICE = (
     "It no longer has the files it read earlier."
 )
 SESSION_GONE_ERROR = "The Claude Code session of this chat no longer exists. Start a new chat."
+RESTARTING = "Surplus is restarting to use its new code. Ask again in a moment."
 SEEN_GRACE_SECONDS = 4.0  # time for an open page to say it showed the answer
 SAVE_SECONDS = 3.0  # how often a running answer is stored, so a crash loses little of it
 log = structlog.get_logger(__name__)
@@ -152,6 +153,7 @@ class ChatService:
         self._lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self._save: SaveFn | None = None
+        self.restarting = False  # Surplus asked for its own restart (ADR 0061)
         self.current: ChatTurn | None = None  # the running or last turn, with its events; in memory only
 
     @property
@@ -180,6 +182,8 @@ class ChatService:
         `restart_message` is asked in a new session when the CLI no longer has `session_id`.
         `save` stores the events so far: now and then while the answer runs, and once when it has ended.
         """
+        if self.restarting:
+            raise ChatBusyError(RESTARTING)
         if self.busy:
             raise ChatBusyError("Claude is still answering the previous question")
         turn = self.current = ChatTurn(chat_id=chat_id)

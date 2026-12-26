@@ -136,6 +136,14 @@ class ServiceState:
         return ", ".join(parts)
 
 
+def service_installs_packages() -> bool:
+    """Whether the installed unit syncs packages at each start; units written without `uv` do not."""
+    try:
+        return " sync --frozen" in (unit_dir() / UNIT_NAME).read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
 def service_state() -> ServiceState:
     installed = (unit_dir() / UNIT_NAME).exists()
     if not installed or shutil.which("systemctl") is None:

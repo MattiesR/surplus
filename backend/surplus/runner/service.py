@@ -190,13 +190,17 @@ class RunService:
         runtime: ContainerRuntime,
         token: Callable[[], str | None],
         claude_bin: Callable[[], Path | None],
+        new_code: Callable[[], str | None] = lambda: None,
     ) -> None:
         self.sm, self.paths, self.settings, self.clock, self.bus = sm, paths, settings, clock, bus
         self.registry, self.projects, self.runtime = registry, projects, runtime
         self._token = token
         self._claude_bin = claude_bin
+        self.new_code = new_code  # why no run may start on this server's old code, or None (ADR 0061)
+        self.restarting = False  # Surplus asked for its own restart: begin nothing that would be cut off
         self._tasks: dict[int, asyncio.Task[None]] = {}
         self._live: dict[int, _Live] = {}
+        self._ending: set[int] = set()  # merge runs that have ended, whose merge Surplus is finishing
         self._start_lock = asyncio.Lock()
         self._merge_lock = asyncio.Lock()
         self._advance_lock = asyncio.Lock()
@@ -255,6 +259,17 @@ class RunService:
             return len(
                 list(session.scalars(select(RunRow.id).where(RunRow.state.in_([s.value for s in ACTIVE]))))
             )
+
+    def busy(self) -> list[str]:
+        """What a restart would cut off, in words: runs (with what follows their end) and merges."""
+        out: list[str] = []
+        if n := max(self.active_count(), len(self._tasks), len(self._ending)) or int(
+            self._start_lock.locked()
+        ):
+            out.append("an agent run" if n == 1 else f"{n} agent runs")
+        if self._merge_lock.locked() or self._advance_lock.locked():
+            out.append("a merge")
+        return out
 
     def log_entries(self, run_id: int, after: int = 0) -> list[dict[str, Any]]:
         path = self.run_dir(run_id) / "log.jsonl"
@@ -391,8 +406,11 @@ class RunService:
         return f"{task.id} waits for {' and for '.join(parts)}" if parts else None
 
     def _runtime_problems(self, limits: Limits) -> list[str]:
-        """Checks shared by a new run and a continuation: concurrency, limits, token, CLI."""
+        """Checks shared by every new run, also a continuation or merge run: Surplus's own code, concurrency,
+        limits, token, CLI."""
         problems: list[str] = []
+        if new_code := self.new_code():
+            problems.append(new_code)
         with self.sm() as session:
             pause = control.get_pause(session, self.clock.now())
         if pause is not None:
@@ -632,6 +650,8 @@ class RunService:
         """Merge a run's branch. With `save_local`, the user's uncommitted changes in the same files are
         committed first (only ever when the user said so)."""
         async with self._merge_lock:
+            if self.restarting:
+                raise RunActionError("Surplus is restarting to use its new code; try again in a moment")
             row = self.get(run_id)
             if row.state != S.AWAITING_FEEDBACK.value or not row.branch:
                 raise RunActionError("only a finished run with a branch can be merged")
@@ -696,6 +716,8 @@ class RunService:
 
     async def advance_merges(self) -> None:
         """Carry on with merges the user asked for: called on the click and by every dispatcher tick."""
+        if self.restarting:
+            return  # they are stored, so the restarted server goes on with them
         async with self._advance_lock:
             with self.sm() as session:
                 stmt = select(RunRow.id).where(
@@ -1011,10 +1033,13 @@ class RunService:
             self._tasks.pop(run_id, None)
             self._live.pop(run_id, None)
             if self.get(run_id).mode == MERGE_MODE:
+                self._ending.add(run_id)
                 try:
                     await self._fix_ended(run_id)
                 except Exception:
                     log.exception("run.fix_end_failed", run=run_id)
+                finally:
+                    self._ending.discard(run_id)
 
     async def _execute(self, run_id: int) -> str | None:
         row = self.get(run_id)
