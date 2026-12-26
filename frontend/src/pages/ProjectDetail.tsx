@@ -236,6 +236,7 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
     capw: p.max_weekly_pct != null ? String(p.max_weekly_pct) : "",
     feedback_format: p.feedback_format,
     check_runs: p.check_runs,
+    auto_merge: p.auto_merge,
   });
   const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
   const reset = (
@@ -267,6 +268,7 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
         max_weekly_pct: num(form.capw),
         feedback_format: form.feedback_format,
         check_runs: form.check_runs,
+        auto_merge: form.auto_merge,
         reset,
       }),
     onSettled: () => {
@@ -365,6 +367,27 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
         <p id="check-runs-hint" className="mt-1 text-xs muted">
           It tries every acceptance point, fixes small mistakes and tells you in Review whether the work is ready. Each run
           then uses more of your limits.
+        </p>
+      </div>
+      <div>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={form.auto_merge}
+            onChange={(e) => set("auto_merge", e.target.checked)}
+            aria-describedby="auto-merge-hint"
+          />
+          Merge safe work without asking me
+        </label>
+        <p id="auto-merge-hint" className="mt-1 text-xs muted">
+          Only when the second agent finds it ready, the tests pass and the project did not change since the run started. You
+          can undo it in Review.
+          {p.checked_runs < p.auto_merge_after && ` It starts after ${p.auto_merge_after} checked runs; there are ${p.checked_runs} now.`}
+          {form.auto_merge && !(form.check_runs && form.test_command.trim()) && (
+            <strong className="block font-medium">
+              Nothing is merged yet: this also needs {[!form.check_runs && "the second agent", !form.test_command.trim() && "a test command"].filter(Boolean).join(" and ")}.
+            </strong>
+          )}
         </p>
       </div>
       <fieldset className="space-y-2 rounded-md border p-3" style={{ borderColor: "var(--border)" }}>

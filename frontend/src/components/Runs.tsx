@@ -15,6 +15,7 @@ export function runTone(run: Pick<Run, "state" | "resolution">): { tone: Tone; l
     case "awaiting_feedback":
       return run.resolution === "merging" ? { tone: "active", label: "merging" } : { tone: "warning", label: "needs review" };
     case "done":
+      if (run.resolution === "undone") return { tone: "neutral", label: "undone" };
       return run.resolution === "merged" ? { tone: "good", label: "merged" } : { tone: "neutral", label: "discarded" };
     case "failed":
       return { tone: "critical", label: "failed" };

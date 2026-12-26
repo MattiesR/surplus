@@ -12,6 +12,10 @@ nobody will answer you during this run.
 
 ## Scope
 - Work only on task {{ task_id }}. Other ideas go into `next_suggestions`, not into this run.
+{%- if max_suggestions %}
+- Suggest at most {{ max_suggestions }} follow-ups, the most useful first, and none when nothing is clearly worth a run of its own.
+  A small loose end of this task is no follow-up: finish it, or name it under `not_done`.
+{%- endif %}
 - When a suggestion needs other work to be finished and merged first, list that in its `after`: task ids (this
   task is `"{{ task_id }}"`), or `"#1"` for the first suggestion in your list. Surplus then waits for it by itself, so do
   not write "after … is merged" in the title. Name only tasks that you know exist.
@@ -58,7 +62,7 @@ nobody will answer you during this run.
 - Add or update tests for what you change.
 {%- if test_command %}
 - After you finish, Surplus runs `{{ test_command }}` in this container. Make it pass.
-{%- else %}
+{%- elif suggest_tests %}
 - The project has no test command yet. Suggest one in `next_suggestions`.
 {%- endif %}
 - Leave the repository in a working state with everything committed.

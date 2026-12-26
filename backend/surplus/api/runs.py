@@ -23,6 +23,7 @@ from surplus.runner.service import (
     RunService,
     UnsavedWorkError,
     can_continue,
+    can_undo,
     run_name,
 )
 from surplus.runner.state import Rating, as_rating
@@ -66,6 +67,8 @@ class RunOut(BaseModel):
         description="work; split: propose smaller tasks; merge: combine the parent run with newer commits"
     )
     can_continue: bool = Field(description="Stopped by its cap, turns or time; the user may let it continue")
+    auto_merged: bool = Field(description="Surplus merged it by itself")
+    can_undo: bool = Field(description="Its merge can be taken out of the project again")
     rating: Rating | None = Field(description="What you thought of it")
     kept_going_at: datetime | None = Field(
         description="When you were first seen working while this run kept going; null: never"
@@ -161,6 +164,8 @@ def _out(row: RunRow) -> RunOut:
         trigger=row.trigger,
         mode=row.mode,
         can_continue=can_continue(row),
+        auto_merged=row.auto_merged,
+        can_undo=can_undo(row),
         rating=as_rating(row.rating),
         kept_going_at=row.kept_going_at,
         created_at=row.created_at,
@@ -343,6 +348,17 @@ async def discard_run(request: Request, run_id: int) -> RunOut:
     _get(svc, run_id)
     try:
         return _out(await svc.discard(run_id))
+    except RunActionError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/runs/{run_id}/undo", responses=ERRORS)
+async def undo_run(request: Request, run_id: int) -> RunOut:
+    """Take a merged run out of the project again, with a new commit; its task becomes a proposal."""
+    svc = _svc(request)
+    _get(svc, run_id)
+    try:
+        return _out(await svc.undo_merge(run_id))
     except RunActionError as exc:
         raise HTTPException(409, str(exc)) from None
 

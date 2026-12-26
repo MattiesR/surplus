@@ -164,6 +164,7 @@ class RunView:
     not_done: tuple[str, ...] = ()
     questions: int = 0
     rating: Rating | None = None
+    auto_merged: bool = False
 
 
 def run_text(v: RunView) -> str:
@@ -174,6 +175,7 @@ def run_text(v: RunView) -> str:
         f"{v.commits} commit{'s' if v.commits != 1 else ''}",
         f"~{v.spent_pct:.1f} pp of the 5-hour window" if v.spent_pct is not None else "",
         "started automatically" if v.trigger == "auto" else "",
+        "merged by Surplus itself; Review has an Undo button" if v.auto_merged else "",
         f"rated {RATINGS[v.rating]}" if v.rating else "",
     ]
     parts = [f"r{v.run_id} · {v.project_name} · {title}", ", ".join(f for f in facts if f)]

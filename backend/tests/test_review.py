@@ -139,3 +139,20 @@ def test_migration_keeps_old_runs_unrated(paths: Paths) -> None:
     with engine.connect() as db:
         assert "rating" not in [c[1] for c in db.execute(text("PRAGMA table_info(run)"))]
     engine.dispose()
+
+
+async def test_what_merged_by_itself_can_be_undone(env: Env, client_for: Callable[[], TestClient]) -> None:
+    env.runtime.agents.append(hello_agent())
+    run = await run_to_end(env)
+    c = client_for()
+    undo = f"/api/runs/{run.id}/undo"
+    assert c.post(undo).status_code == 409  # not merged yet
+    await env.svc.merge(run.id)
+    assert c.get(f"/api/runs/{run.id}").json()["can_undo"] is True
+    assert c.get("/api/review").json()["auto_merged"] == []  # the user did this one
+    env.svc._update(run.id, auto_merged=True)
+    assert [r["id"] for r in c.get("/api/review").json()["auto_merged"]] == [run.id]
+    done = c.post(undo).json()
+    assert (done["resolution"], done["can_undo"]) == ("undone", False)
+    assert c.get("/api/review").json()["auto_merged"] == [] and c.post(undo).status_code == 409
+    assert c.post("/api/runs/99/undo").status_code == 404

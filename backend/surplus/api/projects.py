@@ -16,15 +16,19 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from surplus.api.references import LimitsOut, limits
-from surplus.projects import assist, repo
+from surplus.dispatcher import Dispatcher
+from surplus.projects import assist, order, repo
 from surplus.projects import backlog as bl
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, NewTask, NotFoundError, ProjectService
+from surplus.runner.auto_merge import AFTER_CHECKS
 from surplus.runner.state import Unmerged
 from surplus.secrets import CLAUDE_TOKEN, has_secret
 
 log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/api")
+
+ORDER_MODEL, ORDER_TIMEOUT = "sonnet", 180.0
 
 Doc = Literal["project", "goals", "backlog", "decisions"]
 
@@ -112,6 +116,13 @@ class ProjectDetail(BaseModel):
     max_weekly_pct: float | None = None
     feedback_format: repo.FeedbackFormat = "automatic"
     check_runs: bool = False
+    auto_merge: bool = False
+    checked_runs: int = Field(default=0, description="Runs a second agent has checked, over all projects")
+    auto_merge_after: int = Field(default=AFTER_CHECKS, description="Checked runs before it merges anything")
+    next_task: str | None = Field(default=None, description="What an automatic run would take next here")
+    held_by: list[str] = Field(
+        default_factory=list, description="Tasks with unmerged work that keep automatic runs from starting"
+    )
     description_md: str
     goals: list[GoalOut]
     backlog: list[TaskOut] | None
@@ -170,6 +181,7 @@ class SettingsIn(BaseModel):
     max_weekly_pct: float | None = Field(default=None, ge=10, le=95)
     feedback_format: repo.FeedbackFormat | None = None
     check_runs: bool | None = None
+    auto_merge: bool | None = None
     reset: list[
         Literal["effort", "max_turns", "run_timeout_minutes", "max_five_hour_pct", "max_weekly_pct"]
     ] = Field(default_factory=list)
@@ -201,6 +213,15 @@ class TasksIn(BaseModel):
     decided: list[DecidedIn] = Field(
         default_factory=list, max_length=12, description="What the user decided for these tasks"
     )
+
+
+class LinkIn(BaseModel):
+    task: str = Field(max_length=20)
+    after: str = Field(max_length=20, description="The task it should wait for")
+
+
+class LinksIn(BaseModel):
+    links: list[LinkIn] = Field(min_length=1, max_length=200)
 
 
 class TasksAddedOut(BaseModel):
@@ -300,6 +321,7 @@ def _detail(pid: str, snap: repo.ProjectSnapshot, unmerged: Unmerged) -> Project
         max_weekly_pct=meta.max_weekly_pct if meta else None,
         feedback_format=meta.feedback_format if meta else "automatic",
         check_runs=meta.check_runs if meta else False,
+        auto_merge=meta.auto_merge if meta else False,
         description_md=snap.description_md,
         goals=[GoalOut(id=g.id, title=g.title, acceptance=g.acceptance) for g in snap.goals.goals],
         backlog=None
@@ -422,7 +444,11 @@ def create_project(body: CreateProjectIn, request: Request) -> ProjectDetail | J
 )
 def get_project(project_id: str, request: Request) -> ProjectDetail | JSONResponse:
     try:
-        return _detail(project_id, _svc(request).snapshot(project_id), _unmerged(request))
+        out = _detail(project_id, _svc(request).snapshot(project_id), _unmerged(request))
+        dispatcher: Dispatcher = request.app.state.dispatcher
+        out.next_task, held_by = dispatcher.next_task(project_id)
+        out.held_by, out.checked_runs = list(held_by), request.app.state.runs.checked_runs()
+        return out
     except NotFoundError as exc:
         return error_response(exc)
 
@@ -609,6 +635,45 @@ def decide_proposals(project_id: str, body: ProposalsIn, request: Request) -> Ha
     except HANDLED as exc:
         return error_response(exc)
     log.info("backlog.proposals", project=project_id, action=body.action, ids=body.ids)
+    return HashOut(hash=h)
+
+
+@router.post(
+    "/projects/{project_id}/backlog/order",
+    response_model=order.Order,
+    responses={404: {"model": ErrorOut}, 422: {"model": ErrorOut}, 502: {"model": ErrorOut}},
+)
+async def suggest_order(project_id: str, request: Request) -> order.Order | JSONResponse:
+    """Ask Claude which open tasks should wait for each other (ADR 0069). Changes nothing."""
+    try:
+        doc = _svc(request).snapshot(project_id).backlog
+    except HANDLED as exc:
+        return error_response(exc)
+    if doc is None:
+        return JSONResponse({"detail": "fix backlog.md first"}, status_code=422)
+    workdir: Path = request.app.state.paths.data_dir / "assist"
+    claude_bin = request.app.state.settings.claude_bin
+    try:
+        reply = await assist.ask(claude_bin, workdir, order.build_prompt(doc), ORDER_MODEL, ORDER_TIMEOUT)
+        found = order.parse_reply(reply, doc)
+    except (assist.AssistError, order.OrderError, OSError) as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=502)
+    log.info("backlog.order", project=project_id, links=len(found.links), duplicates=len(found.duplicates))
+    return found
+
+
+@router.post(
+    "/projects/{project_id}/backlog/links",
+    response_model=HashOut,
+    responses={404: {"model": ErrorOut}, 409: {"model": ErrorOut}, 422: {"model": ErrorOut}},
+)
+def add_links(project_id: str, body: LinksIn, request: Request) -> HashOut | JSONResponse:
+    """Let tasks wait for others: all of these links or none."""
+    try:
+        h = _svc(request).add_links(project_id, [(x.task, x.after) for x in body.links])
+    except HANDLED as exc:
+        return error_response(exc)
+    log.info("backlog.links_added", project=project_id, links=len(body.links))
     return HashOut(hash=h)
 
 

@@ -11,7 +11,7 @@ const control = (waiting: Control["waiting"], kept_going: Control["kept_going"])
 function show(waiting: Control["waiting"], keptGoing: Control["kept_going"] = []) {
   vi.stubGlobal("fetch", () => new Promise(() => {})); // the other cards keep loading
   vi.spyOn(api, "inbox").mockResolvedValue([]);
-  vi.spyOn(api, "review").mockResolvedValue({ projects: [], runs: [], ideas: [] });
+  vi.spyOn(api, "review").mockResolvedValue({ projects: [], runs: [], auto_merged: [], ideas: [] });
   vi.spyOn(api, "control").mockResolvedValue(control(waiting, keptGoing));
   render(
     <QueryClientProvider client={new QueryClient()}>

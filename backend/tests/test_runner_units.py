@@ -272,6 +272,27 @@ def test_compose_and_branch_name() -> None:
     assert prompt.branch_name(BacklogItem(id="T-001", title="???")) == "surplus/T-001"
 
 
+def test_the_prompt_limits_ideas_and_names_those_already_there() -> None:
+    def composed(*titles: str, split: bool = False) -> prompt.RunPrompt:
+        items = [BacklogItem(id=f"T-{n:03}", title=t) for n, t in enumerate(("Mine", *titles), 1)]
+        items.append(BacklogItem(id="T-099", title="Finished", done=True))
+        return prompt.compose(
+            name="Demo", description="", goals=[], task=items[0], decisions=[], recent_runs=[], branch="b",
+            test_command=None, max_turns=30, split=split, backlog=items,
+        )  # fmt: skip
+
+    out = composed("Add a chart")
+    assert "Do not suggest any of these again" in out.prompt and "\n- Add a chart\n" in out.prompt
+    assert "- Mine" not in out.prompt and "Finished" not in out.prompt
+    assert (
+        "at most 2 follow-ups" in out.system_append
+        and "Suggest one in `next_suggestions`" in out.system_append
+    )
+    known = composed("Choose a Test Command")
+    assert "Suggest one in `next_suggestions`" not in known.system_append
+    assert "at most 2 follow-ups" not in composed(split=True).system_append
+
+
 def _task_prompt(task: BacklogItem, split: bool = False) -> str:
     return prompt.compose(
         name="Demo",

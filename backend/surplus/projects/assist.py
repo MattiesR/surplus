@@ -52,13 +52,19 @@ def parse_reply(result_text: str) -> list[GoalDraft]:
 async def suggest_acceptance(
     claude_bin: str, workdir: Path, name: str, description: str, goals: list[str], timeout: float = 90
 ) -> list[GoalDraft]:
+    return parse_reply(
+        await ask(claude_bin, workdir, build_prompt(name, description, goals), "haiku", timeout)
+    )
+
+
+async def ask(claude_bin: str, workdir: Path, question: str, model: str, timeout: float) -> str:
+    """One question, one answer, no tools."""
     workdir.mkdir(parents=True, exist_ok=True)
     proc = await asyncio.create_subprocess_exec(
         claude_bin,
         "-p",
-        build_prompt(name, description, goals),
         "--model",
-        "haiku",
+        model,
         "--max-turns",
         "1",
         "--tools",
@@ -67,11 +73,12 @@ async def suggest_acceptance(
         "--output-format",
         "json",
         cwd=workdir,
+        stdin=asyncio.subprocess.PIPE,  # a long backlog does not fit on a command line
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        out, err = await asyncio.wait_for(proc.communicate(question.encode()), timeout)
     except TimeoutError as exc:
         proc.kill()
         await proc.wait()
@@ -84,4 +91,4 @@ async def suggest_acceptance(
         raise AssistError("unexpected CLI output") from exc
     if envelope.get("is_error"):
         raise AssistError(str(envelope.get("result") or "Claude returned an error"))
-    return parse_reply(str(envelope.get("result", "")))
+    return str(envelope.get("result", ""))

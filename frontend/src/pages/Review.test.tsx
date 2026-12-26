@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, type Idea, type ReviewRun, type Run } from "../api/client";
-import { ReviewRunPage } from "./Review";
+import { ReviewPage, ReviewRunPage } from "./Review";
 
 const run = {
   id: 7, project_id: "demo", project_name: "Demo", task_id: "T-1", task_title: "Look around", ended_at: null, exit_reason: "completed",
@@ -15,6 +15,7 @@ async function show(over: Partial<ReviewRun> = {}) {
   vi.spyOn(api, "review").mockResolvedValue({
     projects: [{ id: "demo", name: "Demo" }],
     runs: [{ ...run, ...over }],
+    auto_merged: [],
     ideas: [idea("T-2", "Add a door"), idea("T-3", "Paint it")],
   });
   vi.spyOn(api, "inbox").mockResolvedValue([]);
@@ -125,4 +126,22 @@ it("only sends while Claude is combining the run with newer work", async () => {
 it("shows the files of the run under its summary", async () => {
   await show({ media: [{ file: "a.png", caption: "The new door", option: null }] });
   expect(screen.getByAltText("The new door").getAttribute("src")).toBe("/api/runs/7/media/a.png");
+});
+
+it("undoes what merged by itself, after a question", async () => {
+  const merged = { id: 9, project_id: "demo", project_name: "Demo", task_title: "Add a lamp", summary: "It lights up.", ended_at: null };
+  vi.spyOn(api, "review").mockResolvedValue({ projects: [{ id: "demo", name: "Demo" }], runs: [], auto_merged: [merged], ideas: [] });
+  vi.spyOn(api, "inbox").mockResolvedValue([]);
+  const undo = vi.spyOn(api, "runAction").mockResolvedValue({} as Run);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ReviewPage />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Undo r9" }));
+  expect(undo).not.toHaveBeenCalled();
+  fireEvent.click(button("Undo r9"));
+  await waitFor(() => expect(undo).toHaveBeenCalledExactlyOnceWith(9, "undo"));
+  expect(confirm.mock.calls[0]![0]).toContain("goes back to your proposals");
 });

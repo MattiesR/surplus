@@ -93,6 +93,14 @@ if "--system-prompt" in sys.argv:
     reset_message()
 if "--restricted" in sys.argv:
     chat()
+if "json" in sys.argv:  # one question without tools: the backlog's order (ADR 0069)
+    sys.stdin.read()
+    order = {
+        "links": [{"task": "T-002", "after": "T-001", "why": "It draws what T-001 reads."}],
+        "duplicates": [{"task": "T-003", "same_as": "T-002", "why": "Both draw the chart."}],
+    }
+    print(json.dumps({"type": "result", "is_error": False, "result": json.dumps(order)}))
+    sys.exit(0)
 
 if mode == "exit":
     sys.stderr.write("Invalid API key · Please run /login\n")

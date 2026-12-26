@@ -67,6 +67,7 @@ class ProjectMeta(BaseModel):
     max_weekly_pct: float | None = Field(default=None, ge=10, le=95)
     feedback_format: FeedbackFormat = "automatic"
     check_runs: bool = False  # a second agent tries finished work before the user sees it (ADR 0064)
+    auto_merge: bool = False  # Surplus merges work that was checked and tested by itself (ADR 0067)
 
 
 class ConflictError(Exception):

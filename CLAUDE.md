@@ -105,6 +105,11 @@ are merged. `make changelog` joins the files into it, on `main` only.
 - Checker (ADR 0064, `RunService._check`, opt-in per project with `check_runs`): a second agent tries finished work while the run is `verifying`.
   `report.judge` sets the verdict, never the checker. `_Live.checking` lets `stop` reach it: without that, no hard stop would. Its commits are fetched
   only after it finished properly and the tests did not get worse. The prompt must not contain the first agent's report.
+- Merging by itself (ADR 0067, opt-in per project with `auto_merge`): `runner/auto_merge.why_not` (pure) decides, asked inside `RunService.merge`'s
+  lock. Never loosen "the branch did not move": it is what makes the merged code the tested code. `RunService.undo_merge` needs `run.merge_sha`;
+  the resolution is then `undone` and the task a proposal. `_drive` publishes `run.reported` after this, so messages say how it ended.
+- Ideas (ADR 0068): `prompt.MAX_SUGGESTIONS` new proposals per run, except for the parts of a split task; `backlog.same_work` finds near-equal titles.
+- Task order (ADR 0069): `projects/order.py` (pure) asks and checks, `assist.ask` runs the CLI without tools; stored only through `ProjectService.add_links`.
 - Prompt templates (T-171): `runner/prompt.py` reads `prompts/*.j2` once at import, so a merge into this repo cannot break a running
   server; a template change needs a restart.
 - Videos in tasks (ADR 0052): `prompt.names_video` looks for a video file name in the task's title, acceptance and notes; only then, or

@@ -221,6 +221,14 @@ class Dispatcher:
 
     # ------------------------------------------------------------------ automatic runs (ADR 0017)
 
+    def next_task(self, project_id: str) -> tuple[str | None, tuple[str, ...]]:
+        """The task an automatic run would take next here if there were room for it, and the tasks whose
+        unmerged work keeps new ones from starting."""
+        cands = [c for c in self._startable() if c.project_id == project_id]
+        choice = select_task(cands, 100.0, {}).choice
+        full = next((c.to_merge for c in cands if c.project_full), ())
+        return choice.task_id if choice else None, full
+
     def candidates(self) -> list[Candidate]:
         """Every open task of every active project, with what selection needs to know about it."""
         with self.sm() as session:
