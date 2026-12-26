@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — three possible themes for the dashboard, as a mockup (T-174) · 2026-12-26
+
+**Added**
+- `docs/design/themes/index.html` shows three themes: Calm, Mission control and Energy. Open it in a browser from disk; it needs no network. The
+  bar at the top switches the theme, the page (Dashboard, Review, Inbox, a project's Backlog), desktop or phone width, and light or dark.
+  All projects, runs and numbers are invented, and the same in every theme.
+- A fifth page, Settings, shows where the settings cards go: in all three themes they leave the dashboard.
+- Your use in Claude Code, your use in other apps and the agents' use each have a pattern (plain, stripes, dots) besides their colour.
+- The embedded fonts have their own license, in `docs/design/themes/FONTS.md`.
+
+**Known**
+- The real dashboard does not change. Buttons that would change something do nothing in the mockup, and it leaves out details such as
+  reordering tasks, the form for a new task, and the chat.
+
 ## Unreleased — TypeScript's build cache is no longer in git (T-203) · 2026-12-25
 
 **Changed**
