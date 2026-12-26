@@ -40,6 +40,7 @@ export type Utilisation = S["UtilisationOut"];
 export type WeekUse = S["WeekUseOut"];
 export type AgentWork = S["WorkOut"];
 export type InboxQuestion = S["QuestionOut"];
+export type Media = S["Media"];
 export type Backtest = S["BacktestOut"];
 export type ForecastContext = S["ForecastContextOut"];
 export type DayRange = S["DayRangeModel"];
@@ -219,6 +220,8 @@ export const api = {
   utilisation: (weeks: number) => request<Utilisation>(`/api/insights/utilisation?weeks=${weeks}`),
   inbox: () => request<InboxQuestion[]>("/api/inbox"),
   answer: (body: S["AnswerIn"]) => request<InboxQuestion[]>("/api/inbox/answer", json("POST", body)),
+  /** Whether a file of a run can be loaded; asks for its first byte only. */
+  mediaExists: async (url: string) => (await fetch(url, { headers: { Range: "bytes=0-0" }, credentials: "same-origin" })).ok,
   runPrompt: (id: number) => request<{ text: string }>(`/api/runs/${id}/prompt`),
   control: () => request<Control>("/api/control"),
   pause: (duration: string | null, reason = "") =>

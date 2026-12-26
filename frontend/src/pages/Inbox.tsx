@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type InboxQuestion } from "../api/client";
+import { MediaList } from "../components/Media";
 import { since } from "../lib/format";
+import { splitMedia } from "../lib/media";
 import { Link } from "../lib/router";
 
 const key = (q: InboxQuestion) => `${q.project_id}/${q.run_id}/${q.question_id}`;
@@ -18,6 +20,14 @@ export function QuestionCard({ q, compact = false }: { q: InboxQuestion; compact
     },
   });
   const id = `q-${key(q).replace(/[^a-zA-Z0-9]/g, "-")}`;
+  const { general, perOption } = splitMedia(q.media ?? [], q.options);
+  const compare = perOption.some((files) => files.length > 0);
+  const choose = (o: string) => (
+    <button key={o} className="btn" disabled={answer.isPending} onClick={() => answer.mutate(o)}>
+      {o}
+      {q.recommended && o.startsWith(q.recommended) ? " (recommended)" : ""}
+    </button>
+  );
   return (
     <li className="card space-y-2 p-4" aria-labelledby={id}>
       {!compact && <div className="text-xs muted">
@@ -27,14 +37,17 @@ export function QuestionCard({ q, compact = false }: { q: InboxQuestion; compact
       <p id={id} className="font-medium">
         {q.question_id}. {q.text}
       </p>
+      <MediaList run={q.run_id} items={general} />
       {q.options.length > 0 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label={`Options for ${q.question_id}`}>
-          {q.options.map((o) => (
-            <button key={o} className="btn" disabled={answer.isPending} onClick={() => answer.mutate(o)}>
-              {o}
-              {q.recommended && o.startsWith(q.recommended) ? " (recommended)" : ""}
-            </button>
-          ))}
+        <div className={compare ? "media-grid" : "flex flex-wrap gap-2"} role="group" aria-label={`Options for ${q.question_id}`}>
+          {compare
+            ? q.options.map((o, i) => (
+                <div key={o} className="media-option">
+                  <MediaList run={q.run_id} items={perOption[i]!} />
+                  {choose(o)}
+                </div>
+              ))
+            : q.options.map(choose)}
         </div>
       )}
       <form

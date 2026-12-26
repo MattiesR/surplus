@@ -1,6 +1,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type RunDetail, type RunLogEntry } from "../api/client";
+import { MediaList } from "../components/Media";
 import { RateRun } from "../components/Rating";
 import { isActive, KeptGoing, RunStateBadge } from "../components/Runs";
 import { since } from "../lib/format";
@@ -96,6 +97,7 @@ function Report({ run }: { run: RunDetail }) {
         </span>
       </h2>
       <p className="whitespace-pre-wrap">{r.summary}</p>
+      <MediaList run={run.id} items={r.media ?? []} />
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <h3 className="text-xs muted">Done</h3>
@@ -126,6 +128,10 @@ function Report({ run }: { run: RunDetail }) {
                     {q.recommended ? ` (recommended: ${q.recommended})` : ""}
                   </span>
                 )}
+                <MediaList
+                  run={run.id}
+                  items={(q.media ?? []).map((m) => (m.option ? { ...m, caption: `${m.option}: ${m.caption || m.file}` } : m))}
+                />
               </li>
             ))}
           </ul>
