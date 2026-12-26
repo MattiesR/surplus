@@ -3,8 +3,6 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { controlHeadline, modesSummary, PAUSE_CHOICES, resetMessageText, type Tone } from "../lib/control";
 import { since } from "../lib/format";
-import { Link } from "../lib/router";
-import { RunStateBadge } from "./Runs";
 
 const TONE: Record<Tone, { icon: string; color: string }> = {
   ok: { icon: "●", color: "var(--status-good)" },
@@ -91,23 +89,6 @@ export function ControlCard({ now }: { now: Date }) {
               </span>{" "}
               Paused after 3 failed runs: {c.breaker_paused.join(", ")}. Check the runs, then set the project active.
             </p>
-          )}
-          {c.kept_going.length > 0 && (
-            <div>
-              <h3 id="kept-going-title" className="text-xs muted">
-                Kept going while you worked (last 24 hours)
-              </h3>
-              <ul aria-labelledby="kept-going-title" className="space-y-1">
-                {c.kept_going.map((r) => (
-                  <li key={r.id}>
-                    <Link href={`/runs/${r.id}`} className="underline">
-                      {r.name}
-                    </Link>{" "}
-                    {r.task_id} {r.task_title} <RunStateBadge run={r} />
-                  </li>
-                ))}
-              </ul>
-            </div>
           )}
         </div>
       )}

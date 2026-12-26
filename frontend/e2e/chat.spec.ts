@@ -21,6 +21,7 @@ test("help chat: ask on a project page, apply the drafted goals, undo", async ({
   await expect(chat.getByText("and the project's source code")).toBeVisible();
   await expect(chat.getByRole("note")).toHaveCount(0); // its source code is readable (ADR 0050)
   await chat.getByLabel("Question").fill("Write goals for this project");
+  await expect(chat.getByRole("button", { name: "Send" })).toBeEnabled();
   await chat.getByLabel("Question").press("Enter");
 
   await expect(chat.getByText("Here is a draft.")).toBeVisible();
@@ -57,7 +58,7 @@ test("help chat: add drafted tasks to the backlog, once", async ({ page }) => {
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   const chat = page.getByRole("region", { name: "Ask about Surplus" });
   await chat.getByLabel("Question").fill("Suggest the next tasks");
-  await chat.getByLabel("Question").press("Enter");
+  await chat.getByRole("button", { name: "Send" }).click(); // waits until the chat can send
 
   await chat.getByRole("checkbox", { name: /Export the chart as PNG/ }).uncheck();
   expect(backlog()).not.toContain("- [ ] T-001 (P1, ~S) Read");
@@ -92,12 +93,12 @@ test("an old chat goes on when its Claude Code session is gone", async ({ page }
   await expect(chat.getByText("An old answer.")).toBeVisible();
   const notice = chat.getByText("Claude continues from the messages above");
   await chat.getByLabel("Question").fill("What is the progress?");
-  await chat.getByLabel("Question").press("Enter");
+  await chat.getByRole("button", { name: "Send" }).click(); // waits until the chat can send
   await expect(chat.getByText("Nothing is merged yet.")).toHaveCount(1);
   await expect(notice).toHaveCount(1);
 
   await chat.getByLabel("Question").fill("Any more progress?"); // resumes the new session
-  await chat.getByLabel("Question").press("Enter");
+  await chat.getByRole("button", { name: "Send" }).click(); // waits until the chat can send
   await expect(chat.getByText("Nothing is merged yet.")).toHaveCount(2);
   await expect(notice).toHaveCount(1);
 });
@@ -141,6 +142,7 @@ test("the phone shows the PC's chat, continues it, and deletes it everywhere", a
   const pc = await open(page);
   await expect(pc.getByLabel("Question")).toBeFocused();
   await pc.getByLabel("Question").fill("Shared progress question");
+  await expect(pc.getByRole("button", { name: "Send" })).toBeEnabled();
   await pc.getByLabel("Question").press("Enter");
   await expect(pc.getByText("Nothing is merged yet.")).toBeVisible();
 

@@ -1533,6 +1533,20 @@
               ],
               "title": "Project Id"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "Newest first",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Newest first"
           }
         ],
         "responses": {

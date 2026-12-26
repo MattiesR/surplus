@@ -183,8 +183,12 @@ ERRORS: dict[int | str, dict[str, object]] = {
 
 
 @router.get("/runs")
-def list_runs(request: Request, project_id: str | None = Query(default=None)) -> list[RunOut]:
-    return [_out(r) for r in _svc(request).list_runs(project_id)]
+def list_runs(
+    request: Request,
+    project_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=500, description="Newest first"),
+) -> list[RunOut]:
+    return [_out(r) for r in _svc(request).list_runs(project_id, limit)]
 
 
 @router.get("/runs/{run_id}", responses=ERRORS)

@@ -1142,7 +1142,7 @@ def forecast_model(
         current = _with_session(lambda s: preferences.set_forecast_model(s, ForecastModel.V1))
     elif model == ForecastModel.V2.value:
         raise typer.BadParameter(
-            "promote v2 from the dashboard (Forecast model card): only the server can check that v2 beats v1"
+            "promote v2 on the Settings page (Forecast model): only the server can check that v2 beats v1"
         )
     else:
         raise typer.BadParameter("use v1, or omit it to show the current model")

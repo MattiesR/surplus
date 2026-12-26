@@ -1,41 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api/client";
 import { pct } from "../lib/format";
 import { allowedHint, nearTermReasons, timelineRows, weeklySummary, type TimelineRow } from "../lib/plan";
+import { planDays } from "../lib/week";
+import { WeekTimeline } from "./WeekTimeline";
 
-const SERIES = [
-  { key: "you", label: "You (P90 forecast)", color: "var(--series-manual)" },
-  { key: "agents", label: "Agents (planned)", color: "var(--series-agent)" },
-] as const;
-
-const HARD_STOP = 85;
 const timeFmt = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
-
-function WindowTooltip({ active, payload }: { active?: boolean; payload?: { payload?: TimelineRow }[] }) {
-  const row = payload?.[0]?.payload;
-  if (!active || !row) return null;
-  return (
-    <div className="card max-w-xs px-3 py-2 text-xs shadow-lg">
-      <div className="mb-1 font-medium">
-        {timeFmt(row.start)} – {timeFmt(row.end)}
-        {row.current && " (now)"}
-      </div>
-      {SERIES.map((s) => (
-        <div key={s.key} className="flex items-center gap-2">
-          <span className="inline-block h-2 w-2 rounded-full" style={{ background: s.color }} aria-hidden />
-          <span className="muted">{s.label}</span>
-          <span className="ml-auto tabular-nums">{pct(row[s.key], 1)}</span>
-        </div>
-      ))}
-      <div className="mt-1 border-t pt-1 muted" style={{ borderColor: "var(--border)" }}>
-        {row.reason}
-      </div>
-    </div>
-  );
-}
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -47,12 +19,16 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   );
 }
 
-/** The plan until the weekly reset: per 5-hour window, the user's predicted usage and the agents' share. */
-export function PlanTimeline() {
+/** The plan until the weekly reset, next to what was used and which agents ran: per day, on a time axis or as a table. */
+export function PlanTimeline({ weekEnd, now }: { weekEnd?: number; now: Date }) {
   const [table, setTable] = useState(false);
   const plan = useQuery({ queryKey: ["plan"], queryFn: api.plan, refetchInterval: 5 * 60_000 });
+  const week = useQuery({ queryKey: ["week"], queryFn: api.week, refetchInterval: 5 * 60_000 });
+  const runs = useQuery({ queryKey: ["runs", "recent"], queryFn: api.recentRuns });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const p = plan.data;
   const rows = useMemo(() => timelineRows(p?.windows ?? []), [p]);
+  const perFive = p?.weekly_per_five ?? 0;
 
   return (
     <section className="card p-4" aria-labelledby="plan-title">
@@ -60,21 +36,6 @@ export function PlanTimeline() {
         <h2 id="plan-title" className="text-sm font-medium">
           Plan until the weekly reset
         </h2>
-        <span className="text-xs muted">per 5-hour window, in % of that window</span>
-        {rows.length > 1 && (
-          <ul className="flex flex-wrap gap-3 text-xs" aria-label="Legend">
-            {SERIES.map((s) => (
-              <li key={s.key} className="flex items-center gap-1.5">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} aria-hidden />
-                {s.label}
-              </li>
-            ))}
-            <li className="flex items-center gap-1.5 muted">
-              <span className="inline-block w-3 border-t border-dashed" style={{ borderColor: "var(--text-secondary)" }} aria-hidden />
-              Hard stop {HARD_STOP}%
-            </li>
-          </ul>
-        )}
         {rows.length > 0 && (
           <button className="btn ml-auto" onClick={() => setTable((t) => !t)} aria-pressed={table}>
             {table ? "Chart" : "Table"}
@@ -121,47 +82,42 @@ export function PlanTimeline() {
           {table ? (
             <PlanTable rows={rows} />
           ) : (
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: -12 }} barCategoryGap={2}>
-                  <CartesianGrid vertical={false} stroke="var(--grid)" />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: "var(--text-secondary)", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    minTickGap={16}
-                  />
-                  <YAxis
-                    domain={[0, 100]}
-                    ticks={[0, 25, 50, 75, 100]}
-                    tickFormatter={(v: number) => `${v}%`}
-                    tick={{ fill: "var(--text-secondary)", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <ReferenceLine y={HARD_STOP} stroke="var(--text-secondary)" strokeDasharray="4 4" />
-                  <Tooltip content={<WindowTooltip />} cursor={{ fill: "var(--surface-2)" }} />
-                  <Bar
-                    dataKey="you"
-                    stackId="w"
-                    fill={SERIES[0].color}
-                    stroke="var(--surface-1)"
-                    strokeWidth={2}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    dataKey="agents"
-                    stackId="w"
-                    fill={SERIES[1].color}
-                    stroke="var(--surface-1)"
-                    strokeWidth={2}
-                    radius={[4, 4, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <>
+              <table className="w-full text-sm">
+                <thead className="muted text-left">
+                  <tr>
+                    <th className="py-1 font-normal">% of the week</th>
+                    <th className="py-1 text-right font-normal">Kept for you, busiest 5 hours</th>
+                    <th className="py-1 text-right font-normal">Planned for agents, all day</th>
+                  </tr>
+                </thead>
+                <tbody className="tabular-nums">
+                  {planDays(p.windows, perFive, now).map((d) => (
+                    <tr key={d.label} className="border-t" style={{ borderColor: "var(--border)" }}>
+                      <td className="py-1.5">{d.label}</td>
+                      <td className="py-1.5 text-right">{pct(d.kept, 1)}</td>
+                      <td className="py-1.5 text-right">{pct(d.free, 1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mb-6 mt-2 text-xs muted">
+                What is kept for you is enough for a busy 5 hours. You are rarely busy in all of them, so together they are more
+                than the {pct(p.weekly?.manual_future ?? 0)} kept for the rest of the week.
+              </p>
+              {weekEnd !== undefined && (
+                <WeekTimeline
+                  points={week.data ?? []}
+                  windows={p.windows}
+                  perFive={perFive}
+                  runs={runs.data ?? []}
+                  names={new Map(projects.data?.map((x) => [x.id, x.name]))}
+                  weekStart={weekEnd - 7 * 24 * 3_600_000}
+                  weekEnd={weekEnd}
+                  now={now.getTime()}
+                />
+              )}
+            </>
           )}
           {p.weekly && p.weekly.reasons.length > 0 && (
             <details className="mt-2 text-xs muted">
