@@ -5108,6 +5108,94 @@
         ],
         "title": "ChatSummaryOut"
       },
+      "Check": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "needs_user",
+              "not_checked"
+            ],
+            "title": "Status"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/CheckPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "fixed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fixed"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "spent_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Pct",
+            "description": "Its share of the run's estimated spend, in pp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "summary"
+        ],
+        "title": "Check",
+        "description": "What the user sees of a check. Surplus sets `status` from the findings: a checker cannot claim it."
+      },
+      "CheckPoint": {
+        "properties": {
+          "point": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Point"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "met",
+              "not_met",
+              "not_checked"
+            ],
+            "title": "Result"
+          },
+          "proof": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Proof",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "point",
+          "result"
+        ],
+        "title": "CheckPoint"
+      },
       "CoefficientOut": {
         "properties": {
           "family": {
@@ -7203,6 +7291,11 @@
             "title": "Feedback Format",
             "default": "automatic"
           },
+          "check_runs": {
+            "type": "boolean",
+            "title": "Check Runs",
+            "default": false
+          },
           "description_md": {
             "type": "string",
             "title": "Description Md"
@@ -7903,6 +7996,17 @@
             ],
             "title": "Tests"
           },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Check"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a second agent found when it tried the work"
+          },
           "commits": {
             "type": "integer",
             "title": "Commits"
@@ -8004,6 +8108,7 @@
           "ended_at",
           "exit_reason",
           "tests",
+          "check",
           "commits",
           "base_branch",
           "can_continue",
@@ -8336,6 +8441,17 @@
               }
             ]
           },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Check"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a second agent found when it tried the work"
+          },
           "report_path": {
             "anyOf": [
               {
@@ -8389,6 +8505,7 @@
           "ended_at",
           "continued_by",
           "report",
+          "check",
           "report_path",
           "test_output"
         ],
@@ -9133,6 +9250,17 @@
               }
             ],
             "title": "Feedback Format"
+          },
+          "check_runs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Runs"
           },
           "reset": {
             "items": {

@@ -99,6 +99,44 @@ class RunReport(BaseModel):
     media: MediaList = Field(default_factory=list)
 
 
+class CheckPoint(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    point: str = Field(min_length=1, max_length=MAX_TEXT)
+    result: Literal["met", "not_met", "not_checked"]
+    proof: str = Field(default="", max_length=MAX_TEXT)
+
+
+class CheckReport(BaseModel):
+    """The JSON block a checker ends with (ADR 0064)."""
+
+    model_config = ConfigDict(extra="ignore")
+    summary: str = Field(min_length=1, max_length=MAX_TEXT)
+    points: list[CheckPoint] = Field(min_length=1, max_length=30)
+    fixed: list[str] = Field(default_factory=list, max_length=20)
+    problems: list[str] = Field(default_factory=list, max_length=20)
+    media: MediaList = Field(default_factory=list)
+
+
+class Check(BaseModel):
+    """What the user sees of a check. Surplus sets `status` from the findings: a checker cannot claim it."""
+
+    status: Literal["ready", "needs_user", "not_checked"]
+    summary: str
+    points: list[CheckPoint] = Field(default_factory=list)
+    fixed: list[str] = Field(default_factory=list)
+    problems: list[str] = Field(default_factory=list)
+    spent_pct: float | None = Field(default=None, description="Its share of the run's estimated spend, in pp")
+
+
+def judge(found: CheckReport, tests: str) -> Check:
+    """Ready only when every point was tried and met, nothing is left to say and the tests do not fail."""
+    ready = all(p.result == "met" for p in found.points) and not found.problems and tests != "fail"
+    return Check(
+        status="ready" if ready else "needs_user",
+        **found.model_dump(include={"summary", "points", "fixed", "problems"}),
+    )
+
+
 def report_json_schema() -> dict[str, object]:
     return RunReport.model_json_schema()
 
@@ -143,8 +181,17 @@ class Extraction:
 
 def extract_report(text: str) -> Extraction:
     """Find the last valid report JSON in the agent's final message."""
+    return Extraction(*_extract(text, RunReport))
+
+
+def extract_check(text: str) -> tuple[CheckReport | None, str | None]:
+    """The checker's findings, or why there are none."""
+    return _extract(text, CheckReport)
+
+
+def _extract[T: BaseModel](text: str, model: type[T]) -> tuple[T | None, str | None]:
     if not text.strip():
-        return Extraction(None, "the final message is empty")
+        return None, "the final message is empty"
     last_error = 'no JSON block with a "summary" field found'
     for chunk in _candidates(text):
         try:
@@ -153,12 +200,12 @@ def extract_report(text: str) -> Extraction:
             last_error = f"invalid JSON: {exc.msg} (line {exc.lineno})"
             continue
         try:
-            return Extraction(RunReport.model_validate(data), None)
+            return model.model_validate(data), None
         except ValidationError as exc:
             first = exc.errors()[0]
             loc = ".".join(str(p) for p in first["loc"])
             last_error = f"report does not match the schema: {loc}: {first['msg']}"
-    return Extraction(None, last_error)
+    return None, last_error
 
 
 def repair_prompt(error: str) -> str:
@@ -218,7 +265,29 @@ def _media_lines(run_id: str, items: list[Media], indent: str = "") -> list[str]
     ]
 
 
-def render_run_md(facts: RunFacts, report: RunReport, test_output: str = "") -> str:
+CHECK_LABELS = {
+    "ready": "ready",
+    "needs_user": "needs you",
+    "not_checked": "not checked",
+    "met": "met",
+    "not_met": "not met",
+}
+
+
+def _check_lines(check: Check) -> list[str]:
+    points = [
+        f"{CHECK_LABELS[p.result]}: {p.point}" + (f" — {p.proof}" if p.proof else "") for p in check.points
+    ]
+    lines = ["## Check", "", f"**{CHECK_LABELS[check.status]}** — {_one_line(check.summary, MAX_TEXT)}", ""]
+    for title, items in (("", points), ("Fixed by the checker:", check.fixed), ("Problems:", check.problems)):
+        if items:
+            lines += [*([title, ""] if title else []), _list(items), ""]
+    return lines
+
+
+def render_run_md(
+    facts: RunFacts, report: RunReport, test_output: str = "", check: Check | None = None
+) -> str:
     """Human-readable `.surplus/runs/<stamp>-<id>.md`."""
 
     def fmt(dt: datetime | None) -> str:
@@ -245,6 +314,7 @@ def render_run_md(facts: RunFacts, report: RunReport, test_output: str = "") -> 
         report.summary.strip(),
         "",
         *([*_media_lines(facts.run_id, report.media), ""] if report.media else []),
+        *(_check_lines(check) if check else []),
         "## Done",
         "",
         _list(report.done),

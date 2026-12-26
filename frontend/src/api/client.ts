@@ -21,6 +21,7 @@ export type Run = S["RunOut"];
 export type Rating = NonNullable<Run["rating"]>;
 export type RunDetail = S["RunDetailOut"];
 export type RunLogEntry = S["LogEntryOut"];
+export type Check = S["Check"];
 export type RunReport = S["RunReport"];
 export type Preflight = S["PreflightOut"];
 export type RunIn = S["RunIn"];

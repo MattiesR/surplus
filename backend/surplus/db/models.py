@@ -201,6 +201,8 @@ class RunRow(Base):
     rating: Mapped[str | None] = mapped_column(String, nullable=True)
     # The first sign that the user was working while this run went on (T-023); None: never seen.
     kept_going_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # What a second agent found when it tried the work (`report.Check`, ADR 0064); None: not asked to.
+    check_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

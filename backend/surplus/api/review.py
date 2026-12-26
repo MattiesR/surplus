@@ -14,7 +14,7 @@ from surplus.db.models import RunRow
 from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.service import NotFoundError, ProjectService
-from surplus.runner.report import Media, RunReport
+from surplus.runner.report import Check, Media, RunReport
 from surplus.runner.service import MERGING, RunService, can_continue
 from surplus.runner.state import Rating, RunState, as_rating
 
@@ -41,6 +41,7 @@ class ReviewRunOut(BaseModel):
     ended_at: datetime | None
     exit_reason: str | None
     tests: str | None
+    check: Check | None = Field(description="What a second agent found when it tried the work")
     commits: int
     base_branch: str | None
     can_continue: bool
@@ -112,6 +113,7 @@ def get_review(request: Request) -> ReviewOut:
                 ended_at=row.ended_at,
                 exit_reason=row.exit_reason,
                 tests=row.verified_tests,
+                check=Check.model_validate_json(row.check_json) if row.check_json else None,
                 commits=row.commits,
                 base_branch=row.base_branch,
                 can_continue=can_continue(row),

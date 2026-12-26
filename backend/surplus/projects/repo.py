@@ -66,6 +66,7 @@ class ProjectMeta(BaseModel):
     max_five_hour_pct: float | None = Field(default=None, ge=10, le=95)
     max_weekly_pct: float | None = Field(default=None, ge=10, le=95)
     feedback_format: FeedbackFormat = "automatic"
+    check_runs: bool = False  # a second agent tries finished work before the user sees it (ADR 0064)
 
 
 class ConflictError(Exception):

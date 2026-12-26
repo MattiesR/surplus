@@ -1,6 +1,7 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type RunDetail, type RunLogEntry } from "../api/client";
+import { CheckResult } from "../components/Check";
 import { MediaList } from "../components/Media";
 import { RateRun } from "../components/Rating";
 import { isActive, KeptGoing, RunStateBadge } from "../components/Runs";
@@ -396,6 +397,7 @@ export function RunDetailPage({ id }: { id: number }) {
 
       {r.can_continue && <ContinuePanel run={r} />}
 
+      <CheckResult check={r.check} />
       <Report run={r} />
 
       <section className="card" aria-label="Live log">

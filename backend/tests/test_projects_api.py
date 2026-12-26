@@ -321,3 +321,15 @@ def test_system_check(client: TestClient) -> None:
     assert data["token"] is False  # only presence is ever reported, never the value
     # The wizard checks files before a project exists.
     assert data["reference_limits"]["file_bytes"][".png"] > 0
+
+
+def test_checking_runs_is_off_until_you_ask(client: TestClient) -> None:
+    _create(client)
+    url = "/api/projects/my-cool-idea"
+    for want in (True, False):
+        d = client.get(url).json()
+        assert d["check_runs"] is not want
+        body = {"base_hash": d["docs"]["project"]["hash"], "check_runs": want}
+        assert client.patch(f"{url}/settings", json=body).status_code == 200
+    d = client.get(url).json()
+    assert d["check_runs"] is False and "check_runs: false" in d["docs"]["project"]["content"]

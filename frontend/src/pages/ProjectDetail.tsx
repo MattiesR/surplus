@@ -235,6 +235,7 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
     cap5: p.max_five_hour_pct != null ? String(p.max_five_hour_pct) : "",
     capw: p.max_weekly_pct != null ? String(p.max_weekly_pct) : "",
     feedback_format: p.feedback_format,
+    check_runs: p.check_runs,
   });
   const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
   const reset = (
@@ -265,6 +266,7 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
         max_five_hour_pct: num(form.cap5),
         max_weekly_pct: num(form.capw),
         feedback_format: form.feedback_format,
+        check_runs: form.check_runs,
         reset,
       }),
     onSettled: () => {
@@ -348,6 +350,21 @@ function SettingsForm({ p }: { p: ProjectDetail }) {
         <p id="feedback-format-hint" className="mt-1 text-xs muted">
           How agents ask for your feedback. Automatic: in text, or with a mockup, animation, video or presentation when
           that makes the choice clearer.
+        </p>
+      </div>
+      <div>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={form.check_runs}
+            onChange={(e) => set("check_runs", e.target.checked)}
+            aria-describedby="check-runs-hint"
+          />
+          Check finished work with a second agent
+        </label>
+        <p id="check-runs-hint" className="mt-1 text-xs muted">
+          It tries every acceptance point, fixes small mistakes and tells you in Review whether the work is ready. Each run
+          then uses more of your limits.
         </p>
       </div>
       <fieldset className="space-y-2 rounded-md border p-3" style={{ borderColor: "var(--border)" }}>
