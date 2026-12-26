@@ -47,9 +47,10 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
     setTicked([]);
   }, [view]);
 
+  /** The buttons wait for the new file and its hash: a next change with the old hash would be refused. */
   const done = () => {
-    void qc.invalidateQueries({ queryKey: ["project", project.id] });
     void qc.invalidateQueries({ queryKey: ["projects"] });
+    return qc.invalidateQueries({ queryKey: ["project", project.id], exact: true }); // no file changed
   };
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
@@ -312,7 +313,7 @@ function TaskRow(props: {
         {t.notes.length > 0 && <pre className="mt-1 whitespace-pre-wrap text-xs muted">{t.notes.join("\n")}</pre>}
         {props.runPanel}
       </div>
-      <div className="flex shrink-0 gap-1">
+      <div className="flex basis-full justify-end gap-1 sm:shrink-0 sm:basis-auto">
         {runnable && (
           <button
             className="btn"

@@ -98,6 +98,8 @@ fewer permissions, more user control) and record an ADR in `docs/decisions/NNNN-
   `Backlog.used_number`, so a new task never inherits a deleted task's files.
   Runs get them (ADR 0059): the folder is mounted read-only at `/references` when there are files for the run, and
   `prompt.references_for` picks what every run's prompt lists (also continued and merge runs, which do not use `run.md.j2`).
+  Dashboard: `components/References.tsx` and `FileDrop.tsx` (one at a time: it listens to the whole page for pastes). Uploads go through the
+  app-wide queue in `lib/uploads.ts`. The picker asks for exact types, never `image/*`, so that an iPhone sends JPEG instead of HEIC.
 - Restart note (ADR 0053): `surplus/source.py` hashes the package's `*.py`/`*.j2` and `uv.lock` at startup; `/api/status` compares
   (`restart`) and the Dashboard page shows it. Any new kind of file that is read once at startup belongs in `LOADED`.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the

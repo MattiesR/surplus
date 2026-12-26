@@ -54,5 +54,5 @@ it("reads the path of an unusable file", () => {
 });
 
 it("writes sizes for people", () => {
-  expect([10, 2048, 1.5 * MB, 200 * MB].map(fileSize)).toEqual(["10 B", "2 KB", "1.5 MB", "200 MB"]);
+  expect([10, 2048, 1.5 * MB, 200 * MB, 1024 * MB].map(fileSize)).toEqual(["10 B", "2 KB", "1.5 MB", "200 MB", "1.0 GB"]);
 });

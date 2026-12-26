@@ -204,7 +204,7 @@ export function AttachButton(props: { taskId: string; count: number | undefined;
       title="Attach reference files: screenshots, PDFs, videos or notes for the agent"
     >
       <span aria-hidden>
-        📎 {count ?? "…"}
+        Files {count ?? "…"}
         {failed ? " ▲" : uploads.length > 0 ? " ↑" : ""}
       </span>
     </button>
@@ -263,7 +263,7 @@ export function ReferencesTab({ project: p }: { project: ProjectDetail }) {
         <div className="text-sm">
           <h2 className="text-sm font-medium muted">For the whole project</h2>
           <p className="mt-1 text-xs muted">
-            Every agent run on this project can read these files. For one task only, use 📎 next to the task in the Backlog. Add nothing
+            Every agent run on this project can read these files. For one task only, use “Files” next to the task in the Backlog. Add nothing
             secret: agents have internet access.
           </p>
         </div>

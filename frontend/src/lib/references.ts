@@ -3,11 +3,13 @@ import type { Reference, ReferenceLimits } from "../api/client";
 /** Reference files (ADR 0057): what can be checked before a file is sent. The server checks everything again. */
 
 const MB = 1024 * 1024;
+const GB = 1024 * MB;
 export const MAX_NOTE = 1000;
 
 export function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < MB) return `${Math.round(bytes / 1024)} KB`;
+  if (bytes >= GB) return `${(bytes / GB).toFixed(1)} GB`;
   return `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
 }
 

@@ -102,6 +102,20 @@ describe("Backlog", () => {
     await vi.waitFor(() => expect(status()).toBe("T-003 is now under To do."));
   });
 
+  it("waits for the new file after a change, because the old hash would be refused", async () => {
+    vi.spyOn(api, "updateTask").mockResolvedValue({ hash: "h2" });
+    let arrive = () => {};
+    vi.spyOn(QueryClient.prototype, "invalidateQueries").mockImplementation((filters) =>
+      filters?.queryKey?.[0] === "project" ? new Promise<void>((done) => (arrive = done)) : Promise.resolve(),
+    );
+    await show("todo");
+    await act(async () => labelled("Mark T-001 done")?.click());
+    const remove = () => labelled("Delete T-004") as HTMLButtonElement;
+    expect(remove().disabled).toBe(true);
+    await act(async () => arrive());
+    await vi.waitFor(() => expect(remove().disabled).toBe(false));
+  });
+
   it("counts the files of each open task, and shows those of one task at a time", async () => {
     await show("todo");
     await vi.waitFor(() => expect(labelled("Files for T-001: 2")).not.toBeNull());
