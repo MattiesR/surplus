@@ -133,6 +133,8 @@ are merged. `make changelog` joins the files into it, on `main` only.
 - Own restart (ADR 0061, `surplus/restart.py`): once the *committed* code differs, `RunService.new_code` blocks every new run, and the service
   restarts itself when `RunService.busy` and the chat are idle, once per code version. New work that a restart would cut off belongs in `busy`.
   First `python -m surplus.startcheck` tries the new code in its own process; older servers call it, so never rename it.
+- Build note (ADR 0056): `make build` writes `static/built-from.json` (`frontend/build/builtFrom.ts`: the files the pages were really made
+  from, with hashes); `BuiltPages` in `surplus/source.py` compares it for `rebuild` in `/api/status`.
 - Data export (ADR 0042): `surplus/export.py`, used by `surplus export` and `GET /api/export`. Its Pydantic row models are the
   allow-list; never add a field that can hold tokens, prompts or free text.
 - Insights page (ADR 0046): `surplus/insights.py` (pure) groups runs by project and local calendar week. Continued runs and

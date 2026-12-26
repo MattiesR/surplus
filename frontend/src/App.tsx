@@ -83,7 +83,7 @@ function useLiveUpdates(): boolean {
           if (type !== "run.rated") void qc.invalidateQueries({ queryKey: ["insights"] });
           if (type === "run.reported") void qc.invalidateQueries({ queryKey: ["inbox"] });
           void qc.invalidateQueries({ queryKey: ["run", Number(data.id)] });
-          void qc.invalidateQueries({ queryKey: ["status"] }); // a merge into Surplus itself needs a restart
+          void qc.invalidateQueries({ queryKey: ["status"] }); // a merge into Surplus itself needs a restart or a build
           if (type === "run.reported" && typeof data.project_id === "string") {
             void qc.invalidateQueries({ queryKey: ["project", data.project_id] });
           }

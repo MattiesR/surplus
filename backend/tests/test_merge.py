@@ -300,14 +300,13 @@ async def test_outdated_combined_runs_do_not_wait_for_each_other(
 ) -> None:
     first, second = await two_that_conflict(env, monkeypatch)
     # Both were combined at once, as before ADR 0066, and then newer work came in.
-    monkeypatch.setattr(env.svc, "_comes_first", lambda row: None)
     env.runtime.agents += [solves_any("newer one\n"), solves_any("newer two\n")]
     fixes = []
-    for run in (first, second):
-        await env.svc.merge_or_fix(run.id)
-        fixes.append(await combined(env, run.id))
-    monkeypatch.undo()
-    monkeypatch.setattr("surplus.runner.service.SOURCE_ROOT", env.folder.resolve())
+    with monkeypatch.context() as m:  # `monkeypatch.undo` would also take away the git identity of the tests
+        m.setattr(env.svc, "_comes_first", lambda row: None)
+        for run in (first, second):
+            await env.svc.merge_or_fix(run.id)
+            fixes.append(await combined(env, run.id))
     commit(env.folder, "app.txt", "newest\n")
 
     env.runtime.agents.append(solves_any("newest two\n"))
