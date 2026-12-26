@@ -87,9 +87,9 @@ describe("proposals", () => {
 
   it("reports lines that are not a new task instead of guessing", () => {
     const bad = ["Some prose", "- (P7) Bad priority", "- (P1, ~XL) Bad size", "- (P1, after soon) Bad after", "- [x] (P1) Finished", "- A — acceptance: b — acceptance: c"];
-    expect(parseTasks(bad.join("\n"))).toEqual({ tasks: [], unread: expect.arrayContaining(bad) });
+    expect(parseTasks(bad.join("\n"))).toEqual({ tasks: [], decided: [], unread: expect.arrayContaining(bad) });
     expect(parseTasks("- (P1, ~S) \n").tasks).toEqual([]);
-    expect(parseTasks("")).toEqual({ tasks: [], unread: [] });
+    expect(parseTasks("")).toEqual({ tasks: [], decided: [], unread: [] });
   });
 
   it("sends drafted dependencies by id, or by place among the picked tasks", () => {

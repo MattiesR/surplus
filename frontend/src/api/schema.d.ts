@@ -2060,6 +2060,13 @@ export interface components {
              */
             last_day: string;
         };
+        /** DecidedIn */
+        DecidedIn: {
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string;
+        };
         /** DecisionOut */
         DecisionOut: {
             /** Heading */
@@ -3455,6 +3462,11 @@ export interface components {
         TasksIn: {
             /** Tasks */
             tasks: components["schemas"]["NewTaskIn"][];
+            /**
+             * Decided
+             * @description What the user decided for these tasks
+             */
+            decided?: components["schemas"]["DecidedIn"][];
         };
         /** TelegramOut */
         TelegramOut: {

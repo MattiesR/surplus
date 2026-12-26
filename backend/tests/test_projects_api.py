@@ -13,6 +13,8 @@ from surplus.api.auth import CSRF_COOKIE, CSRF_HEADER, load_or_create_token
 from surplus.clock import FakeClock
 from surplus.config import Paths, Settings
 from surplus.projects.assist import build_prompt, parse_reply
+from surplus.projects.documents import Decision, parse_decisions
+from surplus.runner.prompt import MAX_DECISIONS, decision_lines
 
 BASE = "http://127.0.0.1:8765"
 
@@ -177,6 +179,27 @@ def test_add_several_tasks_on_top_of_the_newest_backlog(client: TestClient) -> N
         before
         + "- [ ] T-006 (P1, ~S) Add export — acceptance: exports every row\n- [ ] T-007 (P2) Dark mode\n"
     )
+
+
+def test_decisions_of_a_planned_feature_reach_each_of_its_tasks(client: TestClient) -> None:
+    _create(client)
+    url = "/api/projects/my-cool-idea"
+    tasks = [{"title": "Read files"}, {"title": "Show them", "after": ["#1"]}]
+    decided = [{"question": "Which\nfiles?", "answer": " Only CSV\n## not a heading"}]
+    before = client.get(url).json()["docs"]
+    for bad in ([{"question": "Which?", "answer": "  "}], decided * 13):
+        assert client.post(f"{url}/backlog/tasks", json={"tasks": tasks, "decided": bad}).status_code == 422
+    assert client.get(url).json()["docs"] == before
+
+    r = client.post(f"{url}/backlog/tasks", json={"tasks": tasks, "decided": decided})
+    assert r.json() == {"ids": ["T-001", "T-002"]}
+    found = parse_decisions(client.get(url).json()["docs"]["decisions"]["content"])
+    assert len(found) == 1
+    # Newer decisions fill the list of a run, but those that name its task come first.
+    newer = [Decision(f"later {i}", "Q?", "A", "") for i in range(MAX_DECISIONS)]
+    for task in ("T-001", "T-002"):
+        first = decision_lines([*found, *newer], task)[0]
+        assert first.endswith("· T-001, T-002: Q: Which files? → A: Only CSV ## not a heading")
 
 
 def test_dependencies_via_api(client: TestClient) -> None:

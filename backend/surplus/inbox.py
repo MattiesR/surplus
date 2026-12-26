@@ -186,20 +186,10 @@ class Inbox:
             raise InboxError("the answer is empty")
         if len(text) > 2000:
             raise InboxError("the answer is too long (2000 characters at most)")
-        folder = self.projects.folder(project_id)
-        files = repo.ProjectFiles(folder)
-        for _ in range(3):  # the file may change between read and write (an editor, another answer)
-            current, h = files.read(repo.DocName.DECISIONS)
-            updated = documents.append_decision(
-                current or documents.NEW_DECISIONS, self.clock.now(), q.text, text or SKIPPED, q.ref
-            )
-            try:
-                self.projects.write_doc(project_id, repo.DocName.DECISIONS, updated, h)
-                break
-            except repo.ConflictError:
-                continue
-        else:
-            raise InboxError("decisions.md kept changing; try again")
+        try:
+            self.projects.add_decisions(project_id, [(q.text, text or SKIPPED)], q.ref)
+        except repo.ConflictError as exc:
+            raise InboxError("decisions.md kept changing; try again") from exc
         log.info(
             "inbox.answered", project=project_id, run=run_id, question=question_id, skipped=answer is None
         )

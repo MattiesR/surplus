@@ -9,7 +9,7 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
   const qc = useQueryClient();
   const project = useQuery({ queryKey: ["project", projectId], queryFn: () => api.project(projectId), retry: false });
   const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set());
-  const { tasks, unread } = useMemo(() => parseTasks(content), [content]);
+  const { tasks, decided, unread } = useMemo(() => parseTasks(content), [content]);
   const p = project.data;
   const backlog = p?.backlog;
 
@@ -22,7 +22,7 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
   const numbered = tasks.some((t) => t.after.some((a) => a.startsWith("#")));
 
   const add = useMutation({
-    mutationFn: () => api.addTasks(projectId, chosen),
+    mutationFn: () => api.addTasks(projectId, chosen, decided),
     // Wait for the new backlog: until it is here, the added tasks would look as if they could be added again.
     onSettled: () =>
       Promise.all([
@@ -45,6 +45,18 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
       <div className="border-b px-2 py-1.5 text-xs font-semibold" style={{ borderColor: "var(--border)" }}>
         Proposed tasks · {p?.name ?? projectId}
       </div>
+      {decided.length > 0 ? (
+        <div className="border-b px-2 py-1.5 text-xs" style={{ borderColor: "var(--border)" }}>
+          <p className="muted">You decided this. Every agent that works on these tasks gets it:</p>
+          <ul aria-label="Decided" className="m-0 mt-1 max-h-48 list-none space-y-1 overflow-auto p-0">
+            {decided.map((d, i) => (
+              <li key={i} className="m-0 break-words">
+                <span className="muted">{d.question}</span> {d.answer}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <ul aria-label="Proposed tasks" className="m-0 max-h-72 list-none space-y-1.5 overflow-auto px-2 py-1.5 text-xs">
         {rows.map(({ task, i, existing }) => (
           <li key={i} className="m-0">
@@ -77,7 +89,7 @@ export function TaskDraft({ projectId, content, ready }: { projectId: string; co
       </ul>
       {ready && unread.length > 0 ? (
         <div className="px-2 pb-1.5 text-xs" style={warning}>
-          Not a task line, so it will not be added:
+          Surplus cannot read this, so it will not be added:
           {unread.map((line, i) => (
             <div key={i} className="break-words font-mono">
               {line}

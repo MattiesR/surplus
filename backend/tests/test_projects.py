@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -155,6 +156,25 @@ def test_backlog_operations_and_task_index(service: ProjectService) -> None:
     assert service.registry.task_counts()["my-cool-idea"] == {"open": 1, "done": 1}
     service.delete_task("my-cool-idea", "T-002", h)
     assert service.registry.task_counts()["my-cool-idea"] == {"done": 1}
+
+
+def test_a_new_project_is_indexed_by_one_thread_at_a_time(
+    registry: ProjectRegistry, service: ProjectService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = service.create(repo.NewProject(name="Both", description="x"), None, False).root
+    load, inside, most = repo.load, [0], [0]
+
+    def slow(path: Path) -> repo.ProjectSnapshot:
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        time.sleep(0.05)
+        inside[0] -= 1
+        return load(path)
+
+    monkeypatch.setattr(repo, "load", slow)
+    with ThreadPoolExecutor(3) as pool:
+        assert all(pool.map(registry.index, [folder] * 3))
+    assert most == [1]
 
 
 def test_broken_file_is_indexed_with_error(registry: ProjectRegistry, service: ProjectService) -> None:

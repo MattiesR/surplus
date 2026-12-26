@@ -276,6 +276,7 @@ def test_system_prompt_names_the_proposal_blocks() -> None:
     assert "```surplus-description:<project-id>" in SYSTEM_PROMPT
     assert "```surplus-goals:<project-id>" in SYSTEM_PROMPT
     assert "```surplus-tasks:<project-id>" in SYSTEM_PROMPT
+    assert "\nDecided: The question in full? → " in SYSTEM_PROMPT  # what the panel's parser reads
 
 
 def _answer(text: str) -> Answer:
