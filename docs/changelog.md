@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — TypeScript's build cache is no longer in git (T-203) · 2026-12-25
+
+**Changed**
+- `frontend/tsconfig.tsbuildinfo` is ignored instead of tracked. `make check` and `make build` rewrite it, so it showed up as a change
+  after every check and could conflict in merges. A test fails when a file that `.gitignore` names is tracked.
+
+**Known**
+- A run branch that started before this and also changed the file conflicts once when it is merged. Resolve it by deleting the file.
+
 ## Unreleased — old files from runs are cleaned up (T-207) · 2026-12-25
 
 **Added**
