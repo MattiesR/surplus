@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -150,13 +152,18 @@ def prepare_clone(
     if dest.exists():
         raise GitError(f"{dest} already exists")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [*_BASE, "clone", "--quiet", "--no-local", "--no-hardlinks", str(repo), str(dest)],
-        capture_output=True,
-        text=True,
-        timeout=600,
-        env=_env(),
-    )
+    for wait in (2, 0):  # once more: it broke off halfway before, for no lasting reason (run r222)
+        proc = subprocess.run(
+            [*_BASE, "clone", "--quiet", "--no-local", "--no-hardlinks", str(repo), str(dest)],
+            capture_output=True,
+            text=True,
+            timeout=600,
+            env=_env(),
+        )
+        if proc.returncode == 0:
+            break
+        shutil.rmtree(dest, ignore_errors=True)
+        time.sleep(wait)
     if proc.returncode != 0:
         raise GitError(f"git clone: {proc.stderr.strip()[-1500:]}")
     if existing:

@@ -13,7 +13,7 @@ from test_media import PNG, QUESTION, media_agent
 from test_review import client_for  # noqa: F401 - fixture
 from test_runner_service import Env, env, git_identity, run_to_end  # noqa: F401 - fixtures
 
-from surplus.cleanup import EVERY, KEEP, KEEP_CLONE, MediaCleanup
+from surplus.cleanup import EVERY, KEEP, KEEP_CLONE, KEEP_PACKAGES, MediaCleanup
 from surplus.db.models import RunRow
 from surplus.inbox import Inbox
 from surplus.projects import repo
@@ -102,6 +102,32 @@ async def test_a_clone_left_by_a_run_that_is_over_goes_after_a_week(env: Env, st
     over = state in {"done", "failed", "cancelled", "paused_by_user", "budget_exhausted"}
     assert clone.exists() is not over
     assert kept(env, run.id).is_dir()  # the files for you stay 90 days
+
+
+async def test_installed_packages_of_a_cancelled_run_go_first(env: Env, tmp_path: Path) -> None:
+    run = await handed_over(env)
+    clone = env.svc.run_dir(run.id) / "repo"
+    outside = tmp_path / "outside"
+    for file in (
+        clone / "app.py",
+        clone / "frontend/node_modules/a/node_modules/b/index.js",
+        clone / ".venv/pyvenv.cfg",
+        clone / "tools/.venv/notes.txt",  # not made by a tool: it may be work
+        outside / "pyvenv.cfg",
+    ):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("x")
+    (clone / "node_modules").symlink_to(outside)
+    (clone / "venv").symlink_to(outside)
+    set_state(env, run.id, RunState.CANCELLED)
+    env.clock.advance(KEEP_PACKAGES - timedelta(minutes=1))
+    cleanup(env).clean()
+    assert (clone / ".venv").is_dir()
+    env.clock.advance(timedelta(minutes=1))
+    cleanup(env).clean()
+    assert not (clone / ".venv").exists() and not (clone / "frontend/node_modules").exists()
+    assert (clone / "app.py").exists() and (clone / "tools/.venv/notes.txt").exists()
+    assert (outside / "pyvenv.cfg").exists()
 
 
 async def test_files_of_an_open_question_stay_until_it_is_answered(env: Env) -> None:

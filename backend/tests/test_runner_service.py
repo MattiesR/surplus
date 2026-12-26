@@ -884,3 +884,29 @@ def test_surplus_decides_whether_work_is_ready(over: dict[str, object], tests: s
 
 def test_a_check_without_points_is_no_check() -> None:
     assert report.extract_check(check_block(points=[]))[0] is None
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_a_clone_that_breaks_off_is_tried_once_more(
+    env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failures: int
+) -> None:
+    clone, real, tries = tmp_path / "clone", subprocess.run, 0
+
+    def run(argv: list[str], **kw: object):  # type: ignore[no-untyped-def]
+        nonlocal tries
+        if "clone" in argv:
+            tries += 1
+            if tries <= failures:
+                (clone / ".git").mkdir(parents=True)  # what was copied so far
+                return subprocess.CompletedProcess(argv, 128, "", "fetch-pack: unexpected disconnect")
+        return real(argv, **kw)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("surplus.runner.gitops.subprocess.run", run)
+    monkeypatch.setattr("surplus.runner.gitops.time.sleep", lambda s: None)
+    if failures == 1:
+        assert gitops.prepare_clone(env.folder, clone, "work") == git(env.folder, "rev-parse", "HEAD").strip()
+    else:
+        with pytest.raises(gitops.GitError, match="unexpected disconnect"):
+            gitops.prepare_clone(env.folder, clone, "work")
+        assert not clone.exists()
+    assert tries == 2
