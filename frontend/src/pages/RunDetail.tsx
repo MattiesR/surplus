@@ -144,6 +144,7 @@ function Report({ run }: { run: RunDetail }) {
             {(r.next_suggestions ?? []).map((s, i) => (
               <li key={i}>
                 ~{s.size} {s.title}
+                {(s.after ?? []).length > 0 && <span className="muted"> (after {s.after!.join(", ")})</span>}
                 {s.why ? <span className="muted"> — {s.why}</span> : null}
               </li>
             ))}

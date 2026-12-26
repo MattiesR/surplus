@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Task } from "../api/client";
-import { mergeOrder, split, toView, viewOf } from "./backlog";
+import { canWaitFor, mergeOrder, split, titleSaysAfter, toView, viewOf } from "./backlog";
 
 const task = (id: string, done = false, flags: string[] = []): Task => ({
   id,
@@ -11,6 +11,9 @@ const task = (id: string, done = false, flags: string[] = []): Task => ({
   acceptance: null,
   flags,
   notes: [],
+  after: [],
+  waits_for: [],
+  waits_for_review: [],
 });
 const ids = (tasks: Task[]) => tasks.map((t) => t.id);
 
@@ -35,6 +38,27 @@ describe("split", () => {
   it("returns a reopened proposal to the proposals", () => {
     expect(viewOf(task("T-001", true, ["proposed"]))).toBe("done");
     expect(viewOf(task("T-001", false, ["proposed"]))).toBe("proposals");
+  });
+});
+
+describe("dependencies", () => {
+  const after = (id: string, ...ids: string[]): Task => ({ ...task(id), after: ids });
+
+  it("offers no task that would close a circle, however long", () => {
+    const tasks = [after("T-001"), after("T-002", "T-003"), after("T-003", "T-001"), after("T-004", "T-002"), after("T-005")];
+    expect(ids(canWaitFor(tasks, "T-001"))).toEqual(["T-005"]);
+    expect(ids(canWaitFor(tasks, "T-003"))).toEqual(["T-001", "T-005"]);
+    expect(canWaitFor(tasks, null)).toHaveLength(5);
+  });
+
+  it("notices a title that says it waits, until the dependency is set", () => {
+    const t = { ...task("T-009"), title: "After the file storage is merged: show the files" };
+    expect(titleSaysAfter(t)).toBe(true);
+    expect(titleSaysAfter({ ...t, title: "After the dashboard shows run media: tell agents" })).toBe(true);
+    expect(titleSaysAfter({ ...t, title: "After a reset, ask for the time" })).toBe(false);
+    expect(titleSaysAfter({ ...t, after: ["T-001"] })).toBe(false);
+    expect(titleSaysAfter({ ...t, done: true })).toBe(false);
+    expect(titleSaysAfter({ ...t, title: "Show the look after a merge" })).toBe(false);
   });
 });
 

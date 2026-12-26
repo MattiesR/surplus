@@ -7,7 +7,7 @@ from dataclasses import replace
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from surplus.optimizer.selection import Candidate, Mode, project_shares, select_task
+from surplus.optimizer.selection import Candidate, Mode, idle, project_shares, select_task
 
 
 def cand(project: str = "a", task: str = "T-001", **kw: object) -> Candidate:
@@ -49,6 +49,26 @@ def test_waiting_tasks_are_skipped_with_a_reason() -> None:
         "a run of it waits for your review",
     ]
     assert select_task([cand(active=False)], 50, {}) == select_task([], 50, {})
+
+
+def test_a_task_waits_for_the_tasks_it_depends_on() -> None:
+    first = cand(task="T-001", task_priority=3)
+    later = cand(task="T-002", task_priority=0, answered=True, waits_for=("T-001", "T-007"))
+    unmerged = cand(task="T-003", task_priority=0, waits_for_review=("T-008",))
+    assert chosen([later, unmerged, first]) == "a/T-001"
+    sel = select_task([later, unmerged], 50, {})
+    assert sel.choice is None and dict(sel.skipped) == {
+        "a/T-002": "waits until these tasks are done: T-001, T-007",
+        "a/T-003": "waits for your review of the runs on: T-008",
+    }
+    why = idle(sel.skipped, 0)
+    assert (why.after, why.review) == (1, 1) and why.user_can_unblock
+    assert why.describe() == (
+        "nothing to run: 1 task waits for your review of a run; 1 task waits for other tasks to be done"
+    )
+    # An answer would not let it start, so the user is not asked for one.
+    [(_, reason)] = select_task([replace(later, question_pending=True)], 50, {}).skipped
+    assert reason.startswith("waits until") and not idle([("a/T-002", reason)], 0).user_can_unblock
 
 
 def test_size_fit_and_split_mode() -> None:

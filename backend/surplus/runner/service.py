@@ -41,13 +41,13 @@ from surplus.files import RefusedError
 from surplus.optimizer import control
 from surplus.predictor.spend import run_spend
 from surplus.projects import references, repo
-from surplus.projects.backlog import Backlog, BacklogItem, Size
+from surplus.projects.backlog import Backlog, BacklogItem, Size, resolve_ref
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, ProjectService
 from surplus.runner import gitops, media, prompt, report
 from surplus.runner.container import TOKEN_ENV, ContainerRuntime, RunContainerSpec, image_problem, instance_id
 from surplus.runner.guard import Limits, budget_pct, over_limit
-from surplus.runner.state import ACTIVE, ExitReason, Rating, RunState, recover, transition
+from surplus.runner.state import ACTIVE, ExitReason, Rating, RunState, Unmerged, recover, transition
 from surplus.runner.stream import LogEntry, Rise, StreamState, handle_line, reading_rise
 
 log = structlog.get_logger(__name__)
@@ -141,6 +141,40 @@ def can_continue(row: RunRow) -> bool:
         and row.exit_reason in CONTINUABLE
         and bool(row.session_id)
     )
+
+
+def _add_suggestions(doc: Backlog, suggestions: list[report.Suggestion]) -> None:
+    """Add an agent's suggestions as proposals, except those that are already there. A dependency that cannot
+    be kept becomes a note on the proposal, so the user sees it before accepting."""
+
+    def key(title: str) -> str:
+        return " ".join(title.lower().split())
+
+    known = {key(i.title): i.id for i in doc.items}
+    new: list[tuple[BacklogItem, report.Suggestion]] = []
+    ids: list[str] = []  # per suggestion, the task it became or already was
+    for sug in suggestions:
+        if (there := known.get(key(sug.title))) is None:
+            item = BacklogItem(
+                id=doc.next_id(), title=sug.title, priority=2, size=Size(sug.size), flags=["proposed"]
+            )
+            new.append((doc.add(item), sug))
+            there = item.id
+        ids.append(there)
+    for item, sug in new:
+        lost: list[str] = []
+        for ref in sug.after:
+            before = list(item.after)
+            try:
+                item.after = list(dict.fromkeys([*before, resolve_ref(ref, ids)]))
+                item.validate()
+                doc.check_dependencies()
+            except ValueError:
+                item.after = before
+                lost.append(ref)
+        if lost:
+            refs = ", ".join(lost)
+            item.notes.append(f"  The agent also wanted this to wait for {refs}, but that is not possible.")
 
 
 class RunService:
@@ -296,6 +330,9 @@ class RunService:
                     problems.append(f"{task_id} is a proposal; accept it first")
                 if "blocked" in task.flags:
                     problems.append(f"{task_id} is blocked")
+                if waits := self.waits_for(project_id, snap.backlog, task):
+                    # The user may still decide to start it; `start` refuses it for an automatic run.
+                    warnings.append(waits)
                 if any(r.project_id == project_id and r.task_id == task.id for r in self.active_runs()):
                     problems.append(f"a run of {task_id} is already in progress")
                 if task.size is Size.L:
@@ -330,6 +367,28 @@ class RunService:
             if meta and meta.run_timeout_minutes
             else self.settings.run_timeout_minutes,
         )
+
+    def unmerged(self) -> Unmerged:
+        """The tasks whose work is not in the project yet, although they may already be ticked off."""
+        with self.sm() as session:
+            rows = session.execute(
+                select(RunRow.project_id, RunRow.task_id, RunRow.state).where(
+                    RunRow.state.in_([s.value for s in (*ACTIVE, S.AWAITING_FEEDBACK)])
+                )
+            ).all()
+        tasks = [(p, t, state == S.AWAITING_FEEDBACK.value) for p, t, state in rows if t]
+        return Unmerged(
+            frozenset((p, t) for p, t, waiting in tasks if not waiting),
+            frozenset((p, t) for p, t, waiting in tasks if waiting),
+        )
+
+    def waits_for(self, project_id: str, backlog: Backlog, task: BacklogItem) -> str | None:
+        """What this task still waits for (ADR 0060), as a sentence; None when it may start."""
+        unmerged = self.unmerged()
+        waits = backlog.waits_for(task, unmerged.working(project_id), unmerged.to_review(project_id))
+        parts = [f"{', '.join(waits.open)} to be done"] if waits.open else []
+        parts += [f"your review of the work on {', '.join(waits.review)}"] if waits.review else []
+        return f"{task.id} waits for {' and for '.join(parts)}" if parts else None
 
     def _runtime_problems(self, limits: Limits) -> list[str]:
         """Checks shared by a new run and a continuation: concurrency, limits, token, CLI."""
@@ -405,6 +464,8 @@ class RunService:
             snap = self.projects.snapshot(project_id)
             assert snap.backlog is not None
             task = snap.backlog.get(task_id)
+            if trigger == "auto" and (waits := self.waits_for(project_id, snap.backlog, task)):
+                raise PreflightError([waits])
             now = self.clock.now()
             cap, run_budget = pf.cap_five_hour_pct, pf.budget_pct
             if budget is not None:
@@ -1372,15 +1433,7 @@ class RunService:
             if verified == "pass" and has_commits:
                 with contextlib.suppress(KeyError):
                     doc.get(task.id).done = True
-            known = {" ".join(i.title.lower().split()) for i in doc.items}
-            for sug in rep.next_suggestions:
-                if " ".join(sug.title.lower().split()) in known:
-                    continue
-                item = BacklogItem(
-                    id=doc.next_id(), title=sug.title, priority=2, size=Size(sug.size), flags=["proposed"]
-                )
-                item.validate()
-                doc.add(item)
+            _add_suggestions(doc, rep.next_suggestions)
 
         try:
             self.projects.edit_backlog_latest(project_id, fn)

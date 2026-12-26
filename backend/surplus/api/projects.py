@@ -20,6 +20,7 @@ from surplus.projects import assist, repo
 from surplus.projects import backlog as bl
 from surplus.projects.registry import ProjectRegistry
 from surplus.projects.service import InvalidDocumentError, NewTask, NotFoundError, ProjectService
+from surplus.runner.state import Unmerged
 from surplus.secrets import CLAUDE_TOKEN, has_secret
 
 log = structlog.get_logger(__name__)
@@ -76,6 +77,11 @@ class TaskOut(BaseModel):
     acceptance: str | None
     flags: list[str]
     notes: list[str]
+    after: list[str] = Field(description="Ids of the tasks this one depends on")
+    waits_for: list[str] = Field(description="Those of `after` that are not done, or still being worked on")
+    waits_for_review: list[str] = Field(
+        description="Those of `after` that an agent finished, but whose run waits for your merge or discard"
+    )
 
 
 class DecisionOut(BaseModel):
@@ -167,11 +173,15 @@ class SettingsIn(BaseModel):
     ] = Field(default_factory=list)
 
 
+AFTER_HELP = 'Tasks this one waits for: "T-012", or "#2" for the second task of the same request'
+
+
 class NewTaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     priority: int = Field(default=2, ge=0, le=3)
     size: Literal["S", "M", "L"] | None = None
     acceptance: str | None = Field(default=None, max_length=1000)
+    after: list[str] = Field(default_factory=list, max_length=bl.MAX_AFTER, description=AFTER_HELP)
 
 
 class TaskIn(NewTaskIn):
@@ -195,6 +205,9 @@ class TaskPatch(BaseModel):
     done: bool | None = None
     proposed: bool | None = None
     blocked: bool | None = None
+    after: list[str] | None = Field(
+        default=None, max_length=bl.MAX_AFTER, description="The ids of all tasks this one waits for"
+    )
 
 
 class ReorderIn(BaseModel):
@@ -237,7 +250,28 @@ def _svc(request: Request) -> ProjectService:
     return svc
 
 
-def _detail(pid: str, snap: repo.ProjectSnapshot) -> ProjectDetail:
+def _unmerged(request: Request) -> Unmerged:
+    unmerged: Unmerged = request.app.state.runs.unmerged()
+    return unmerged
+
+
+def _task(item: bl.BacklogItem, waits: bl.Waits) -> TaskOut:
+    return TaskOut(
+        id=item.id,
+        title=item.title,
+        priority=item.priority,
+        size=item.size.value if item.size else None,
+        done=item.done,
+        acceptance=item.acceptance,
+        flags=item.flags,
+        notes=item.notes,
+        after=item.after,
+        waits_for=list(waits.open),
+        waits_for_review=list(waits.review),
+    )
+
+
+def _detail(pid: str, snap: repo.ProjectSnapshot, unmerged: Unmerged) -> ProjectDetail:
     meta = snap.meta
     return ProjectDetail(
         id=pid,
@@ -259,16 +293,7 @@ def _detail(pid: str, snap: repo.ProjectSnapshot) -> ProjectDetail:
         backlog=None
         if snap.backlog is None
         else [
-            TaskOut(
-                id=i.id,
-                title=i.title,
-                priority=i.priority,
-                size=i.size.value if i.size else None,
-                done=i.done,
-                acceptance=i.acceptance,
-                flags=i.flags,
-                notes=i.notes,
-            )
+            _task(i, snap.backlog.waits_for(i, unmerged.working(pid), unmerged.to_review(pid)))
             for i in snap.backlog.items
         ],
         decisions=[
@@ -370,7 +395,7 @@ def create_project(body: CreateProjectIn, request: Request) -> ProjectDetail | J
     except subprocess.CalledProcessError as exc:
         return JSONResponse({"detail": f"git init failed: {exc.stderr!r}"}, status_code=500)
     assert snap.meta is not None
-    return _detail(snap.meta.id, snap)
+    return _detail(snap.meta.id, snap, _unmerged(request))
 
 
 @router.get(
@@ -385,7 +410,7 @@ def create_project(body: CreateProjectIn, request: Request) -> ProjectDetail | J
 )
 def get_project(project_id: str, request: Request) -> ProjectDetail | JSONResponse:
     try:
-        return _detail(project_id, _svc(request).snapshot(project_id))
+        return _detail(project_id, _svc(request).snapshot(project_id), _unmerged(request))
     except NotFoundError as exc:
         return error_response(exc)
 
@@ -469,6 +494,7 @@ def add_task(project_id: str, body: TaskIn, request: Request) -> HashOut | JSONR
             body.priority,
             bl.Size(body.size) if body.size else None,
             body.acceptance,
+            after=tuple(body.after),
         )
         return HashOut(hash=h)
     except HANDLED as exc:
@@ -489,7 +515,8 @@ def add_task(project_id: str, body: TaskIn, request: Request) -> HashOut | JSONR
 def add_tasks(project_id: str, body: TasksIn, request: Request) -> TasksAddedOut | JSONResponse:
     """Add the tasks the user picked from a help-chat draft (ADR 0039): all of them or none."""
     tasks = [
-        NewTask(t.title, t.priority, bl.Size(t.size) if t.size else None, t.acceptance) for t in body.tasks
+        NewTask(t.title, t.priority, bl.Size(t.size) if t.size else None, t.acceptance, tuple(t.after))
+        for t in body.tasks
     ]
     try:
         ids = _svc(request).add_tasks(project_id, tasks)

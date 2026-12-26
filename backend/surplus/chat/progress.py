@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 
 from surplus.db.models import RunRow
+from surplus.projects.backlog import BacklogItem
 from surplus.projects.repo import ProjectSnapshot
 from surplus.runner.report import RunReport
 from surplus.runner.state import ACTIVE, RunState
@@ -98,6 +99,10 @@ def run_fact(row: RunRow, report: RunReport | None) -> RunFact:
     )
 
 
+def _after(item: BacklogItem) -> str:
+    return f", after {', '.join(item.after)}" if item.after else ""
+
+
 def project_progress(
     project_id: str, snap: ProjectSnapshot, runs: Sequence[RunFact], questions: Sequence[QuestionFact]
 ) -> ProjectProgress:
@@ -109,7 +114,10 @@ def project_progress(
         status=snap.meta.status.value if snap.meta else "error",
         goals=[f"{g.id}. {g.title}" for g in snap.goals.goals],
         done=sum(i.done for i in items),
-        open=[f"{i.id} (P{i.priority}{', blocked' if 'blocked' in i.flags else ''}) {i.title}" for i in todo],
+        open=[
+            f"{i.id} (P{i.priority}{', blocked' if 'blocked' in i.flags else ''}{_after(i)}) {i.title}"
+            for i in todo
+        ],
         proposed=[f"{i.id} {i.title}" for i in items if i.proposed and not i.done],
         runs=list(runs),
         questions=list(questions),

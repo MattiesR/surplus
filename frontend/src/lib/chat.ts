@@ -100,7 +100,9 @@ export function parseProposal(className: string | undefined | null): Proposal | 
 }
 
 export type Size = "S" | "M" | "L";
-export type DraftTask = { title: string; priority: number; size: Size | null; acceptance: string | null };
+export type NewTask = { title: string; priority: number; size: Size | null; acceptance: string | null; after: string[] };
+/** `n` is the task's place in its block, counted from 1: other drafts name it as "#n" in `after`. */
+export type DraftTask = NewTask & { n: number };
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 
@@ -118,17 +120,22 @@ export function parseTasks(text: string): { tasks: DraftTask[]; unread: string[]
     else unread.push(line);
   }
   const tasks: DraftTask[] = [];
-  for (const entry of entries) {
-    const m = /^(?:\[ \] )?(?:T-\d+ )?(?:\(P([0-3])(?:, ~([SML]))?\) )?(.*)$/.exec(oneLine(entry));
-    const [title = "", ...rest] = (m?.[3] ?? "").split(/ — acceptance:/);
+  for (const [i, entry] of entries.entries()) {
+    const m =
+      /^(?:\[ \] )?(?:T-\d+ )?(?:\(P([0-3])(?:, ~([SML]))?(?:, after ((?:T-\d{3,}|#\d+)(?:, (?:T-\d{3,}|#\d+))*))?\) )?(.*)$/.exec(
+        oneLine(entry),
+      );
+    const [title = "", ...rest] = (m?.[4] ?? "").split(/ — acceptance:/);
     // "(P" or "[" left at the start is a marker that was written wrong; more than one separator is ambiguous.
     if (!title.trim() || /^(\(P\d|\[[ x]?\] )/.test(title) || rest.length > 1) unread.push(`- ${oneLine(entry)}`);
     else
       tasks.push({
+        n: i + 1,
         title: title.trim(),
         priority: m?.[1] ? Number(m[1]) : 2,
         size: (m?.[2] as Size | undefined) ?? null,
         acceptance: rest[0]?.trim() || null,
+        after: [...new Set(m?.[3]?.split(", ") ?? [])],
       });
   }
   return { tasks, unread };
@@ -138,6 +145,30 @@ export function parseTasks(text: string): { tasks: DraftTask[]; unread: string[]
 export function sameTask<T extends { title: string }>(draft: DraftTask, backlog: T[]): T | undefined {
   const key = (t: string) => oneLine(t).toLowerCase();
   return backlog.find((t) => key(t.title) === key(draft.title));
+}
+
+/**
+ * What to send for the picked drafts. A "#n" becomes the id of a draft that is already in the backlog, or the place of
+ * a picked one in the new list. A draft that waits for one that will not be there is a problem, never dropped silently.
+ */
+export function toAdd(
+  picked: DraftTask[],
+  existing: ReadonlyMap<number, string>,
+): { tasks: NewTask[]; problems: string[] } {
+  const problems: string[] = [];
+  const tasks = picked.map(({ n, ...task }) => ({
+    ...task,
+    after: task.after.flatMap((ref) => {
+      if (!ref.startsWith("#")) return [ref];
+      const wanted = Number(ref.slice(1));
+      const id = existing.get(wanted);
+      if (id) return [id];
+      const at = picked.findIndex((p) => p.n === wanted);
+      if (at < 0 || wanted === n) problems.push(`Task #${n} waits for ${ref}, which is not picked. Pick both or neither.`);
+      return [`#${at + 1}`];
+    }),
+  }));
+  return { tasks, problems };
 }
 
 export type DiffLine = { op: " " | "+" | "-"; text: string };

@@ -5,22 +5,27 @@ Item grammar (one line, canonical spacing, no trailing whitespace):
     - [ ] T-007 (P1, ~S) Add CSV export — acceptance: exports every row
     - [x] T-003 (P2) Set up CI
     - [ ] T-012 (P3, ~M, proposed) Dark mode
+    - [ ] T-013 (P2, ~S, after T-007, T-012) Document the export
 
     status   "[ ]" open | "[x]" done
     id       T-<digits>, unique in the file
-    meta     (P0..P3[, ~S|~M|~L][, flag]*)   flags: proposed, blocked
+    meta     (P0..P3[, ~S|~M|~L][, flag]*[, after T-<digits>[, T-<digits>]*])   flags: proposed, blocked
     title    free text, must not contain " — acceptance: "
     accept.  optional, after " — acceptance: "
 
 Lines indented by two spaces directly under an item are its notes. Every other line (headings, prose, blank
 lines) is kept verbatim. A line that starts with "- [" but does not match the grammar is an error with its
 line number, so a typo is reported instead of silently dropped.
+
+"after" names the tasks this one depends on (ADR 0060); it always comes last between the brackets. Automatic
+runs leave the task alone until all of those are finished. Each must be a task in the same file, and a task
+can never end up waiting for itself: both are errors with their line number too.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -29,10 +34,13 @@ FLAGS = frozenset({"proposed", "blocked"})
 
 _ITEM_RE = re.compile(
     r"^- \[(?P<done>[ x])\] (?P<id>T-\d{3,}) "
-    r"\((?P<prio>P[0-3])(?:, ~(?P<size>[SML]))?(?P<flags>(?:, [a-z]+)*)\) "
+    r"\((?P<prio>P[0-3])(?:, ~(?P<size>[SML]))?(?P<flags>(?:, [a-z]+)*)"
+    r"(?:, after (?P<after>T-\d{3,}(?:, T-\d{3,})*))?\) "
     r"(?P<rest>\S.*)$"
 )
 _ID_RE = re.compile(r"^T-(\d{3,})$")
+_AFTER_RE = re.compile(r"^- \[[ x]\] T-\d{3,} \([^)]*\bafter\b")  # meant as a dependency, but written wrong
+MAX_AFTER = 20
 
 
 class Size(StrEnum):
@@ -58,6 +66,7 @@ class BacklogItem:
     acceptance: str | None = None
     flags: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # raw note lines, including their indentation
+    after: list[str] = field(default_factory=list)  # ids of the tasks it depends on
 
     @property
     def proposed(self) -> bool:
@@ -89,19 +98,50 @@ class BacklogItem:
         unknown = set(self.flags) - FLAGS
         if unknown:
             raise ValueError(f"unknown flags {sorted(unknown)}")
+        self.validate_after()
         for note in self.notes:
             if not note.startswith("  "):
                 raise ValueError("notes must be indented by two spaces")
+
+    def validate_after(self) -> None:
+        for ref in self.after:
+            if not _ID_RE.match(ref):
+                raise ValueError(f"{self.id} cannot wait for {ref!r}: that is not a task id")
+        if len(set(self.after)) != len(self.after):
+            raise ValueError(f"{self.id} names the same task twice after 'after'")
+        if len(self.after) > MAX_AFTER:
+            raise ValueError(f"a task can wait for at most {MAX_AFTER} others")
 
     def render(self) -> list[str]:
         meta = [f"P{self.priority}"]
         if self.size is not None:
             meta.append(f"~{self.size.value}")
         meta.extend(self.flags)
+        if self.after:
+            meta.append(f"after {', '.join(self.after)}")
         line = f"- [{'x' if self.done else ' '}] {self.id} ({', '.join(meta)}) {self.title}"
         if self.acceptance is not None:
             line += ACCEPT_SEP + self.acceptance
         return [line, *self.notes]
+
+
+@dataclass(frozen=True)
+class Waits:
+    """What a task still waits for; empty (false) when all its dependencies are finished."""
+
+    open: tuple[str, ...] = ()  # not done, or an agent still works on it
+    review: tuple[str, ...] = ()  # done by an agent, but a run of it waits for merge or discard
+
+    def __bool__(self) -> bool:
+        return bool(self.open or self.review)
+
+
+class DependencyError(ValueError):
+    """Dependencies that can never be met: an unknown task, or a circle."""
+
+    def __init__(self, item_id: str, message: str) -> None:
+        self.item_id = item_id
+        super().__init__(message)
 
 
 @dataclass
@@ -141,10 +181,56 @@ class Backlog:
             self.blocks.insert(last + 1, item)
         return item
 
-    def remove(self, item_id: str) -> BacklogItem:
-        item = self.get(item_id)
-        self.blocks.remove(item)
-        return item
+    def remove(self, *item_ids: str) -> None:
+        """Remove tasks. Refused while an open task that stays depends on one; finished ones forget it."""
+        gone = [self.get(i) for i in item_ids]
+        stay = [i for i in self.items if i.id not in item_ids]
+        for item in stay:
+            if not item.done and (needed := [i for i in item.after if i in item_ids]):
+                raise ValueError(
+                    f"{item.id} waits for {', '.join(needed)}: change what {item.id} waits for first"
+                )
+        for item in stay:
+            item.after = [i for i in item.after if i not in item_ids]
+        for item in gone:
+            self.blocks.remove(item)
+
+    def check_dependencies(self) -> None:
+        """Raise `DependencyError` for the first task whose dependencies can never be met."""
+        after = {i.id: i.after for i in self.items}
+        for item_id, refs in after.items():
+            for ref in refs:
+                if ref == item_id:
+                    raise DependencyError(item_id, f"{item_id} cannot wait for itself")
+                if ref not in after:
+                    raise DependencyError(item_id, f"{item_id} waits for {ref}, but there is no task {ref}")
+        finished: set[str] = set()
+        for start in after:
+            path: list[str] = []  # the tasks from `start` to here, each waiting for the next
+            stack = [iter([start])]
+            while stack:
+                ref = next(stack[-1], "")
+                if not ref:
+                    stack.pop()
+                    if path:
+                        finished.add(path.pop())
+                elif ref in path:
+                    circle = [*path[path.index(ref) :], ref]
+                    raise DependencyError(ref, f"tasks wait for each other in a circle: {' → '.join(circle)}")
+                elif ref not in finished:
+                    path.append(ref)
+                    stack.append(iter(after[ref]))
+
+    def waits_for(self, item: BacklogItem, working: Collection[str], to_review: Collection[str]) -> Waits:
+        """What `item` still waits for. `working` and `to_review` are the tasks with an unfinished run or one
+        that waits for the user: a task is ticked off when its tests pass, before its work is merged."""
+        open_, review = [], []
+        for ref in item.after:
+            if not self.get(ref).done or ref in working:
+                open_.append(ref)
+            elif ref in to_review:
+                review.append(ref)
+        return Waits(tuple(open_), tuple(review))
 
     def reorder(self, ids: Iterable[str]) -> None:
         """Put the items in the given order. Items keep the slots items had; other lines do not move."""
@@ -164,6 +250,16 @@ class Backlog:
         return text + "\n" if self.final_newline else text
 
 
+def resolve_ref(ref: str, new_ids: list[str]) -> str:
+    """The id behind what a new task says it waits for: "#2" is the second task of the same list."""
+    if not ref.startswith("#"):
+        return ref
+    n = int(ref[1:]) if ref[1:].isdecimal() else 0
+    if not 1 <= n <= len(new_ids):
+        raise ValueError(f"there is no task {ref} in this list")
+    return new_ids[n - 1]
+
+
 def parse(text: str) -> Backlog:
     if "\r" in text:
         raise BacklogError(1, "Windows line endings are not supported; save the file with LF line endings")
@@ -172,7 +268,7 @@ def parse(text: str) -> Backlog:
     if final_newline:
         raw_lines.pop()
     blocks: list[str | BacklogItem] = []
-    seen: set[str] = set()
+    lines: dict[str, int] = {}
     current: BacklogItem | None = None
     for lineno, raw in enumerate(raw_lines, start=1):
         if current is not None and raw.startswith("  ") and raw.strip():
@@ -185,6 +281,10 @@ def parse(text: str) -> Backlog:
         if raw != raw.rstrip():
             raise BacklogError(lineno, "trailing whitespace on a task line")
         m = _ITEM_RE.match(raw)
+        if (not m and _AFTER_RE.match(raw)) or (m and "after" in m.group("flags").split(", ")):
+            raise BacklogError(
+                lineno, "what a task waits for comes last between the brackets: '(P2, after T-001, T-002)'"
+            )
         if not m:
             raise BacklogError(
                 lineno, "task line does not match '- [ ] T-001 (P1, ~S) Title — acceptance: …'"
@@ -206,9 +306,9 @@ def parse(text: str) -> Backlog:
         if title != title.strip():
             raise BacklogError(lineno, "title has extra spaces")
         item_id = m.group("id")
-        if item_id in seen:
+        if item_id in lines:
             raise BacklogError(lineno, f"duplicate task id {item_id}")
-        seen.add(item_id)
+        lines[item_id] = lineno
         size = m.group("size")
         current = BacklogItem(
             id=item_id,
@@ -218,11 +318,22 @@ def parse(text: str) -> Backlog:
             done=m.group("done") == "x",
             acceptance=acceptance_value,
             flags=flags,
+            after=m.group("after").split(", ") if m.group("after") else [],
         )
+        try:
+            current.validate_after()
+        except ValueError as exc:
+            raise BacklogError(lineno, str(exc)) from exc
         blocks.append(current)
-    return Backlog(blocks, final_newline)
+    doc = Backlog(blocks, final_newline)
+    try:
+        doc.check_dependencies()
+    except DependencyError as exc:
+        raise BacklogError(lines[exc.item_id], str(exc)) from exc
+    return doc
 
 
 NEW_BACKLOG = (
-    "# Backlog\n\n<!-- Task syntax: - [ ] T-001 (P1, ~S) Title — acceptance: how we know it is done -->\n"
+    "# Backlog\n\n<!-- Task syntax: - [ ] T-001 (P1, ~S) Title — acceptance: how we know it is done · "
+    "(P1, ~S, after T-001) waits until T-001 is done and merged -->\n"
 )

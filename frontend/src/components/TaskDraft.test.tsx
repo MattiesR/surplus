@@ -15,6 +15,9 @@ const task = (id: string, title: string): Task => ({
   acceptance: null,
   flags: [],
   notes: [],
+  after: [],
+  waits_for: [],
+  waits_for_review: [],
 });
 const project = (backlog: Task[] | null) => ({ id: "demo", name: "Demo", backlog }) as unknown as ProjectDetail;
 
@@ -22,12 +25,12 @@ let root: Root;
 let host: HTMLElement;
 let shown = 0; // a new key per show: each one is a fresh page
 
-async function show(ready = true): Promise<void> {
+async function show(ready = true, content = DRAFT): Promise<void> {
   const client = new QueryClient();
   await act(async () =>
     root.render(
       <QueryClientProvider key={++shown} client={client}>
-        <TaskDraft projectId="demo" content={DRAFT} ready={ready} />
+        <TaskDraft projectId="demo" content={content} ready={ready} />
       </QueryClientProvider>,
     ),
   );
@@ -66,10 +69,23 @@ describe("TaskDraft", () => {
     await act(async () => button()!.click());
     await settle();
     expect(add).toHaveBeenCalledExactlyOnceWith("demo", [
-      { title: "Read a CSV", priority: 1, size: "S", acceptance: "names come from the header" },
+      { title: "Read a CSV", priority: 1, size: "S", acceptance: "names come from the header", after: [] },
     ]);
     expect(host.textContent).toContain("In the backlog as T-002");
     expect(button()?.disabled).toBe(true); // only the unticked one is left
+  });
+
+  it("adds a draft that waits for another only together with it", async () => {
+    vi.spyOn(api, "project").mockResolvedValue(project([]));
+    const add = vi.spyOn(api, "addTasks").mockResolvedValue({ ids: ["T-001", "T-002"] });
+    await show(true, "- (P1) First\n- (P2, after #1) Second\n");
+    expect(host.textContent).toContain("Starts only after: #1");
+    await act(async () => boxes()[0]!.click());
+    expect(host.textContent).toContain("Task #2 waits for #1, which is not picked.");
+    expect(button()?.disabled).toBe(true);
+    await act(async () => boxes()[0]!.click());
+    await act(async () => button()!.click());
+    expect(add.mock.calls[0]![1].map((t) => t.after)).toEqual([[], ["#1"]]);
   });
 
   it("waits for the answer to finish", async () => {

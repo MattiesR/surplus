@@ -55,7 +55,8 @@ FINISHED = frozenset({RunState.AWAITING_FEEDBACK, RunState.DONE, RunState.FAILED
 @dataclass(frozen=True)
 class Waiting:
     """Automatic runs found nothing to start that only the user can change (T-043): open tasks held back by a
-    run waiting for review or by a question, and proposed tasks not accepted yet. For a dashboard banner."""
+    run waiting for review (their own, or of a task they depend on) or by a question, and proposed tasks not
+    accepted yet. For a dashboard banner."""
 
     review: int
     answer: int
@@ -219,13 +220,6 @@ class Dispatcher:
     def candidates(self) -> list[Candidate]:
         """Every open task of every active project, with what selection needs to know about it."""
         with self.sm() as session:
-            waiting = set(
-                session.execute(
-                    select(RunRow.project_id, RunRow.task_id).where(
-                        RunRow.state == RunState.AWAITING_FEEDBACK.value
-                    )
-                ).all()
-            )
             last_run = {
                 (p, t): ts
                 for p, t, ts in session.execute(
@@ -234,6 +228,7 @@ class Dispatcher:
                     )
                 ).all()
             }
+        unmerged = self.runs.unmerged()
         questions = self.inbox.by_task() if self.inbox else {}
         out: list[Candidate] = []
         for prow in self.projects.registry.rows(include_missing=False):
@@ -246,11 +241,13 @@ class Dispatcher:
                 continue
             if snap.meta is None or snap.backlog is None or snap.meta.status is not repo.ProjectStatus.ACTIVE:
                 continue
+            working, to_review = unmerged.working(prow.id), unmerged.to_review(prow.id)
             for pos, item in enumerate(snap.backlog.items):
                 if item.done or item.proposed or "blocked" in item.flags:
                     continue
                 key = (prow.id, item.id)
                 q = questions.get(key)
+                waits = snap.backlog.waits_for(item, working, to_review)
                 out.append(
                     Candidate(
                         project_id=prow.id,
@@ -260,7 +257,9 @@ class Dispatcher:
                         task_priority=item.priority,
                         position=pos,
                         size=item.size.value if item.size else None,
-                        awaiting_review=(prow.id, item.id) in waiting,
+                        awaiting_review=item.id in to_review,
+                        waits_for=waits.open,
+                        waits_for_review=waits.review,
                         question_pending=bool(q and q.pending),
                         answered=bool(
                             q
@@ -302,7 +301,12 @@ class Dispatcher:
         self._waiting = None
         # With an automatic run still working next to a free slot, the agents are not idle.
         if sel.choice is None and why.user_can_unblock and not any(r.trigger == "auto" for r in active):
-            held = {(c.project_id, c.task_id) for c in cands if c.awaiting_review and not c.question_pending}
+            held = {
+                (c.project_id, task_id)
+                for c in cands
+                if not c.waits_for and not c.question_pending
+                for task_id in ([c.task_id] if c.awaiting_review else c.waits_for_review)
+            }
             self._waiting = Waiting(
                 review=why.review,
                 answer=why.answer,
@@ -327,6 +331,7 @@ class Dispatcher:
                         "review": waiting.review,
                         "answer": waiting.answer,
                         "proposed": waiting.proposed,
+                        "after": waiting.after,
                         "user_can_unblock": waiting.user_can_unblock,
                     },
                 )

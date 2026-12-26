@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api, ApiError, type ProjectDetail, type Task } from "../api/client";
-import { mergeOrder, split, type View, VIEWS, viewOf } from "../lib/backlog";
+import { mergeOrder, split, titleSaysAfter, type View, VIEWS, viewOf } from "../lib/backlog";
 import { Link } from "../lib/router";
 import { useUploads } from "../lib/uploads";
+import { DependencyPicker, WaitsFor } from "./Dependencies";
 import { AttachButton, ReferenceFiles, useReferences } from "./References";
 import { RunNow } from "./Runs";
 
@@ -32,6 +33,7 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
   const [dragId, setDragId] = useState<string | null>(null);
   const [runFor, setRunFor] = useState<string | null>(null);
   const [filesFor, setFilesFor] = useState<string | null>(null);
+  const [afterFor, setAfterFor] = useState<string | null>(null);
   const references = useReferences(project.id);
   const uploads = useUploads(project.id);
   const [error, setError] = useState<string | null>(null);
@@ -188,6 +190,21 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
               )
             }
             filesPanel={!t.done && filesFor === t.id ? <ReferenceFiles projectId={project.id} taskId={t.id} /> : null}
+            onAfter={() => setAfterFor(afterFor === t.id ? null : t.id)}
+            afterPanel={
+              !t.done && afterFor === t.id ? (
+                <div className="space-y-1 text-xs muted" role="group" aria-label={`What ${t.id} waits for`}>
+                  <p>Automatic runs start {t.id} only when these tasks are done and their runs are merged:</p>
+                  <DependencyPicker
+                    tasks={tasks}
+                    taskId={t.id}
+                    value={t.after}
+                    disabled={run.isPending}
+                    onChange={(after) => run.mutate(() => api.updateTask(project.id, t.id, { base_hash: hash, after }))}
+                  />
+                </div>
+              ) : null
+            }
             onToggle={() => change(t, { done: !t.done })}
             selected={selected.includes(t)}
             onSelect={() => setTicked((ids) => (ids.includes(t.id) ? ids.filter((x) => x !== t.id) : [...ids, t.id]))}
@@ -201,7 +218,7 @@ export function Backlog({ project, view }: { project: ProjectDetail; view: View 
         ))}
       </ol>
       {view === "todo" && (
-        <AddTask disabled={run.isPending} onAdd={(body) => run.mutate(() => api.addTask(project.id, { ...body, base_hash: hash }))} />
+        <AddTask tasks={tasks} disabled={run.isPending} onAdd={(body) => run.mutate(() => api.addTask(project.id, { ...body, base_hash: hash }))} />
       )}
     </div>
   );
@@ -259,6 +276,9 @@ function TaskRow(props: {
   /** Open tasks only: the button for reference files, and what it opens. */
   attach: ReactNode;
   filesPanel: ReactNode;
+  /** Open tasks only: choose what the task waits for (ADR 0060). */
+  onAfter: () => void;
+  afterPanel: ReactNode;
   onToggle: () => void;
   /** Proposals only: ticked for "Accept selected" and "Delete selected". */
   selected: boolean;
@@ -309,11 +329,17 @@ function TaskRow(props: {
             </span>
           ))}
         </div>
+        <WaitsFor task={t} />
+        {titleSaysAfter(t) && (
+          <p className="mt-0.5 text-xs muted">
+            <span aria-hidden>▲ </span>The title suggests that this waits for other work. Surplus only waits for tasks you choose with “After”.
+          </p>
+        )}
         {t.acceptance && <p className="mt-0.5 text-xs muted">Acceptance: {t.acceptance}</p>}
         {t.notes.length > 0 && <pre className="mt-1 whitespace-pre-wrap text-xs muted">{t.notes.join("\n")}</pre>}
         {props.runPanel}
       </div>
-      <div className="flex basis-full justify-end gap-1 sm:shrink-0 sm:basis-auto">
+      <div className="flex basis-full flex-wrap justify-end gap-1 sm:shrink-0 sm:basis-auto">
         {runnable && (
           <button
             className="btn"
@@ -325,6 +351,17 @@ function TaskRow(props: {
           </button>
         )}
         {props.attach}
+        {!t.done && (
+          <button
+            className="btn"
+            onClick={props.onAfter}
+            aria-expanded={props.afterPanel != null}
+            aria-label={`Choose what ${t.id} waits for`}
+            title="Choose the tasks that must be done first"
+          >
+            After
+          </button>
+        )}
         {proposed && (
           <button className="btn" onClick={props.onAccept} disabled={props.busy} title="Accept the agent's suggestion">
             Accept
@@ -355,28 +392,35 @@ function TaskRow(props: {
           ✕
         </button>
       </div>
+      {props.afterPanel && <div className="min-w-0 basis-full">{props.afterPanel}</div>}
       {props.filesPanel && <div className="basis-full">{props.filesPanel}</div>}
     </li>
   );
 }
 
 function AddTask({
+  tasks,
   onAdd,
   disabled,
 }: {
-  onAdd: (t: { title: string; priority: number; size: "S" | "M" | "L" | null; acceptance: string | null }) => void;
+  tasks: Task[];
+  onAdd: (t: { title: string; priority: number; size: "S" | "M" | "L" | null; acceptance: string | null; after: string[] }) => void;
   disabled: boolean;
 }) {
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState(2);
   const [size, setSize] = useState<(typeof SIZES)[number]>("");
   const [acceptance, setAcceptance] = useState("");
+  const [after, setAfter] = useState<string[]>([]);
+  const [choosing, setChoosing] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    onAdd({ title, priority, size: size || null, acceptance: acceptance.trim() || null });
+    onAdd({ title, priority, size: size || null, acceptance: acceptance.trim() || null, after });
     setTitle("");
     setAcceptance("");
+    setAfter([]);
+    setChoosing(false);
   };
   return (
     <form className="card flex flex-wrap items-end gap-2 p-3" onSubmit={submit} aria-label="Add a task">
@@ -408,6 +452,24 @@ function AddTask({
         Acceptance (optional)
         <input className="field mt-1" value={acceptance} onChange={(e) => setAcceptance(e.target.value)} placeholder="How do we know it is done?" />
       </label>
+      {choosing && (
+        <div className="order-last flex min-w-0 basis-full flex-col gap-1 text-xs muted">
+          Automatic runs start it only when these tasks are done and their runs are merged:
+          <DependencyPicker tasks={tasks} taskId={null} value={after} onChange={setAfter} disabled={disabled} />
+        </div>
+      )}
+      {tasks.length > 0 && (
+        <button
+          className="btn"
+          type="button"
+          onClick={() => setChoosing(!choosing)}
+          aria-expanded={choosing}
+          aria-label="Choose what it waits for"
+          title="Choose the tasks that must be done first"
+        >
+          After{after.length > 0 ? ` (${after.length})` : ""}
+        </button>
+      )}
       <button className="btn" type="submit" disabled={disabled || !title.trim()}>
         Add
       </button>

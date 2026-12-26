@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, diffLines, emptyAnswer, finishAnswer, linkKind, parseProposal, parseTasks, restartAnswer, sameTask, splitNdjson, type ChatMessage } from "./chat";
+import { applyEvent, diffLines, emptyAnswer, finishAnswer, linkKind, parseProposal, parseTasks, restartAnswer, sameTask, splitNdjson, toAdd, type ChatMessage } from "./chat";
 
 describe("chat events", () => {
   it("builds the answer from events and leaves the question alone", () => {
@@ -78,18 +78,33 @@ describe("proposals", () => {
         "- [ ] T-007 (P3) Dark  mode\n- Fix (P1) typo in README\n",
     );
     expect(tasks).toEqual([
-      { title: "Add CSV export", priority: 1, size: "S", acceptance: "exports every row with a header" },
-      { title: "Dark mode", priority: 3, size: null, acceptance: null },
-      { title: "Fix (P1) typo in README", priority: 2, size: null, acceptance: null },
+      { n: 1, title: "Add CSV export", priority: 1, size: "S", acceptance: "exports every row with a header", after: [] },
+      { n: 2, title: "Dark mode", priority: 3, size: null, acceptance: null, after: [] },
+      { n: 3, title: "Fix (P1) typo in README", priority: 2, size: null, acceptance: null, after: [] },
     ]);
     expect(unread).toEqual([]);
   });
 
   it("reports lines that are not a new task instead of guessing", () => {
-    const bad = ["Some prose", "- (P7) Bad priority", "- (P1, ~XL) Bad size", "- [x] (P1) Finished", "- A — acceptance: b — acceptance: c"];
+    const bad = ["Some prose", "- (P7) Bad priority", "- (P1, ~XL) Bad size", "- (P1, after soon) Bad after", "- [x] (P1) Finished", "- A — acceptance: b — acceptance: c"];
     expect(parseTasks(bad.join("\n"))).toEqual({ tasks: [], unread: expect.arrayContaining(bad) });
     expect(parseTasks("- (P1, ~S) \n").tasks).toEqual([]);
     expect(parseTasks("")).toEqual({ tasks: [], unread: [] });
+  });
+
+  it("sends drafted dependencies by id, or by place among the picked tasks", () => {
+    const { tasks } = parseTasks("- (P7) unreadable\n- (P1) A\n- (P2, ~S, after #2, T-012) B\n- (P2, after #3) C\n");
+    expect(tasks.map((t) => [t.n, t.title, t.after])).toEqual([
+      [2, "A", []],
+      [3, "B", ["#2", "T-012"]],
+      [4, "C", ["#3"]],
+    ]);
+    const [a, b, c] = tasks as [(typeof tasks)[0], (typeof tasks)[0], (typeof tasks)[0]];
+    const after = (r: ReturnType<typeof toAdd>) => r.tasks.map((t) => t.after);
+    expect(after(toAdd([a, b, c], new Map()))).toEqual([[], ["#1", "T-012"], ["#2"]]);
+    expect(after(toAdd([b, c], new Map([[2, "T-040"]])))).toEqual([["T-040", "T-012"], ["#1"]]);
+    expect(toAdd([a, c], new Map()).problems).toEqual(["Task #4 waits for #3, which is not picked. Pick both or neither."]);
+    expect(toAdd([a], new Map()).tasks[0]).not.toHaveProperty("n");
   });
 
   it("finds a drafted task that is already in the backlog", () => {

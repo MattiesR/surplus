@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import random
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -99,6 +101,74 @@ def test_item_validation() -> None:
         bl.BacklogItem(id="T-001", title="x — acceptance: y").validate()
 
 
+AFTER = """# Backlog
+- [x] T-001 (P1) Base
+- [ ] T-002 (P2, ~S, blocked, after T-001, T-003) Both — acceptance: it works
+- [ ] T-003 (P2, after T-001) One
+"""
+
+
+def test_after_is_parsed_and_round_trips() -> None:
+    doc = bl.parse(AFTER)
+    assert [i.after for i in doc.items] == [[], ["T-001", "T-003"], ["T-001"]]
+    assert doc.get("T-002").flags == ["blocked"]
+    assert doc.render() == AFTER
+
+
+@pytest.mark.parametrize(
+    ("lines", "line", "msg"),
+    [
+        (["(P1, after T-009) a"], 1, "T-001 waits for T-009, but there is no task T-009"),
+        (["(P1) a", "(P1, after T-002) b"], 2, "T-002 cannot wait for itself"),
+        (["(P1) a", "(P1, after T-001, T-001) b"], 2, "same task twice"),
+        (
+            ["(P1) a", "(P1, after T-004) b", "(P1, after T-002) c", "(P1, after T-003) d"],
+            2,
+            "in a circle: T-002 → T-004 → T-003 → T-002",
+        ),
+        (["(P1) a", "(P1, after T-001, blocked) b"], 2, "comes last between the brackets"),
+        (["(P1) a", "(P1, after T-1) b"], 2, "comes last between the brackets"),
+        (["(P1) a", "(P1, after) b"], 2, "comes last between the brackets"),
+    ],
+)
+def test_impossible_dependencies_are_errors_with_their_line(lines: list[str], line: int, msg: str) -> None:
+    text = "\n".join(f"- [ ] T-{n:03d} {rest}" for n, rest in enumerate(lines, start=1))
+    with pytest.raises(bl.BacklogError) as exc:
+        bl.parse(text)
+    assert exc.value.line == line and msg in exc.value.message
+
+
+def test_a_long_chain_and_shared_dependencies_are_no_circle() -> None:
+    chain = [f"- [ ] T-{n:03d} (P2, after T-{n + 1:03d}) x" for n in range(1, 3000)]
+    bl.parse("\n".join([*chain, "- [ ] T-3000 (P2) end"]))
+    bl.parse(
+        "- [ ] T-001 (P2, after T-002, T-003) a\n- [ ] T-002 (P2, after T-004) b\n"
+        "- [ ] T-003 (P2, after T-004) c\n- [ ] T-004 (P2) d\n"
+    )
+
+
+def test_waits_for_is_met_once_the_work_is_done_and_merged() -> None:
+    doc = bl.parse(AFTER)
+    both = doc.get("T-002")
+    assert doc.waits_for(both, (), ()) == bl.Waits(open=("T-003",))
+    doc.get("T-003").done = True
+    assert not doc.waits_for(both, (), ())
+    # Ticked off by a run whose work is not in the project yet.
+    assert doc.waits_for(both, (), {"T-003"}) == bl.Waits(review=("T-003",))
+    assert doc.waits_for(both, {"T-001"}, {"T-001", "T-003"}) == bl.Waits(("T-001",), ("T-003",))
+
+
+def test_remove_protects_open_tasks_that_wait() -> None:
+    doc = bl.parse(AFTER)
+    with pytest.raises(ValueError, match="T-002 waits for T-003"):
+        doc.remove("T-003")
+    assert doc.render() == AFTER
+    doc.remove("T-003", "T-002")  # together is fine
+    doc = bl.parse(AFTER.replace("[ ]", "[x]"))
+    doc.remove("T-001")  # finished tasks forget it
+    assert "T-001" not in doc.render() and bl.parse(doc.render()).get("T-002").after == ["T-003"]
+
+
 titles = (
     st.text(
         alphabet=st.characters(blacklist_categories=("Cs", "Cc", "Zl", "Zp"), blacklist_characters="\n\r  "),
@@ -122,18 +192,23 @@ items = st.builds(
 
 
 @given(
-    st.lists(items, max_size=8), st.lists(st.sampled_from(["", "# Heading", "prose line", "- plain bullet"]))
+    st.lists(items, max_size=8),
+    st.lists(st.sampled_from(["", "# Heading", "prose line", "- plain bullet"])),
+    st.randoms(use_true_random=False),
 )
-def test_rendered_backlogs_round_trip(generated: list[bl.BacklogItem], extra: list[str]) -> None:
+def test_rendered_backlogs_round_trip(
+    generated: list[bl.BacklogItem], extra: list[str], rnd: random.Random
+) -> None:
     doc = bl.parse("# Backlog\n")
     for line in extra:
         doc.blocks.append(line)
     for item in generated:
         item.id = doc.next_id()
+        item.after = [i.id for i in doc.items if rnd.random() < 0.3]  # earlier tasks only: no circle
         doc.add(item)
     text = doc.render()
     parsed = bl.parse(text)
     assert parsed.render() == text
-    assert [(i.id, i.title, i.acceptance, i.flags) for i in parsed.items] == [
-        (i.id, i.title, i.acceptance, i.flags) for i in generated
+    assert [(i.id, i.title, i.acceptance, i.flags, i.after) for i in parsed.items] == [
+        (i.id, i.title, i.acceptance, i.flags, i.after) for i in generated
     ]

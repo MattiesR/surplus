@@ -98,6 +98,9 @@ def test_edit_backlog_via_api(client: TestClient) -> None:
             "acceptance": None,
             "flags": [],
             "notes": [],
+            "after": [],
+            "waits_for": [],
+            "waits_for_review": [],
         }
     ]
 
@@ -174,6 +177,55 @@ def test_add_several_tasks_on_top_of_the_newest_backlog(client: TestClient) -> N
         before
         + "- [ ] T-006 (P1, ~S) Add export — acceptance: exports every row\n- [ ] T-007 (P2) Dark mode\n"
     )
+
+
+def test_dependencies_via_api(client: TestClient) -> None:
+    _create(client)
+    url = "/api/projects/my-cool-idea/backlog"
+    # "#n" is the n-th task of the same request, also one that comes later in it.
+    drafts = [
+        {"title": "Last", "after": ["#3", "#2", "#3"]},
+        {"title": "Base"},
+        {"title": "Next", "after": ["#2"]},
+    ]
+    assert client.post(f"{url}/tasks", json={"tasks": drafts}).json() == {"ids": ["T-001", "T-002", "T-003"]}
+    doc = _backlog_doc(client)
+    assert "- [ ] T-001 (P2, after T-003, T-002) Last\n" in doc["content"]
+    tasks = client.get("/api/projects/my-cool-idea").json()["backlog"]
+    assert [t["waits_for"] for t in tasks] == [["T-003", "T-002"], [], ["T-002"]]
+
+    def patch(task: str, after: list[str] | None) -> tuple[int, str]:
+        r = client.patch(f"{url}/{task}", json={"base_hash": doc["hash"], "after": after})
+        return r.status_code, r.json().get("detail", "")
+
+    status, detail = patch("T-002", ["T-001"])
+    assert status == 422 and "in a circle" in detail
+    assert patch("T-002", ["T-099"]) == (422, "T-002 waits for T-099, but there is no task T-099")
+    status, detail = patch("T-002", ["nonsense"])
+    assert status == 422 and "not a task id" in detail
+    r = client.post(f"{url}/tasks", json={"tasks": [{"title": "x", "after": ["#4"]}]})
+    assert r.status_code == 422 and "no task #4" in r.json()["detail"]
+    r = client.delete(f"{url}/T-002", params={"base_hash": doc["hash"]})
+    assert r.status_code == 422 and "T-001 waits for T-002" in r.json()["detail"]
+    assert _backlog_doc(client) == doc  # nothing of this was saved
+
+    assert patch("T-001", None)[0] == 200
+    doc = _backlog_doc(client)
+    assert "- [ ] T-001 (P2) Last\n" in doc["content"]
+    r = client.post(url, json={"base_hash": doc["hash"], "title": "One more", "after": ["T-003"]})
+    assert r.status_code == 201
+    assert "- [ ] T-004 (P2, after T-003) One more\n" in _backlog_doc(client)["content"]
+
+
+def test_a_broken_dependency_in_the_file_is_reported_with_its_line(client: TestClient) -> None:
+    _create(client)
+    doc = _backlog_doc(client)
+    text = doc["content"] + "- [ ] T-001 (P2, after T-012) x\n"
+    r = client.put(
+        "/api/projects/my-cool-idea/docs/backlog", json={"content": text, "base_hash": doc["hash"]}
+    )
+    assert r.status_code == 422
+    assert r.json() == {"detail": "T-001 waits for T-012, but there is no task T-012", "line": 4}
 
 
 def test_adding_several_tasks_is_all_or_nothing(client: TestClient) -> None:

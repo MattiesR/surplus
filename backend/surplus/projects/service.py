@@ -33,6 +33,7 @@ class NewTask:
     priority: int = 2
     size: bl.Size | None = None
     acceptance: str | None = None
+    after: tuple[str, ...] = ()  # tasks it waits for: "T-012", or "#2" for the second task added with it
 
 
 class InvalidDocumentError(ValueError):
@@ -193,6 +194,7 @@ class ProjectService:
         doc.used_number = references.highest_task(folder)  # a new task never gets a deleted task's files
         try:
             fn(doc)
+            doc.check_dependencies()
         except (KeyError, ValueError) as exc:
             raise InvalidDocumentError(str(exc)) from exc
         new_hash = files.write(repo.DocName.BACKLOG, doc.render(), base_hash)
@@ -222,11 +224,12 @@ class ProjectService:
         size: bl.Size | None,
         acceptance: str | None,
         proposed: bool = False,
+        after: tuple[str, ...] = (),
     ) -> str:
-        task = NewTask(title, priority, size, acceptance)
+        task = NewTask(title, priority, size, acceptance, after)
 
         def fn(doc: bl.Backlog) -> None:
-            _append(doc, task, proposed)
+            _append(doc, [task], proposed)
 
         return self._edit_backlog(project_id, base_hash, fn)
 
@@ -238,7 +241,7 @@ class ProjectService:
         ids: list[str] = []
 
         def fn(doc: bl.Backlog) -> None:
-            ids[:] = [_append(doc, t).id for t in tasks]
+            ids[:] = [i.id for i in _append(doc, tasks)]
 
         self.edit_backlog_latest(project_id, fn)
         return ids
@@ -263,6 +266,9 @@ class ProjectService:
             if "blocked" in fields:
                 flags = [f for f in item.flags if f != "blocked"]
                 item.flags = [*flags, "blocked"] if fields["blocked"] else flags
+            if "after" in fields:
+                refs = fields["after"] or []
+                item.after = [str(r) for r in refs] if isinstance(refs, (list, tuple)) else []
             item.validate()
 
         return self._edit_backlog(project_id, base_hash, fn)
@@ -289,23 +295,31 @@ class ProjectService:
             for task_id in wanted:
                 if action == "accept":
                     review.accept(doc, task_id)
-                else:
-                    doc.remove(task_id)
+            if action == "delete":
+                doc.remove(*wanted)  # together: they may wait for each other
 
         return self._edit_backlog(project_id, base_hash, fn)
 
 
-def _append(doc: bl.Backlog, task: NewTask, proposed: bool = False) -> bl.BacklogItem:
-    return doc.add(
-        bl.BacklogItem(
-            id=doc.next_id(),
-            title=" ".join(task.title.split()),
-            priority=task.priority,
-            size=task.size,
-            acceptance=" ".join((task.acceptance or "").split()) or None,
-            flags=["proposed"] if proposed else [],
+def _append(doc: bl.Backlog, tasks: list[NewTask], proposed: bool = False) -> list[bl.BacklogItem]:
+    items = [
+        doc.add(
+            bl.BacklogItem(
+                id=doc.next_id(),
+                title=" ".join(task.title.split()),
+                priority=task.priority,
+                size=task.size,
+                acceptance=" ".join((task.acceptance or "").split()) or None,
+                flags=["proposed"] if proposed else [],
+            )
         )
-    )
+        for task in tasks
+    ]
+    ids = [i.id for i in items]
+    for item, task in zip(items, tasks, strict=True):  # now that every new task has its id
+        item.after = list(dict.fromkeys(bl.resolve_ref(ref, ids) for ref in task.after))
+        item.validate()
+    return items
 
 
 def validate_doc(doc: repo.DocName, text: str, project_id: str) -> None:
