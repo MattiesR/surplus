@@ -71,6 +71,9 @@ are merged. `make changelog` joins the files into it, on `main` only.
   `*.ts.net` host, checked live by `HostCheck` in `api/auth.py`. Never use `tailscale funnel`.
 - Installed app (ADR 0035): PWA files in `frontend/public/` (`sw.js` caches nothing), Web Push in `notify/webpush.py`
   (extends `NtfyNotifier`). Chat turns run in the background (`ChatService.start`); pages follow them by turn id.
+- Look (ADR 0063, the Calm theme): colours and shared classes are variables in `frontend/src/index.css`, light and dark after the system. The Dashboard
+  shows one number, what needs the user and what works now; the plan and limits are folded away. Anything the user *sets* goes on `/settings`.
+  A kind of use always has the same colour and pattern (`.u-you`, `.u-agents`, `.u-kept`, …). Never add up `manual_p90` over windows: they are busy cases.
 - Review page (ADR 0036): `/review`, `api/review.py`; requests become tasks through `surplus/review.py` (shared with Telegram).
 - Merge (ADR 0037): `gitops.merge` predicts problems with `git merge-tree` before touching files; `RunService.merge_or_fix`
   hands conflicts to a run with `mode="merge"`. It never finishes a merge into Surplus's own source by itself.

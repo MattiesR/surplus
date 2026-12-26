@@ -49,7 +49,7 @@ Testing the beta? Start with the [guide for testers](docs/beta.md).
 - **The full dashboard on your phone, privately.** With [Tailscale](https://tailscale.com) on this PC and your phone,
   `surplus phone on` prints a QR code that signs your phone in. Only your own devices can reach it;
   `surplus phone off` ends it at once.
-  Install it as an app from the browser menu, and turn on notifications under *App and notifications* on the dashboard.
+  Install it as an app from the browser menu, and turn on notifications under *App and notifications* on the Settings page.
 - **Review in minutes.** The Review page shows finished work per project. Merge or discard it, tick the suggestions
   you like, and type or speak what should change.
   If newer work is in the way of a merge, Claude combines the two and the tests decide.

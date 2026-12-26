@@ -1,7 +1,46 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 const token = () => readFileSync("/tmp/surplus-e2e/config/api_token", "utf8").trim();
+
+/** The button is on the first screen until there is a reading, and folded away with the limits after that. */
+async function readLimits(page: Page) {
+  await expect(page.getByTestId("control-headline")).toBeVisible();
+  await page.getByText("Limits and use this week").click();
+  await page.getByRole("button", { name: "Read limits now" }).click();
+  await expect(page.getByRole("meter")).toHaveCount(2);
+}
+
+test("the first screen has one number, and pauses the agents", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  await readLimits(page);
+  await expect(page.getByRole("region", { name: "This week", exact: true })).toContainText(/\d+%/);
+  await page.getByRole("button", { name: "Pause agents" }).click();
+  await expect(page.getByTestId("control-headline")).toContainText("Paused");
+  await page.getByRole("button", { name: "Resume agents" }).click();
+  await expect(page.getByRole("button", { name: "Pause agents" })).toBeVisible();
+});
+
+for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+  test(`no page is wider than a ${width} px screen, and all menus work`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/auth?token=${token()}`);
+    await expect(page.getByTestId("control-headline")).toBeVisible();
+    for (const fold of await page.locator("details.fold > summary").all()) await fold.click();
+    const fits = async (where: string) =>
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), where).toBeLessThanOrEqual(width);
+    await fits("dashboard");
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Devices and checks" })).toBeVisible();
+    await fits("settings");
+    const nav = page.getByRole("navigation").filter({ visible: true }).first();
+    for (const name of [/Review/, /Inbox/, /Projects/]) {
+      await nav.getByRole("link", { name }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await fits(String(name));
+    }
+  });
+}
 
 test("unauthenticated visitors see the sign-in hint", async ({ page }) => {
   await page.goto("/");
@@ -10,16 +49,17 @@ test("unauthenticated visitors see the sign-in hint", async ({ page }) => {
 
 test("dashboard shows gauges after reading limits", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
-  await page.getByRole("button", { name: "Read limits now" }).click();
+  await readLimits(page);
   await expect(page.getByRole("meter")).toHaveCount(2);
-  // The gauge is the first "5-hour window" heading; the forecast backtest card has one too.
-  await expect(page.getByRole("heading", { name: "5-hour window" }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "5-hour window" })).toBeVisible();
   await expect(page.getByText(/Resets in/).first()).toBeVisible();
+  await page.goto("/settings");
   await expect(page.getByText("probe", { exact: true })).toBeVisible();
 });
 
 test("manual calibration is keyboard-usable and validated", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Manual calibration" });
   const input = card.getByLabel("% used");
   await input.fill("150");
@@ -31,14 +71,15 @@ test("manual calibration is keyboard-usable and validated", async ({ page }) => 
 
 test("chart has a table view", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
-  await page.getByRole("button", { name: "Read limits now" }).click();
+  await readLimits(page);
   const card = page.getByRole("region", { name: /Weekly limit used this week/ });
   await card.getByRole("button", { name: "Table" }).click();
   await expect(card.getByRole("table")).toBeVisible();
 });
 
-test("pause and resume agent runs from the dashboard", async ({ page }) => {
+test("pause and resume agent runs from the settings page", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Agent runs" });
   await card.getByLabel("Reason (optional)").fill("e2e demo");
   await card.getByRole("button", { name: "Pause 4 h" }).click();
@@ -50,8 +91,11 @@ test("pause and resume agent runs from the dashboard", async ({ page }) => {
 
 test("plan timeline shows windows until the weekly reset, with a table view", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
-  await page.getByRole("button", { name: "Read limits now" }).click();
+  await readLimits(page);
+  await page.getByText(/^The plan until/).click();
   const card = page.getByRole("region", { name: /Plan until the weekly reset/ });
+  await expect(card.getByRole("cell", { name: "Today" })).toBeVisible();
+  await expect(card.getByRole("list", { name: "Legend" })).toContainText("Planned for agents");
   await expect(card.getByTestId("plan-stats")).toContainText("Allowed now");
   await card.getByRole("button", { name: "Table" }).click();
   await expect(card.getByRole("cell", { name: "now", exact: true })).toBeVisible();
@@ -59,6 +103,7 @@ test("plan timeline shows windows until the weekly reset, with a table view", as
 
 test("working hours are validated and saved", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Your working hours" });
   const input = card.getByLabel(/When you usually use Claude/);
   await input.fill("whenever");
@@ -73,6 +118,7 @@ test("working hours are validated and saved", async ({ page }) => {
 
 test("automatic runs are off by default and can be switched", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Agent runs" });
   await expect(card.getByTestId("control-headline")).toContainText("Automatic runs are off");
   await card.getByRole("button", { name: "Turn automatic runs on" }).click();
@@ -83,6 +129,7 @@ test("automatic runs are off by default and can be switched", async ({ page }) =
 
 test("the weekly target can be raised to 100 and back", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Weekly target" });
   await expect(card.getByRole("radio", { name: "90%" })).toHaveAttribute("aria-checked", "true");
   await card.getByRole("radio", { name: "100%" }).click();
@@ -94,6 +141,7 @@ test("the weekly target can be raised to 100 and back", async ({ page }) => {
 
 test("the forecast risk is cautious by default and can be switched", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Weekly target" });
   const group = card.getByRole("radiogroup", { name: "Forecast" });
   await expect(group.getByRole("radio", { name: "Cautious" })).toHaveAttribute("aria-checked", "true");
@@ -109,6 +157,7 @@ test("the forecast risk is cautious by default and can be switched", async ({ pa
 
 test("runs while you work and parallel runs are opt-in settings", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Agent runs" });
   const keep = card.getByRole("checkbox", { name: /Keep running while I work/ });
   await expect(keep).not.toBeChecked();
@@ -144,6 +193,7 @@ test("the inbox is reachable from the nav and by shortcut", async ({ page }) => 
 
 test("phone card explains how to set up Telegram", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Phone (Telegram)" });
   await expect(card).toContainText("surplus telegram token");
   await expect(card.getByRole("button", { name: "Get a pairing code" })).toHaveCount(0);
@@ -153,37 +203,35 @@ test("phone card explains how to set up Telegram", async ({ page }) => {
 
 test("the cost model history says when there is no fit yet", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: /Cost model history/ });
   await expect(card).toContainText("No fit yet");
   await expect(card.getByRole("button", { name: "Table" })).toHaveCount(0);
 });
 
-test("a banner says what idle agents wait on you for, with links", async ({ page }) => {
+test("the dashboard says what idle agents wait on you for, with links", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
-  const banner = page.getByRole("region", { name: /Agents are idle: they wait on you/ });
   // The real server: automatic runs are off, so nothing waits on the user.
   await expect(page.getByTestId("control-headline")).toBeVisible();
-  await expect(banner).toHaveCount(0);
+  await expect(page.getByText(/Agents are idle/)).toHaveCount(0);
 
   // The dispatcher only reports idle agents from its minute loop, so the counts are put in its real answer here.
-  const waiting = { review: 2, answer: 1, proposed: 3, review_runs: [4, 7], proposed_projects: ["demo"] };
+  const waiting = { review: 0, answer: 0, proposed: 3, review_runs: [], proposed_projects: ["demo"] };
   await page.route("**/api/control", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), waiting } });
   });
-  for (const [name, url] of [
-    ["Review: 2 runs to review", /\/review$/],
-    ["Answer: 1 task with an open question", /\/inbox$/],
-    ["Decide: 3 proposed tasks", /\/projects\/demo\/backlog\/proposals$/],
-  ] as const) {
-    await page.goto("/");
-    await banner.getByRole("link", { name }).click();
-    await expect(page).toHaveURL(url);
-  }
+  await page.goto("/");
+  const needs = page.getByRole("region", { name: "Needs you" });
+  await expect(needs).toContainText("Agents are idle: they wait on you.");
+  await expect(needs).toContainText("3 proposed tasks");
+  await needs.getByRole("link", { name: "Decide" }).click();
+  await expect(page).toHaveURL(/\/projects\/demo\/backlog\/proposals$/);
 });
 
 test("days off for the forecast can be added and removed", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
+  await page.goto("/settings");
   const card = page.getByRole("region", { name: "Days off and calendar" });
   await card.getByLabel("First day off").fill("2026-12-24");
   await card.getByLabel("Last day off").fill("2026-12-26");

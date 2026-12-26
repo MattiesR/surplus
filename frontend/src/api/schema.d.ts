@@ -4791,6 +4791,8 @@ export interface operations {
         parameters: {
             query?: {
                 project_id?: string | null;
+                /** @description Newest first */
+                limit?: number;
             };
             header?: never;
             path?: never;

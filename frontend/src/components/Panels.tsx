@@ -1,37 +1,5 @@
 import { useState } from "react";
-import type { Source, Status } from "../api/client";
-import { pct } from "../lib/format";
-
-/** Hero numbers: who used this week's limit. */
-export function SplitCard({ split }: { split: Status["week_split"] }) {
-  const items = [
-    { label: "You · Claude Code", value: split?.manual, color: "var(--series-manual)" },
-    { label: "You · chat & other apps", value: split?.invisible, color: "var(--series-invisible)" },
-    { label: "Surplus agents", value: split?.agent, color: "var(--series-agent)" },
-  ];
-  return (
-    <section className="card p-4" aria-labelledby="split-title">
-      <h2 id="split-title" className="mb-3 text-sm font-medium muted">
-        This week, by who used it
-      </h2>
-      {split ? (
-        <dl className="grid grid-cols-3 gap-3">
-          {items.map((i) => (
-            <div key={i.label}>
-              <dt className="flex items-center gap-1.5 text-xs muted">
-                <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: i.color }} aria-hidden />
-                {i.label}
-              </dt>
-              <dd className="text-2xl font-semibold tabular-nums">{pct(i.value ?? 0, 1)}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p className="text-sm muted">Needs a probe reading with the weekly breakdown.</p>
-      )}
-    </section>
-  );
-}
+import type { Source } from "../api/client";
 
 export function SourcesCard({ sources }: { sources: Source[] }) {
   return (

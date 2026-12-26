@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, ApiError, EFFORTS, type Effort, type Run, type Task } from "../api/client";
+import { api, ApiError, type Control, EFFORTS, type Effort, type Run, type Task } from "../api/client";
 import { since } from "../lib/format";
 import { Link, navigate } from "../lib/router";
 import { RatingMark } from "./Rating";
@@ -59,6 +59,28 @@ export function KeptGoing({ run }: { run: Pick<Run, "kept_going_at"> }) {
     <p className="mt-1 text-xs muted">
       <span aria-hidden>⇉</span> Kept going while you worked (you were first seen active {since(run.kept_going_at)}).
     </p>
+  );
+}
+
+/** The runs of the last 24 hours that worked on while the user did (ADR 0038). */
+export function KeptGoingList({ runs }: { runs: Control["kept_going"] }) {
+  if (runs.length === 0) return null;
+  return (
+    <div className="card p-4 text-sm">
+      <h2 id="kept-going-title" className="font-medium">
+        Kept going while you worked (last 24 hours)
+      </h2>
+      <ul aria-labelledby="kept-going-title" className="mt-2 space-y-1">
+        {runs.map((r) => (
+          <li key={r.id}>
+            <Link href={`/runs/${r.id}`} className="underline">
+              {r.name}
+            </Link>{" "}
+            {r.task_id} {r.task_title} <RunStateBadge run={r} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

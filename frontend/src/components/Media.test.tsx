@@ -84,7 +84,7 @@ it("shows each option's files with that option, and answers from there", async (
   expect(within(a).getByAltText("At the top")).toBeTruthy();
   expect(within(b).getByAltText("At the side")).toBeTruthy();
   expect(within(a).getByRole("button", { name: "A top" })).toBeTruthy();
-  fireEvent.click(within(b).getByRole("button", { name: "B side (recommended)" }));
+  fireEvent.click(within(b).getByRole("button", { name: /^B side/ }));
   await waitFor(() =>
     expect(answer).toHaveBeenCalledExactlyOnceWith({ project_id: "demo", run_id: 7, question_id: "Q1", answer: "B side" }),
   );
@@ -93,7 +93,7 @@ it("shows each option's files with that option, and answers from there", async (
 it("does not change a question without files", () => {
   const { container } = show(<QuestionCard q={question()} />);
   const options = screen.getByRole("group", { name: "Options for Q1" });
-  expect(options.className).toBe("flex flex-wrap gap-2");
-  expect([...options.children].map((c) => `${c.tagName} ${c.textContent}`)).toEqual(["BUTTON A top", "BUTTON B side (recommended)"]);
+  expect(options.className).toBe("space-y-2.5");
+  expect([...options.children].map((c) => `${c.tagName} ${c.textContent}`)).toEqual(["BUTTON A top", "BUTTON B sideThe agent recommends this"]);
   expect(container.querySelector("[class*=media]")).toBeNull();
 });

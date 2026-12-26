@@ -1,50 +1,71 @@
 @import "tailwindcss";
 
-/* Dark-mode-first. Light values are selected steps, not an automatic flip (dataviz reference palette). */
+@font-face {
+  font-family: "Figtree Variable";
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("./fonts/figtree.woff2") format("woff2");
+}
+
+/* The Calm theme (ADR 0063). Follows the system's light or dark mode; each has its own chosen steps. */
 :root {
   color-scheme: dark;
-  --surface-0: #111111;
-  --surface-1: #191919;
-  --surface-2: #232323;
-  --border: #2e2e2e;
-  --text-primary: #efefef;
-  --text-secondary: #9c9c9c;
-  --grid: #2e2e2e;
-  --track: #2e2e2e;
-  --series-manual: #338ced; /* slot 1 blue */
-  --series-invisible: #e76624; /* slot 2 orange */
-  --series-agent: #00a888; /* slot 3 aqua */
+  --surface-0: #1d1f1a;
+  --surface-1: #22241f;
+  --surface-2: #2e312a;
+  --border: #383b33;
+  --text-primary: #ebe8de;
+  --text-secondary: #aeb0a3;
+  --grid: #383b33;
+  --track: #41443b;
+  --tint: #2c3a30;
+  --on-tint: #cfe6d7;
+  --series-manual: #5b9be0; /* you: solid */
+  --series-invisible: #d97b3a; /* you, in other apps: stripes */
+  --series-invisible-2: #5a3a22;
+  --series-agent: #3aa577; /* agents: dots */
+  --series-agent-2: #173f2d;
   /* Model families (cost model history): categorical slots 1-4, validated in this order in both modes. */
   --family-haiku: #338ced;
   --family-sonnet: #e76624;
   --family-opus: #00a888;
   --family-other: #d28e05;
-  --status-good: #0aac23;
-  --status-warning: #fbb315;
-  --status-critical: #dc3c3d;
-  --focus: #6aabf1;
-  --accent: #1f6fc9; /* filled buttons: white text has 5:1 contrast */
+  --status-good: #8fc9a5;
+  --status-warning: #e3ac4f;
+  --status-critical: #ee8b82;
+  --focus: #9ccdb0;
+  --accent: #9ccdb0;
+  --on-accent: #16281d;
 }
 
 @media (prefers-color-scheme: light) {
-  :root:where(:not([data-theme="dark"])) {
+  :root {
     color-scheme: light;
-    --surface-0: #f6f6f6;
-    --surface-1: #ffffff;
-    --surface-2: #f0f0f0;
-    --border: #e2e2e2;
-    --text-primary: #191919;
-    --text-secondary: #666666;
-    --grid: #e6e6e6;
-    --track: #e6e6e6;
-    --series-manual: #257de0;
-    --series-invisible: #f47230;
-    --series-agent: #00b894;
+    --surface-0: #faf7f0;
+    --surface-1: #fffdf8;
+    --surface-2: #f1ecdf;
+    --border: #e6e1d4;
+    --text-primary: #2c2f28;
+    --text-secondary: #62675b;
+    --grid: #e6e1d4;
+    --track: #e5e0d2;
+    --tint: #e6efe3;
+    --on-tint: #2b4a37;
+    --series-manual: #2f6fb5;
+    --series-invisible: #d9772e;
+    --series-invisible-2: #f6d9bf;
+    --series-agent: #1f9a80;
+    --series-agent-2: #d3efe7;
     --family-haiku: #257de0;
     --family-sonnet: #f47230;
     --family-opus: #00b894;
     --family-other: #f2a600;
-    --focus: #1b64be;
+    --status-good: #3f7a59;
+    --status-warning: #a86400;
+    --status-critical: #b83a35;
+    --focus: #2f6f4e;
+    --accent: #3f7a59;
+    --on-accent: #ffffff;
   }
 }
 
@@ -52,7 +73,7 @@ html,
 body {
   background: var(--surface-0);
   color: var(--text-primary);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: "Figtree Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-feature-settings: "tnum";
 }
 
@@ -64,7 +85,7 @@ body {
 .card {
   background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 16px;
 }
 
 /* A long word or nowrap text must not make a card, and so the page and the chat, wider than a phone. */
@@ -77,21 +98,23 @@ body {
 }
 
 .btn {
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  border-radius: 6px;
-  padding: 0.3rem 0.7rem;
-  font-size: 0.85rem;
+  border: 1px solid transparent;
+  background: var(--tint);
+  color: var(--on-tint);
+  border-radius: 999px;
+  padding: 0.35rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 .btn:hover:not(:disabled) {
-  border-color: var(--text-secondary);
+  border-color: var(--accent);
 }
 .btn:disabled {
   opacity: 0.5;
 }
 .btn[aria-checked="true"],
 .btn-rate[aria-pressed="true"] {
-  border-color: var(--text-primary);
+  border-color: var(--accent);
   background: var(--surface-0);
   font-weight: 600;
 }
@@ -99,7 +122,7 @@ body {
 input.field {
   border: 1px solid var(--border);
   background: var(--surface-0);
-  border-radius: 6px;
+  border-radius: 10px;
   padding: 0.3rem 0.5rem;
   font-size: 0.85rem;
 }
@@ -124,7 +147,7 @@ textarea.field,
 select.field {
   border: 1px solid var(--border);
   background: var(--surface-0);
-  border-radius: 6px;
+  border-radius: 10px;
   padding: 0.3rem 0.5rem;
   font-size: 0.85rem;
 }
@@ -365,7 +388,7 @@ a {
   border: 1px solid var(--border);
   border-radius: 10px;
 }
-.media-option > .btn {
+.media-option > .option {
   margin-top: auto; /* the buttons of a row line up, however tall the pictures are */
 }
 .viewer {
@@ -410,8 +433,8 @@ html:has(.viewer[open]) {
 /* The Review page and the phone's own navigation (ADR 0036). Targets are at least 44px high. */
 .btn-big {
   min-height: 2.75rem;
-  padding: 0.5rem 1rem;
-  border-radius: 10px;
+  padding: 0.5rem 1.25rem;
+  border-radius: 999px;
   font-size: 0.95rem;
   display: inline-flex;
   align-items: center;
@@ -420,7 +443,7 @@ html:has(.viewer[open]) {
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .segments {
@@ -507,7 +530,7 @@ html:has(.viewer[open]) {
 }
 .mic[aria-pressed="true"] {
   background: var(--status-critical);
-  color: #fff;
+  color: var(--surface-1);
 }
 .actions {
   position: fixed;
@@ -559,7 +582,7 @@ html:has(.viewer[open]) {
     padding: 0 0.3rem;
     border-radius: 999px;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-size: 0.7rem;
     text-align: center;
   }
@@ -570,4 +593,241 @@ html:has(.viewer[open]) {
   .sticky-send {
     bottom: calc(4rem + env(safe-area-inset-bottom));
   }
+}
+
+/* The menu of the Calm theme: on a phone it is at the bottom (`.tabs`). */
+.nav-link {
+  padding: 0.35rem 0;
+  color: var(--text-secondary);
+}
+.nav-link[aria-current] {
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: 0 2px 0 var(--accent);
+}
+@media (max-width: 639.98px) {
+  .nav-side {
+    display: grid;
+    place-items: center;
+    min-height: 2.75rem;
+  }
+}
+
+/* One quiet column (dashboard, Inbox). */
+.calm {
+  max-width: 43.75rem;
+  margin-inline: auto;
+}
+.calm-h1 {
+  font-size: 1.75rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.calm-h2 {
+  margin-top: 3.25rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+.hero {
+  font-size: 6.5rem;
+  line-height: 0.95;
+  font-weight: 300;
+  letter-spacing: -0.045em;
+  margin-left: -0.07em; /* the figures' own white space */
+}
+.hero span {
+  font-size: 0.5em;
+  letter-spacing: 0;
+  vertical-align: 0.52em;
+}
+.hero-lead {
+  margin-top: 0.85rem;
+  font-size: 1.3rem;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+@media (min-width: 640px) {
+  .calm-h1 {
+    font-size: 2.1rem;
+  }
+  .calm-h2 {
+    margin-top: 4.5rem;
+  }
+  .hero {
+    font-size: 8.5rem;
+  }
+  .hero-lead {
+    font-size: 1.55rem;
+  }
+}
+.rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.rows > li > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rows h3 {
+  font-size: 1.1rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.rows p {
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+.fold {
+  border-top: 1px solid var(--border);
+}
+.fold > summary {
+  max-width: 43.75rem;
+  margin-inline: auto;
+  padding-block: 1.1rem;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+/* What each kind of use looks like. The pattern carries the meaning when the colour cannot. */
+.u-you {
+  background: var(--series-manual);
+}
+.u-apps {
+  background: repeating-linear-gradient(135deg, var(--series-invisible) 0 4px, var(--series-invisible-2) 4px 7px);
+}
+.u-agents {
+  background: radial-gradient(circle, var(--series-agent-2) 1.4px, transparent 1.9px) 0 0 / 7px 7px var(--series-agent);
+}
+.u-kept {
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 2px var(--series-manual);
+}
+.u-free {
+  background: radial-gradient(circle, var(--series-agent) 1.3px, transparent 1.8px) 0 0 / 7px 7px var(--surface-1);
+  box-shadow: inset 0 0 0 2px var(--series-agent);
+}
+.u-spare {
+  background: var(--track);
+}
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 4px;
+}
+.week-bar {
+  display: flex;
+  gap: 2px;
+  height: 1.4rem;
+  margin-top: 2.1rem;
+  border-radius: 11px;
+  overflow: hidden;
+}
+.week-bar > * {
+  border-radius: 4px;
+}
+
+/* The plan and the runs on one time axis. */
+.tl {
+  min-width: 40rem;
+}
+.tl-row {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+}
+.tl-label {
+  padding: 0.2rem 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-track {
+  position: relative;
+  border: 1px solid var(--border);
+  border-top: 0;
+}
+.tl-row:first-child .tl-track {
+  height: 8.5rem;
+  border-top: 1px solid var(--border);
+}
+.tl-axis {
+  position: relative;
+  height: 1.5rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.tl-axis > * {
+  position: absolute;
+  top: 0.2rem;
+  padding-left: 0.3rem;
+}
+.tl-day,
+.tl-now {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+.tl-now {
+  border-left: 2px solid var(--text-primary);
+}
+.tl-bar {
+  position: absolute;
+  inset-block: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding-inline: 1px;
+}
+.tl-bar:hover,
+.tl-bar:focus-visible {
+  background: var(--surface-2);
+}
+.tl-bar > span {
+  display: block;
+  border-radius: 2px;
+}
+.tl-run {
+  position: absolute;
+  height: 0.8rem;
+  min-width: 5px;
+  border-radius: 2px;
+  background: var(--series-agent);
+  box-shadow: 0 0 0 1px var(--surface-1);
+}
+
+/* An answer to choose from, in the Inbox and on the Review page. */
+.option {
+  display: block;
+  width: 100%;
+  padding: 0.9rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-0);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.option:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.option:disabled {
+  opacity: 0.5;
+}
+.option[data-recommended] {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--on-tint);
+}
+.option small {
+  display: block;
+  font-size: 0.85rem;
 }

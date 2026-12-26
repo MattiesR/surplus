@@ -248,6 +248,8 @@ export const api = {
     request<void>(referencePath(id, f.name, { task_id: f.task_id }), { method: "DELETE" }),
 
   runs: (projectId?: string) => request<Run[]>(`/api/runs${projectId ? `?project_id=${enc(projectId)}` : ""}`),
+  /** The runs of all projects, newest first; enough for the busiest week. */
+  recentRuns: () => request<Run[]>("/api/runs?limit=500"),
   run: (id: number) => request<RunDetail>(`/api/runs/${id}`),
   runLog: (id: number, after = 0) => request<RunLogEntry[]>(`/api/runs/${id}/log?after=${after}`),
   runDiff: (id: number) => request<{ text: string; truncated: boolean }>(`/api/runs/${id}/diff`),

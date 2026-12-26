@@ -12,6 +12,7 @@ import { InsightsPage } from "./pages/Insights";
 import { Projects } from "./pages/Projects";
 import { ReviewPage, ReviewRunPage, useReview } from "./pages/Review";
 import { appendRunLog, RunDetailPage } from "./pages/RunDetail";
+import { SettingsPage } from "./pages/Settings";
 
 const EVENTS = [
   "usage.updated",
@@ -118,13 +119,12 @@ function NavLink({ href, label, active, badge }: { href: string; label: string; 
   return (
     <Link
       href={href}
-      className="rounded-md px-2.5 py-1 text-sm"
+      className="nav-link"
       aria-current={active ? "page" : undefined}
-      style={active ? { background: "var(--surface-2)" } : { color: "var(--text-secondary)" }}
     >
       {label}
       {badge ? (
-        <span className="ml-1.5 rounded-full px-1.5 text-xs tabular-nums" style={{ background: "var(--surface-2)" }}>
+        <span className="ml-1.5 text-sm tabular-nums">
           {badge}
           <span className="sr-only"> open</span>
         </span>
@@ -153,6 +153,7 @@ export function App() {
       "g p": () => navigate("/projects"),
       "g i": () => navigate("/inbox"),
       "g n": () => navigate("/insights"),
+      "g s": () => navigate("/settings"),
       "n p": () => navigate("/projects/new"),
       "g a": () => setChatOpen((o) => !o),
     }),
@@ -205,6 +206,7 @@ export function App() {
   else if ((params = match("/runs/:id", path))) page = <RunDetailPage id={Number(params.id)} />;
   else if (match("/inbox", path)) page = <InboxPage />;
   else if (match("/insights", path)) page = <InsightsPage />;
+  else if (match("/settings", path)) page = <SettingsPage />;
   else if (match("/review", path)) page = <ReviewPage />;
   else if (reviewing) page = <ReviewRunPage key={reviewing.id} id={Number(reviewing.id)} />;
   else
@@ -217,49 +219,58 @@ export function App() {
   return (
     <div className="flex items-start">
       <div className="page mx-auto min-w-0 max-w-6xl flex-1 space-y-4 p-4 md:p-6">
-        <header className="flex flex-wrap items-center gap-3">
-          <Link href="/" className="text-xl font-semibold tracking-tight">
+        <header className="flex items-center gap-x-6 sm:pb-6">
+          <Link href="/" className="text-xl font-semibold">
             Surplus
           </Link>
-          <nav aria-label="Main" className="hidden gap-1 sm:flex">
-            <NavLink href="/review" label="Review" active={path.startsWith("/review")} badge={review.data?.runs.length} />
+          <nav aria-label="Main" className="mx-auto hidden gap-x-6 sm:flex">
             <NavLink href="/" label="Dashboard" active={path === "/"} />
-            <NavLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
+            <NavLink href="/review" label="Review" active={path.startsWith("/review")} badge={review.data?.runs.length} />
             <NavLink href="/inbox" label="Inbox" active={path === "/inbox"} badge={inbox.data?.length} />
+            <NavLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
             <NavLink href="/insights" label="Insights" active={path === "/insights"} />
           </nav>
-          <button
-            type="button"
-            className="btn ml-auto max-sm:hidden"
-            aria-expanded={chatOpen}
-            aria-controls="chat"
-            onClick={() => setChatOpen((o) => !o)}
-            title="Ask Claude about Surplus or a project (g a)"
-          >
-            Ask
-          </button>
-          <span className="text-xs muted max-sm:ml-auto" role="status" title="Shortcuts: g d · g p · g i · g n · n p · g a">
-            <span aria-hidden style={{ color: live ? "var(--status-good)" : "var(--status-warning)" }}>
-              ●
-            </span>{" "}
-            {live ? "live" : "reconnecting"}
-          </span>
+          <div className="flex items-center gap-x-5 max-sm:ml-auto">
+            <span className={live ? "sr-only" : "text-xs muted"} role="status">
+              {live ? (
+                "live"
+              ) : (
+                <>
+                  <span aria-hidden style={{ color: "var(--status-warning)" }}>
+                    ▲
+                  </span>{" "}
+                  reconnecting
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              className="nav-link nav-side"
+              aria-expanded={chatOpen}
+              aria-controls="chat"
+              onClick={() => setChatOpen((o) => !o)}
+              title="Ask Claude about Surplus or a project (g a)"
+            >
+              Ask
+            </button>
+            <Link href="/settings" className="nav-link nav-side" aria-current={path === "/settings" ? "page" : undefined}>
+              Settings
+            </Link>
+          </div>
         </header>
         <main>{page}</main>
         <footer className="pb-4 text-xs muted max-sm:hidden">
           Surplus {auth.data?.version} · shortcuts: <kbd>g d</kbd> dashboard · <kbd>g p</kbd> projects · <kbd>g i</kbd> inbox ·{" "}
-          <kbd>g n</kbd> insights · <kbd>n p</kbd> new project · <kbd>g a</kbd> ask
+          <kbd>g n</kbd> insights · <kbd>g s</kbd> settings · <kbd>n p</kbd> new project · <kbd>g a</kbd> ask
         </footer>
       </div>
       {/* A review has its own buttons there. */}
       {!reviewing && (
         <nav aria-label="Main" className="tabs">
-          <TabLink href="/review" label="Review" active={path === "/review"} badge={review.data?.runs.length} />
-          <TabLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
-          <button type="button" onClick={() => setChatOpen(true)}>
-            Ask
-          </button>
           <TabLink href="/" label="Dashboard" active={path === "/"} />
+          <TabLink href="/review" label="Review" active={path === "/review"} badge={review.data?.runs.length} />
+          <TabLink href="/inbox" label="Inbox" active={path === "/inbox"} badge={inbox.data?.length} />
+          <TabLink href="/projects" label="Projects" active={path.startsWith("/projects")} />
         </nav>
       )}
       {chatOpen ? (
