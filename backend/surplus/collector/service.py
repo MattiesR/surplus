@@ -153,7 +153,7 @@ CONTEXTUAL_STORE_EVERY = FORECAST_REFIT_EVERY
 FORECAST_RETENTION = timedelta(weeks=8)
 FORECAST_PRUNE_EVERY = timedelta(hours=24)
 # Backtest v1 against v2 (plan §6.2) once a day, for the buckets the plan uses.
-BACKTEST_EVERY = timedelta(hours=24)
+BACKTEST_EVERY = timedelta(hours=23)  # below MAX_BACKTEST_AGE, or v2 drops out until the new one is ready
 BACKTEST_BUCKETS = (FIVE_HOUR, SEVEN_DAY)
 # A backtest started by hand (dashboard) waits this long after the previous one: new data only arrives per
 # 15-minute slot, and each run refits v2 on 4 weeks of history (CPU only, never quota).

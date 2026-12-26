@@ -8,15 +8,18 @@ import os
 import sys
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 
 from surplus.api.app import create_app
 from surplus.api.auth import CSRF_COOKIE, CSRF_HEADER, load_or_create_token
-from surplus.chat.history import Answer, Question
+from surplus.chat.history import Answer, Question, fold_answer
 from surplus.chat.progress import (
     ProjectProgress,
     QuestionFact,
@@ -45,7 +48,7 @@ from surplus.chat.service import (
     chat_argv,
 )
 from surplus.chat.source import folder_problem, source_problem
-from surplus.chat.stream import ChatStreamState, handle_line
+from surplus.chat.stream import STOPPED_EARLY, ChatStreamState, handle_line
 from surplus.clock import FakeClock
 from surplus.config import Paths, Settings
 from surplus.db.models import RunRow
@@ -137,13 +140,23 @@ def test_error_result_without_text_becomes_an_error_event() -> None:
     assert events[1]["is_error"] is True
 
 
+def test_an_answer_that_broke_off_is_not_shown_as_complete() -> None:
+    said = {"type": "assistant", "message": {"id": "m", "content": [{"type": "text", "text": "Half an"}]}}
+    failed = {"type": "result", "subtype": "error_during_execution", "is_error": True}
+    for extra, message in (({}, STOPPED_EARLY), ({"errors": ["overloaded"]}, "overloaded")):
+        events = _events([json.dumps(said), json.dumps(failed | extra)])
+        answer = fold_answer(events)
+        assert (answer.text, answer.error) == ("Half an", message)
+
+
 def test_a_missing_session_is_told_apart_from_other_errors() -> None:
     record = dict(GONE)
     assert _events([json.dumps(record)]) == [{"type": "session_missing"}]
     del record["startup_failure_reason"]
     assert _events([json.dumps(record)]) == [{"type": "session_missing"}]
     record["errors"] = ["Something else"]
-    assert [e["type"] for e in _events([json.dumps(record)])] == ["done"]
+    events = _events([json.dumps(record)])
+    assert [e["type"] for e in events] == ["error", "done"] and events[0]["message"] == "Something else"
 
 
 # ---------------------------------------------------------------- the CLI invocation is read-only by construction
@@ -487,6 +500,26 @@ def test_chat_turn_streams_events_and_sends_state_on_stdin(make_client: MakeClie
     assert "How does pause work?" not in " ".join(rec["argv"])
     meta = (tmp_path / "projects" / "chart-maker" / ".surplus").resolve()
     assert f"--add-dir={meta}" in rec["argv"]
+
+
+def test_plan_and_pause_times_are_in_the_users_time_zone(make_client: MakeClient, tmp_path: Path) -> None:
+    client = make_client()
+    state = client.app.state  # type: ignore[attr-defined]
+    state.settings = replace(state.settings, timezone="Asia/Tokyo")  # UTC+9, no summer time
+    start = datetime(2026, 11, 28, 20, 0, tzinfo=UTC)
+    window = SimpleNamespace(
+        start=start, end=start + timedelta(hours=5), manual_p90=1, allocation=1, capacity=1, reason="r"
+    )
+    weekly = SimpleNamespace(free=1, manual_future=1, reserve=1, surplus=1, reasons=())
+    plan = SimpleNamespace(allowed_now=1, blocked_now=None, weekly=weekly, planned_weekly=1, windows=[window])
+    live = SimpleNamespace(plan=plan, confidence=None)
+    state.planner = SimpleNamespace(current=lambda agents_running=False: live)
+    assert client.post("/api/control/pause", json={"duration": "2h"}).status_code == 200
+    until = datetime.fromisoformat(client.get("/api/control").json()["paused_until"])
+    client.post("/api/chat", json={"message": "When?"})
+    stdin = (tmp_path / "rec" / "stdin").read_text()
+    assert "window Sun 05:00-10:00:" in stdin
+    assert f"paused until {until.astimezone(ZoneInfo('Asia/Tokyo')):%a %H:%M}" in stdin
 
 
 def test_a_question_about_a_project_brings_its_progress(make_client: MakeClient, tmp_path: Path) -> None:

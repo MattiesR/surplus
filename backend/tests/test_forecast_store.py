@@ -15,6 +15,7 @@ from surplus.api.auth import load_or_create_token
 from surplus.clock import FakeClock
 from surplus.collector.forecast_store import latest_backtest, stored_forecasts
 from surplus.collector.service import (
+    BACKTEST_EVERY,
     BACKTEST_MANUAL_COOLDOWN,
     FORECAST_RETENTION,
     FORECAST_STORE_HORIZON,
@@ -29,6 +30,7 @@ from surplus.domain.models import FIVE_HOUR, SEVEN_DAY
 from surplus.predictor.backtest import BACKTEST_WEEKS, V1, V1_STORED, V2, V2_STORED
 from surplus.predictor.baseline import SLOT, SlotBasis, SlotForecast, SlotObservation
 from surplus.predictor.contextual import BoostConfig
+from surplus.predictor.promotion import MAX_BACKTEST_AGE
 
 from conftest import T0
 
@@ -96,10 +98,13 @@ def test_backtest_job_stores_and_reports(
     assert live is not None and live.points == 20
     v1 = stored.score(V1)
     assert v1 is not None and v1.points > 0 and v1.p90_loss is not None
-    clock.advance(timedelta(hours=23))
+    clock.advance(BACKTEST_EVERY - timedelta(minutes=1))
     assert not collector.backtest_due()
-    clock.advance(timedelta(hours=1))
+    clock.advance(timedelta(minutes=1))
     assert collector.backtest_due()
+    assert (
+        timedelta(minutes=30) <= MAX_BACKTEST_AGE - BACKTEST_EVERY
+    )  # the old score counts until the new one
     with sm() as s:
         assert latest_backtest(s, "unknown") is None
 
@@ -165,7 +170,7 @@ def test_backtest_endpoint(paths: Paths, clock: FakeClock, monkeypatch: pytest.M
     assert [s["model"] for s in five["scores"]] == ["v1", "v2", "v1_stored"]
     v1 = five["scores"][0]
     assert v1["score"] == pytest.approx(v1["p50_loss"] + v1["p90_loss"]) and v1["description"]
-    assert body["next_run_at"] is not None and body["refresh_hours"] == 24
+    assert body["next_run_at"] is not None and body["refresh_hours"] == 23
 
 
 def test_backtest_by_hand_waits_for_the_cooldown_and_never_overlaps(

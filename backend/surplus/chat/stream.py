@@ -21,6 +21,7 @@ from typing import Any
 
 ChatEvent = dict[str, Any]
 MAX_TOOL_TEXT = 300
+STOPPED_EARLY = "Claude stopped with an error before this answer was complete. Ask again."
 SESSION_MISSING = "No conversation found with session ID"  # what the CLI says, in the result or on stderr
 
 
@@ -140,8 +141,11 @@ def handle_line(state: ChatStreamState, line: str | bytes) -> list[ChatEvent]:
         if state.is_error and _session_missing(rec):
             return [{"type": "session_missing"}]
         state.session_id = str(rec.get("session_id") or "") or state.session_id
-        if state.is_error and not state.has_text and rec.get("result"):
-            out.append({"type": "error", "message": str(rec["result"])[:1000]})
+        # Running out of turns has its own text (`history.OUT_OF_TURNS`).
+        if state.is_error and rec.get("subtype") != "error_max_turns":
+            errors = rec.get("errors")
+            why = rec.get("result") or "; ".join(map(str, errors if isinstance(errors, list) else []))
+            out.append({"type": "error", "message": str(why or STOPPED_EARLY)[:1000]})
         out.append(
             {
                 "type": "done",

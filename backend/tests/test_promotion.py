@@ -260,6 +260,21 @@ def test_promoted_v2_forecasts_the_near_term_and_frees_room(
     assert live.plan.windows[0].manual_p90 < v1_plan.windows[0].manual_p90
 
 
+def test_a_plan_that_runs_into_the_next_slot_keeps_v2(
+    sm: sessionmaker[Session], paths: Paths, clock: FakeClock
+) -> None:
+    class Slow(FakeV2):
+        def backtest(self, bucket: str) -> BacktestScore | None:
+            clock.advance(timedelta(seconds=2))
+            return super().backtest(bucket)
+
+    clock.advance(timedelta(minutes=14, seconds=59))
+    _readings(sm, clock)
+    _promote(sm)
+    live = _service(sm, paths, clock, Slow(clock, _score(now=clock.now()))).current()
+    assert [c.live for c in live.near_term] == [ForecastModel.V2, ForecastModel.V2]
+
+
 def test_promoted_v2_falls_back_to_v1_when_it_stops_winning(
     sm: sessionmaker[Session], paths: Paths, clock: FakeClock
 ) -> None:

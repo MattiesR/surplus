@@ -39,5 +39,5 @@ ADR 0029 built the promotion path behind the `ContextualForecaster` seam, but no
   shows it winning over the last 4 weeks. Every rule of ADR 0029 still applies on every plan: v2 only for
   the next 5 h, only while its backtest is fresh (≤ 24 h) and winning, otherwise v1 with the reason shown.
 - The backtest runs once a day and the gate wants it at most 24 h old. A late daily run can leave v2 held
-  for a short while. That is safe: the plan uses v1.
+  for a short while. That is safe: the plan uses v1. (2026-12-27: it now runs every 23 h, because "once a day" held v2 back every day.)
 - No runner, sandbox or chat code changed. The simulator does not use the live plan, so it is unaffected.
