@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — files from a run show in the dashboard (T-137) · 2026-12-26
+
+**Added**
+- A question shows its files in the Inbox and on the Review page. Files that belong to an option are shown with that option, next to the
+  other options (below each other on a phone), and you choose the option right there. Questions without files look the same as before.
+- The Review page and the run page show the files of the run under its summary. The run page also shows the files of its questions, so you
+  can still see them after you answered.
+- Images and HTML pages open full screen. Videos have controls and never start by themselves. A PDF opens in a new tab.
+- A file that is gone, for example because the run is older than 90 days, shows a short message.
+- API: `media` on the questions of `GET /api/inbox` and on the runs of `GET /api/review`.
+
+Restart Surplus to use it.
+
+**Known**
+- Agents are still told to ask their questions in text. Switching that on is a separate task (T-162).
+
 ## Unreleased — agents get the reference files (T-135) · 2026-12-26
 
 **Added**

@@ -40,3 +40,11 @@ it("says nothing about a run you did not work next to", async () => {
   await show({});
   expect(screen.queryByText(/going while you work/i)).toBeNull();
 });
+
+it("shows the files of the report and of its questions", async () => {
+  const media = [{ file: "a.png", caption: "The result", option: null }];
+  const questions = [{ id: "Q1", text: "Which?", options: ["A top"], recommended: null, media: [{ file: "b.png", caption: "A menu", option: "A top" }] }];
+  await show({ report: { summary: "Done.", done: [], not_done: [], tests: "pass", next_suggestions: [], media, questions } });
+  expect(screen.getByAltText("The result").getAttribute("src")).toBe("/api/runs/7/media/a.png");
+  expect(screen.getByAltText("A top: A menu").getAttribute("src")).toBe("/api/runs/7/media/b.png");
+});

@@ -14,7 +14,7 @@ from surplus.db.models import RunRow
 from surplus.projects import backlog as bl
 from surplus.projects import repo
 from surplus.projects.service import NotFoundError, ProjectService
-from surplus.runner.report import RunReport
+from surplus.runner.report import Media, RunReport
 from surplus.runner.service import MERGING, RunService, can_continue
 from surplus.runner.state import Rating, RunState, as_rating
 
@@ -48,6 +48,7 @@ class ReviewRunOut(BaseModel):
     summary: str
     done: list[str]
     not_done: list[str]
+    media: list[Media] = Field(description="Files for the run as a whole; a question's are in the Inbox")
     merging: bool = Field(description="You pressed Merge; an agent combines it with newer commits first")
     fix_run_id: int | None = Field(
         description="The run that is doing that now; empty while it waits its turn"
@@ -118,6 +119,7 @@ def get_review(request: Request) -> ReviewOut:
                 summary=rep.summary if rep else (row.error or "This run has no report."),
                 done=rep.done if rep else [],
                 not_done=rep.not_done if rep else [],
+                media=rep.media if rep else [],
                 merging=row.resolution == MERGING,
                 fix_run_id=fix.id if fix else None,
                 note=row.error if rep else None,

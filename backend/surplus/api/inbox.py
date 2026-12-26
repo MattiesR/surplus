@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from surplus.inbox import Inbox, InboxError, PendingQuestion
+from surplus.runner.report import Media
 
 router = APIRouter(prefix="/api", tags=["inbox"])
 
@@ -23,6 +24,7 @@ class QuestionOut(BaseModel):
     options: list[str]
     recommended: str | None
     asked_at: datetime
+    media: list[Media] = Field(description="Files that belong to the question, or to one of its options")
 
 
 class AnswerIn(BaseModel):
@@ -44,6 +46,7 @@ def _out(q: PendingQuestion) -> QuestionOut:
         options=list(q.options),
         recommended=q.recommended,
         asked_at=q.asked_at,
+        media=list(q.media),
     )
 
 
