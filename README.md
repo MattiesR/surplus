@@ -20,6 +20,8 @@ Testing the beta? Start with the [guide for testers](docs/beta.md).
   - Runs happen in a rootless Podman container with no access to your LAN, on a branch of their own, with a
     hard stop in % of the limit.
   - Agents never push or merge: you review the diff and merge or discard.
+- **Works from your examples.** Add screenshots, PDFs, videos and text files to a project or to one task, from the PC or your
+  phone, with a note on what each one is for. Agents can read them, so add nothing secret.
 - **Asks you.** Agents can ask questions. You answer them in the Inbox, and the answers go to the project's
   `decisions.md`.
 - **Explains itself.** The Ask panel is a read-only Claude chat about how Surplus works, what it is doing now and

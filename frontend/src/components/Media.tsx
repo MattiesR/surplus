@@ -20,22 +20,32 @@ function FullScreen({ label, onClose, children }: { label: string; onClose: () =
   );
 }
 
-function Missing({ file }: { file: string }) {
+const RUN_FILES = "Files of old runs are deleted after 90 days.";
+
+function Missing({ file, hint = RUN_FILES }: { file: string; hint?: string }) {
   return (
     <p className="break-words text-sm muted">
-      <span aria-hidden>▲</span> {file} is missing or cannot be shown. Files of old runs are deleted after 90 days.
+      <span aria-hidden>▲</span> {file} is missing or cannot be shown. {hint}
     </p>
   );
 }
 
-function Picture({ url, file, label }: { url: string; file: string; label: string }) {
+/** `hint`: what to say when the file cannot be shown, for files that are not from a run. */
+interface Shown {
+  url: string;
+  file: string;
+  label: string;
+  hint?: string;
+}
+
+export function Picture({ url, file, label, hint }: Shown) {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
-  if (failed) return <Missing file={file} />;
+  if (failed) return <Missing file={file} hint={hint} />;
   return (
     <>
       <button type="button" className="media-open" title="Open full screen" onClick={() => setOpen(true)}>
-        <img src={url} alt={label} onError={() => setFailed(true)} />
+        <img src={url} alt={label} loading="lazy" onError={() => setFailed(true)} />
       </button>
       {open && (
         <FullScreen label={label} onClose={() => setOpen(false)}>
@@ -46,9 +56,9 @@ function Picture({ url, file, label }: { url: string; file: string; label: strin
   );
 }
 
-function Video({ url, file, label }: { url: string; file: string; label: string }) {
+export function Video({ url, file, label, hint }: Shown) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <Missing file={file} />;
+  if (failed) return <Missing file={file} hint={hint} />;
   // Never `autoPlay`: a video must not make a sound before the user starts it.
   return <video src={url} controls playsInline preload="metadata" aria-label={label} onError={() => setFailed(true)} />;
 }
@@ -59,7 +69,7 @@ const Page = ({ url, label }: { url: string; label: string }) => (
 );
 
 /** A frame or a link does not tell when its file is gone, so ask first. */
-function PageOrDocument({ url, file, label }: { url: string; file: string; label: string }) {
+function PageOrDocument({ url, file, label }: Shown) {
   const [open, setOpen] = useState(false);
   const there = useQuery({ queryKey: ["media", url], queryFn: () => api.mediaExists(url), retry: false });
   if (there.data === false || (there.error && !there.data)) return <Missing file={file} />;

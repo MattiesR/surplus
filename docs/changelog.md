@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — reference files in the dashboard (T-136) · 2026-12-26
+
+**Added**
+- A project has a *References* tab for screenshots, PDFs, videos and text files that every agent run on it can read. It also shows the
+  files of its tasks, also of finished and deleted ones, and files in the folder that cannot be used, with the reason.
+- Each open task in the Backlog (To do and Proposals) has a *Files* button with the number of its files. It opens them under the task.
+- Add files with the file picker, by dropping them, or by pasting a screenshot anywhere on the page. On a phone, *Choose files* offers your
+  photo library and *Take a photo* opens the camera.
+- Each upload shows its progress and can be cancelled. A file that cannot be used is refused before it is sent. If an upload fails, you see why and
+  can try again. Uploads go on when you open another page of the dashboard; closing the browser tab stops them, after a warning.
+- Images show a thumbnail and open full screen, videos play in place, PDFs and text open in a new tab.
+- Each file has a note that tells agents what to use it for. Removing a file asks for confirmation first.
+- The last step of the *New project* wizard also takes files. They are sent when the project exists. If one fails, the project is still there and
+  the file waits on its *References* tab to be sent again.
+- API: `reference_limits` in `GET /api/system`.
+
+**Changed**
+- On a phone, the buttons of a task in the Backlog are below its text, which leaves more room for the text.
+
+**Fixed**
+- Two quick changes after each other in the Backlog no longer fail with "backlog.md changed on disk": the buttons wait for the first one.
+
+Restart Surplus to use it.
+
 ## Unreleased — agents can ask with a mockup, animation or presentation (T-162) · 2026-12-26
 
 **Changed**

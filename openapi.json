@@ -9295,6 +9295,10 @@
           "detail": {
             "type": "string",
             "title": "Detail"
+          },
+          "reference_limits": {
+            "$ref": "#/components/schemas/LimitsOut",
+            "description": "For choosing reference files before the project exists"
           }
         },
         "type": "object",

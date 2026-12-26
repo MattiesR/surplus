@@ -41,6 +41,9 @@ export type WeekUse = S["WeekUseOut"];
 export type AgentWork = S["WorkOut"];
 export type InboxQuestion = S["QuestionOut"];
 export type Media = S["Media"];
+export type Reference = S["ReferenceOut"];
+export type References = S["ReferencesOut"];
+export type ReferenceLimits = S["LimitsOut"];
 export type Backtest = S["BacktestOut"];
 export type ForecastContext = S["ForecastContextOut"];
 export type DayRange = S["DayRangeModel"];
@@ -89,8 +92,11 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   return res;
 }
 
-async function toApiError(res: Response): Promise<ApiError> {
-  const body = await res.json().catch(() => ({ detail: res.statusText }));
+const toApiError = async (res: Response): Promise<ApiError> =>
+  apiError(res.status, res.statusText, await res.json().catch(() => null));
+
+function apiError(status: number, statusText: string, json: any): ApiError {
+  const body = json && typeof json === "object" ? json : { detail: statusText };
   // FastAPI puts structured errors (e.g. run preflight problems) inside `detail`.
   const nested = body.detail && typeof body.detail === "object" && !Array.isArray(body.detail) ? body.detail : null;
   const problems: string[] = nested?.problems ?? body.problems ?? [];
@@ -98,8 +104,8 @@ async function toApiError(res: Response): Promise<ApiError> {
     ? body.detail.map((d: { msg?: string }) => d.msg).join("; ")
     : nested
       ? [String(nested.detail ?? "request failed"), ...problems].join(": ")
-      : String(body.detail ?? res.statusText);
-  return new ApiError(res.status, detail, body.line ?? null, body.current_hash ?? null, problems);
+      : String(body.detail ?? statusText);
+  return new ApiError(status, detail, body.line ?? null, body.current_hash ?? null, problems);
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -141,6 +147,52 @@ export async function streamChat(
     events.forEach(onEvent);
     if (done) return;
   }
+}
+
+const referencePath = (id: string, name: string | null, query: Record<string, string | null>): string => {
+  const given = Object.entries(query).filter((q): q is [string, string] => !!q[1]);
+  const search = given.map(([k, v]) => `${k}=${enc(v)}`).join("&");
+  return `/api/projects/${enc(id)}/references${name === null ? "" : `/${enc(name)}`}${search && `?${search}`}`;
+};
+
+/** Where a reference file can be seen. The time makes sure that a new file with an old name is not shown from memory. */
+export const referenceUrl = (id: string, f: Reference): string =>
+  referencePath(id, f.name, { task_id: f.task_id, v: f.modified_at });
+
+export interface ReferenceUpload {
+  projectId: string;
+  taskId: string | null; // null: for the whole project
+  file: File;
+  note: string;
+}
+
+/** Send one file. `fetch` cannot tell how far an upload is, so this uses XMLHttpRequest. */
+export function uploadReference(
+  { projectId, taskId, file, note }: ReferenceUpload,
+  onProgress: (sent: number) => void, // 0..1
+  signal: AbortSignal,
+): Promise<Reference> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", referencePath(projectId, null, { name: file.name, task_id: taskId, note }));
+    xhr.setRequestHeader("x-csrf-token", csrfToken());
+    xhr.setRequestHeader("content-type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && e.total > 0 && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let body: unknown = null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        // not from Surplus itself; the status says enough
+      }
+      if (xhr.status === 201 && body) resolve(body as Reference);
+      else reject(apiError(xhr.status, xhr.statusText || `error ${xhr.status}`, body));
+    };
+    xhr.onerror = () => reject(new Error("the connection to Surplus was lost"));
+    xhr.onabort = () => reject(new DOMException("cancelled", "AbortError"));
+    signal.addEventListener("abort", () => xhr.abort());
+    xhr.send(file);
+  });
 }
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -189,6 +241,11 @@ export const api = {
   assist: (name: string, description: string, goals: string[]) =>
     request<{ goals: GoalIn[] }>("/api/assist/acceptance", json("POST", { name, description, goals })),
   system: () => request<SystemInfo>("/api/system"),
+  references: (id: string) => request<References>(referencePath(id, null, {})),
+  noteReference: (id: string, f: Pick<Reference, "name" | "task_id">, note: string) =>
+    request<Reference>(referencePath(id, f.name, {}) + `/note${f.task_id ? `?task_id=${enc(f.task_id)}` : ""}`, json("PUT", { note })),
+  deleteReference: (id: string, f: Pick<Reference, "name" | "task_id">) =>
+    request<void>(referencePath(id, f.name, { task_id: f.task_id }), { method: "DELETE" }),
 
   runs: (projectId?: string) => request<Run[]>(`/api/runs${projectId ? `?project_id=${enc(projectId)}` : ""}`),
   run: (id: number) => request<RunDetail>(`/api/runs/${id}`),

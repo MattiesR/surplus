@@ -15,6 +15,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from surplus.api.references import LimitsOut, limits
 from surplus.projects import assist, repo
 from surplus.projects import backlog as bl
 from surplus.projects.registry import ProjectRegistry
@@ -223,6 +224,9 @@ class SystemOut(BaseModel):
     runner_image: bool
     token: bool = Field(default=False, description="A setup token is saved (its value is never exposed)")
     detail: str
+    reference_limits: LimitsOut = Field(
+        default_factory=limits, description="For choosing reference files before the project exists"
+    )
 
 
 # ---------------------------------------------------------------- helpers

@@ -186,6 +186,7 @@ Choose a small project that you know well and that has tests.
    of your project, so it should also install what the tests need. Without a test command you have no test result, and Surplus does not tick off finished tasks.
 3. Press *Create project*. The settings are plain text files in the `.surplus` folder of your project.
 4. On the *Backlog* tab, add one small task. Say in *Acceptance* how you will know that it is done.
+   If a screenshot says it better, add it with *Files* next to the task.
 5. Press *Run* next to the task. Surplus first checks everything and lists what is in the way. Agents see only committed work, so
    commit your own changes first.
 6. Press *Start run on T-001*. The page shows what the agent does. *Stop and report* ends the run early and keeps its work.

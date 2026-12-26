@@ -301,6 +301,61 @@ a {
   overflow: hidden;
   cursor: zoom-in;
 }
+/* Reference files (ADR 0057). */
+.file-drop {
+  padding: 1rem;
+  border: 1px dashed var(--text-secondary);
+  border-radius: 10px;
+}
+.file-drop[data-over] {
+  border-color: var(--focus);
+  background: var(--surface-2);
+}
+.touch-only {
+  display: none;
+}
+@media (pointer: coarse) {
+  .touch-only {
+    display: revert;
+  }
+  .mouse-only {
+    display: none;
+  }
+}
+.upload-progress {
+  flex: 1;
+  min-width: 0;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}
+.ref-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+}
+.ref-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.ref-view {
+  display: grid;
+  place-items: center;
+  height: 9rem;
+}
+.ref-view .media-open,
+.ref-view video {
+  height: 9rem;
+}
+.ref-view img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .media-option {
   display: flex;
   flex-direction: column;

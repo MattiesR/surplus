@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, type ProjectDetail, type Task } from "../api/client";
+import { api, ApiError, type ProjectDetail, type References, type Task } from "../api/client";
 import type { View } from "../lib/backlog";
 import { Backlog } from "./Backlog";
 
@@ -24,6 +24,16 @@ const PROJECT = {
   errors: [],
 } as unknown as ProjectDetail;
 
+const file = (name: string, task_id: string | null) => ({
+  name, task_id, media_type: "image/png", size: 10, modified_at: "2026-12-26T10:00:00Z", note: null,
+});
+const REFERENCES: References = {
+  files: [file("a.png", "T-001"), file("b.png", "T-001"), file("c.png", null), file("d.png", "T-002")],
+  unusable: [],
+  used_bytes: 40,
+  limits: { project_bytes: 1000, file_bytes: { ".png": 100 } },
+};
+
 let root: Root;
 let host: HTMLElement;
 
@@ -43,6 +53,7 @@ const labelled = (label: string) => host.querySelector<HTMLElement>(`[aria-label
 describe("Backlog", () => {
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.spyOn(api, "references").mockResolvedValue(REFERENCES);
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
   });
@@ -89,6 +100,38 @@ describe("Backlog", () => {
     await act(async () => accept?.click());
     expect(update).toHaveBeenLastCalledWith("demo", "T-003", { base_hash: "h1", proposed: false });
     await vi.waitFor(() => expect(status()).toBe("T-003 is now under To do."));
+  });
+
+  it("waits for the new file after a change, because the old hash would be refused", async () => {
+    vi.spyOn(api, "updateTask").mockResolvedValue({ hash: "h2" });
+    let arrive = () => {};
+    vi.spyOn(QueryClient.prototype, "invalidateQueries").mockImplementation((filters) =>
+      filters?.queryKey?.[0] === "project" ? new Promise<void>((done) => (arrive = done)) : Promise.resolve(),
+    );
+    await show("todo");
+    await act(async () => labelled("Mark T-001 done")?.click());
+    const remove = () => labelled("Delete T-004") as HTMLButtonElement;
+    expect(remove().disabled).toBe(true);
+    await act(async () => arrive());
+    await vi.waitFor(() => expect(remove().disabled).toBe(false));
+  });
+
+  it("counts the files of each open task, and shows those of one task at a time", async () => {
+    await show("todo");
+    await vi.waitFor(() => expect(labelled("Files for T-001: 2")).not.toBeNull());
+    const shown = () => [...host.querySelectorAll(".ref-card")].map((c) => c.getAttribute("aria-label"));
+    expect(shown()).toEqual([]);
+    await act(async () => labelled("Files for T-001: 2")?.click());
+    expect(shown()).toEqual(["a.png", "b.png"]);
+    expect(labelled("Add files for T-001")).not.toBeNull();
+    expect(host.querySelector<HTMLElement>("ol > li")!.draggable).toBe(false); // so that text in a note can be selected
+    await act(async () => labelled("Files for T-004: 0")?.click());
+    expect(shown()).toEqual([]);
+    expect(host.querySelectorAll(".file-drop")).toHaveLength(1);
+    await show("proposals");
+    expect(labelled("Files for T-003: 0")).not.toBeNull();
+    await show("done");
+    expect(host.querySelector('[aria-label^="Files for"]')).toBeNull();
   });
 
   describe("several proposals at once", () => {
