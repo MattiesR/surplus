@@ -40,7 +40,7 @@ def chat() -> None:
     if "tasks" in question.rpartition("</surplus_state>")[2]:
         answer = (
             "Here are two tasks.\n\n"
-            f"```surplus-tasks:{pid}\n- (P1, ~S) Read a CSV file — acceptance: a header row gives the names\n"
+            f"```surplus-tasks:{pid}\nDecided: Which separator? → A comma\n- (P1, ~S) Read a CSV file — acceptance: a header row gives the names\n"
             "- (P2) Export the chart as PNG\n```\n"
         )
     if "progress" in question.rpartition("</surplus_state>")[2]:

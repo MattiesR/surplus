@@ -103,21 +103,35 @@ export type Size = "S" | "M" | "L";
 export type NewTask = { title: string; priority: number; size: Size | null; acceptance: string | null; after: string[] };
 /** `n` is the task's place in its block, counted from 1: other drafts name it as "#n" in `after`. */
 export type DraftTask = NewTask & { n: number };
+/** Something the user settled while planning, stored with the tasks (ADR 0065). */
+export type Decided = { question: string; answer: string };
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 
 /**
  * The tasks in a surplus-tasks block (ADR 0039): backlog.md's own line, without an id. Checkbox, id and meta are
- * optional and indented lines continue the task above. Lines that are not a task are returned, never guessed at.
+ * optional and indented lines continue the one above. "Decided: question → answer" lines say what the user settled.
+ * Other lines are returned, never guessed at.
  */
-export function parseTasks(text: string): { tasks: DraftTask[]; unread: string[] } {
-  const entries: string[] = [];
+export function parseTasks(text: string): { tasks: DraftTask[]; decided: Decided[]; unread: string[] } {
+  const lines: string[] = [];
   const unread: string[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
-    if (line.startsWith("- ")) entries.push(line.slice(2));
-    else if (/^\s/.test(line) && entries.length) entries[entries.length - 1] += ` ${line}`;
+    if (/^(- |Decided:)/.test(line)) lines.push(line.replace(/^- /, ""));
+    else if (/^\s/.test(line) && lines.length) lines[lines.length - 1] += ` ${line}`;
     else unread.push(line);
+  }
+  const decided: Decided[] = [];
+  const entries: string[] = [];
+  for (const line of lines) {
+    if (!line.startsWith("Decided:")) {
+      entries.push(line);
+      continue;
+    }
+    const m = /^Decided: (.+?) (?:→|->) (.+)$/.exec(oneLine(line));
+    if (m) decided.push({ question: m[1]!, answer: m[2]! });
+    else unread.push(oneLine(line));
   }
   const tasks: DraftTask[] = [];
   for (const [i, entry] of entries.entries()) {
@@ -138,7 +152,7 @@ export function parseTasks(text: string): { tasks: DraftTask[]; unread: string[]
         after: [...new Set(m?.[3]?.split(", ") ?? [])],
       });
   }
-  return { tasks, unread };
+  return { tasks, decided, unread };
 }
 
 /** The backlog task with the same title, so that a draft that was already added is not added twice. */
@@ -207,6 +221,9 @@ export const SUGGESTIONS = [
   "Why is no automatic run starting?",
   "How does Surplus decide how much an agent may use right now?",
 ];
+
+/** Goes into the question box, for the user to finish. */
+export const PLAN_FEATURE = "Plan this feature with me: ";
 
 export const PROJECT_SUGGESTIONS = [
   "What is the progress so far?",

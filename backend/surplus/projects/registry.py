@@ -8,6 +8,7 @@ rescanning loses nothing except which outside folders were registered.
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -35,6 +36,7 @@ class IndexResult:
 class ProjectRegistry:
     def __init__(self, sm: sessionmaker[Session], root: Path, clock: Clock, bus: EventBus) -> None:
         self.sm, self.root, self.clock, self.bus = sm, root, clock, bus
+        self._indexing = threading.Lock()
 
     # ------------------------------------------------------------------ discovery
 
@@ -71,6 +73,11 @@ class ProjectRegistry:
     # ------------------------------------------------------------------ indexing
 
     def index(self, folder: Path, *, registered: bool | None = None) -> IndexResult | None:
+        """One at a time: the API and the file watcher see a new project at the same moment."""
+        with self._indexing:
+            return self._index(folder, registered)
+
+    def _index(self, folder: Path, registered: bool | None) -> IndexResult | None:
         folder = folder.resolve()
         if not repo.ProjectFiles(folder).exists():
             with self.sm.begin() as s:

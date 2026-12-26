@@ -60,7 +60,7 @@ describe("TaskDraft", () => {
     await show();
     expect(boxes().map((b) => [b.checked, b.disabled])).toEqual([[true, false], [true, false], [false, true]]);
     expect(host.textContent).toContain("In the backlog as T-001");
-    expect(host.textContent).toContain("Not a task line, so it will not be added:prose");
+    expect(host.textContent).toContain("Surplus cannot read this, so it will not be added:prose");
     expect(add).not.toHaveBeenCalled();
 
     await act(async () => boxes()[1]!.click());
@@ -70,7 +70,7 @@ describe("TaskDraft", () => {
     await settle();
     expect(add).toHaveBeenCalledExactlyOnceWith("demo", [
       { title: "Read a CSV", priority: 1, size: "S", acceptance: "names come from the header", after: [] },
-    ]);
+    ], []);
     expect(host.textContent).toContain("In the backlog as T-002");
     expect(button()?.disabled).toBe(true); // only the unticked one is left
   });
@@ -86,6 +86,23 @@ describe("TaskDraft", () => {
     await act(async () => boxes()[0]!.click());
     await act(async () => button()!.click());
     expect(add.mock.calls[0]![1].map((t) => t.after)).toEqual([[], ["#1"]]);
+  });
+
+  it("shows what the user decided and sends it with the tasks", async () => {
+    vi.spyOn(api, "project").mockResolvedValue(project([]));
+    const add = vi.spyOn(api, "addTasks").mockResolvedValue({ ids: ["T-001", "T-002"] });
+    await show(
+      true,
+      "Decided: Which files? → Only CSV,\n  no Excel\n- Decided: Old ones -> Keep\nDecided: no arrow\n- (P1) First\n- (P2, after #1) Second\n",
+    );
+    expect(host.querySelector("[aria-label=Decided]")?.textContent).toBe("Which files? Only CSV, no ExcelOld ones Keep");
+    expect(host.textContent).toContain("so it will not be added:Decided: no arrow");
+    await act(async () => button()!.click());
+    expect(add.mock.calls[0]![1].map((t) => [t.title, t.after])).toEqual([["First", []], ["Second", ["#1"]]]);
+    expect(add.mock.calls[0]![2]).toEqual([
+      { question: "Which files?", answer: "Only CSV, no Excel" },
+      { question: "Old ones", answer: "Keep" },
+    ]);
   });
 
   it("waits for the answer to finish", async () => {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -10,7 +10,7 @@ from typing import Literal
 from surplus import review
 from surplus.files import MissingError
 from surplus.projects import backlog as bl
-from surplus.projects import frontmatter, references, repo
+from surplus.projects import documents, frontmatter, references, repo
 from surplus.projects.registry import ProjectRegistry
 
 
@@ -233,10 +233,30 @@ class ProjectService:
 
         return self._edit_backlog(project_id, base_hash, fn)
 
-    def add_tasks(self, project_id: str, tasks: list[NewTask]) -> list[str]:
+    def add_decisions(
+        self, project_id: str, decided: Sequence[tuple[str, str]], ref: str, retries: int = 3
+    ) -> None:
+        """Append (question, answer) pairs to the newest decisions.md. `ref` ends their headings."""
+        files = repo.ProjectFiles(self.folder(project_id))
+        for _ in range(retries):  # the file may change between read and write (an editor, another answer)
+            text, current = files.read(repo.DocName.DECISIONS)
+            updated = text or documents.NEW_DECISIONS
+            for question, answer in decided:
+                updated = documents.append_decision(updated, self.registry.clock.now(), question, answer, ref)
+            try:
+                self.write_doc(project_id, repo.DocName.DECISIONS, updated, current)
+                return
+            except repo.ConflictError:
+                continue
+        raise repo.ConflictError(files.read(repo.DocName.DECISIONS)[1])
+
+    def add_tasks(
+        self, project_id: str, tasks: list[NewTask], decided: Sequence[tuple[str, str]] = ()
+    ) -> list[str]:
         """Add several tasks in one edit, all or none, and return their ids (help-chat drafts, ADR 0039).
 
         Adding overwrites nothing, so it goes on top of the newest backlog.md instead of needing a base hash.
+        What the user decided goes to decisions.md under their ids, so every run on them gets it (ADR 0065).
         """
         ids: list[str] = []
 
@@ -244,6 +264,8 @@ class ProjectService:
             ids[:] = [i.id for i in _append(doc, tasks)]
 
         self.edit_backlog_latest(project_id, fn)
+        if decided:
+            self.add_decisions(project_id, decided, ", ".join(ids))
         return ids
 
     def update_task(self, project_id: str, task_id: str, base_hash: str, **fields: object) -> str:

@@ -57,6 +57,9 @@ test("help chat: add drafted tasks to the backlog, once", async ({ page }) => {
   await page.goto("/projects/task-target");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   const chat = page.getByRole("region", { name: "Ask about Surplus" });
+  await chat.getByRole("button", { name: /Plan a whole feature/ }).click();
+  await expect(chat.getByLabel("Question")).toHaveValue("Plan this feature with me: ");
+  await expect(chat.getByLabel("Question")).toBeFocused();
   await chat.getByLabel("Question").fill("Suggest the next tasks");
   await chat.getByRole("button", { name: "Send" }).click(); // waits until the chat can send
 
@@ -66,6 +69,9 @@ test("help chat: add drafted tasks to the backlog, once", async ({ page }) => {
   await expect(chat.getByText("In the backlog as T-001")).toBeVisible();
   expect(backlog()).toContain("- [ ] T-001 (P1, ~S) Read a CSV file — acceptance: a header row gives the names\n");
   expect(backlog()).not.toContain("PNG");
+  expect(readFileSync(`${E2E}/projects/task-target/.surplus/decisions.md`, "utf8")).toMatch(
+    /· T-001\n\n\*\*Question:\*\* Which separator\?\n\*\*Answer:\*\* A comma\n/,
+  );
 
   await page.reload();
   await page.getByRole("button", { name: "Ask", exact: true }).click();

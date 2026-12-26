@@ -11,6 +11,7 @@ import {
   finishAnswer,
   linkKind,
   parseProposal,
+  PLAN_FEATURE,
   PROJECT_SUGGESTIONS,
   type ProposalKind,
   restartAnswer,
@@ -359,6 +360,10 @@ export function ChatPanel({ path, onClose }: { path: string; onClose: () => void
                 about={scope ? nameOf(scope) : null}
                 readsSource={!sourceProblem}
                 onAsk={busyId ? null : (q) => void ask(q)}
+                onPlan={() => {
+                  setDraft(PLAN_FEATURE);
+                  input.current?.focus(); // the user tapped, so the keyboard may open
+                }}
                 recent={
                   recent.length ? (
                     <ChatList chats={recent} currentId={openId} nameOf={nameOf} onOpen={show} />
@@ -466,11 +471,13 @@ function Welcome({
   about,
   readsSource,
   onAsk,
+  onPlan,
   recent,
 }: {
   about: string | null;
   readsSource: boolean;
   onAsk: ((question: string) => void) | null;
+  onPlan: () => void;
   recent: ReactNode;
 }) {
   return (
@@ -485,6 +492,13 @@ function Welcome({
         </p>
       </div>
       <ul className="space-y-1.5" aria-label="Suggestions">
+        {about ? (
+          <li>
+            <button type="button" className="btn w-full text-left text-xs" onClick={onPlan}>
+              Plan a whole feature: Claude asks its questions first, then drafts the tasks
+            </button>
+          </li>
+        ) : null}
         {(about ? PROJECT_SUGGESTIONS : SUGGESTIONS).map((s) => (
           <li key={s}>
             <button type="button" className="btn w-full text-left text-xs" onClick={() => onAsk?.(s)} disabled={!onAsk}>

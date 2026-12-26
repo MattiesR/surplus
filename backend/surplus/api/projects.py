@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 import structlog
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from surplus.api.references import LimitsOut, limits
 from surplus.projects import assist, repo
@@ -190,8 +190,17 @@ class TaskIn(NewTaskIn):
     base_hash: str
 
 
+class DecidedIn(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
 class TasksIn(BaseModel):
     tasks: list[NewTaskIn] = Field(min_length=1, max_length=50)
+    # Below `prompt.MAX_DECISIONS`, so that every run on these tasks gets all of them.
+    decided: list[DecidedIn] = Field(
+        default_factory=list, max_length=12, description="What the user decided for these tasks"
+    )
 
 
 class TasksAddedOut(BaseModel):
@@ -522,10 +531,10 @@ def add_tasks(project_id: str, body: TasksIn, request: Request) -> TasksAddedOut
         for t in body.tasks
     ]
     try:
-        ids = _svc(request).add_tasks(project_id, tasks)
+        ids = _svc(request).add_tasks(project_id, tasks, [(d.question, d.answer) for d in body.decided])
     except HANDLED as exc:
         return error_response(exc)
-    log.info("backlog.tasks_added", project=project_id, ids=ids)
+    log.info("backlog.tasks_added", project=project_id, ids=ids, decided=len(body.decided))
     return TasksAddedOut(ids=ids)
 
 

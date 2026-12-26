@@ -5797,6 +5797,28 @@
         ],
         "title": "DayRangeModel"
       },
+      "DecidedIn": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Answer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "DecidedIn"
+      },
       "DecisionOut": {
         "properties": {
           "heading": {
@@ -9806,6 +9828,15 @@
             "maxItems": 50,
             "minItems": 1,
             "title": "Tasks"
+          },
+          "decided": {
+            "items": {
+              "$ref": "#/components/schemas/DecidedIn"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Decided",
+            "description": "What the user decided for these tasks"
           }
         },
         "type": "object",

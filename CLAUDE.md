@@ -90,6 +90,8 @@ are merged. `make changelog` joins the files into it, on `main` only.
   It also reads the source of the one project the chat is about (ADR 0050, `chat/source.py`): `SECRET_NAMES` become deny rules for
   every readable folder. `test_chat_source.py` checks them with the real CLI against a scripted API on localhost (no quota).
   When the CLI no longer has a chat's session, the same turn starts a new one from the chat's stored messages (ADR 0041).
+- Planning a feature (ADR 0065): the chat asks all its questions first, then drafts tasks with `Decided: question → answer` lines.
+  `ProjectService.add_tasks` stores those in decisions.md under the new tasks' ids; `prompt.decision_lines` puts them first in those runs.
 - Feedback format (ADR 0051): `feedback_format` in project.md (`automatic`/`text_only`) picks the "Asking for feedback" rules in
   `rules.md.j2`. `prompt.MEDIA_DIR` is where visuals for a question go (`/media`); None would make agents ask in text whatever the setting.
 - Files from a run (ADR 0056): agents save them in `/media` and list them in the report; `runner/media.py` copies the listed ones to
