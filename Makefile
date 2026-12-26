@@ -6,7 +6,7 @@ export UV_LINK_MODE := copy
 UV := uv
 NPM := npm --prefix frontend
 
-.PHONY: install check lint fmt typecheck test test-backend test-frontend e2e build dev openapi redteam redteam-agent runner-image
+.PHONY: install check lint fmt typecheck test test-backend test-frontend e2e build dev openapi redteam redteam-agent runner-image changelog
 
 install:  ## Install backend + frontend dependencies
 	$(UV) sync
@@ -15,15 +15,16 @@ install:  ## Install backend + frontend dependencies
 check: lint typecheck test  ## Everything CI runs
 
 lint:
-	$(UV) run ruff check backend
-	$(UV) run ruff format --check backend
+	$(UV) run ruff check backend tools
+	$(UV) run ruff format --check backend tools
 
 fmt:
-	$(UV) run ruff format backend
-	$(UV) run ruff check --fix backend
+	$(UV) run ruff format backend tools
+	$(UV) run ruff check --fix backend tools
 
 typecheck:
 	$(UV) run mypy
+	$(UV) run mypy tools/changelog.py
 	$(NPM) run -s typecheck
 
 test: test-backend test-frontend
@@ -46,6 +47,9 @@ build: openapi  ## Build the SPA into backend/surplus/static (served by FastAPI)
 
 dev:  ## Backend on :8765 + Vite on :5173 (proxying /api)
 	$(UV) run surplus serve & $(NPM) run dev
+
+changelog:  ## Join docs/changelog.d/ into docs/changelog.md (on main, not in a task's branch)
+	$(UV) run python tools/changelog.py
 
 runner-image:  ## Build the agent container image (rootless Podman)
 	uv run surplus runner build
