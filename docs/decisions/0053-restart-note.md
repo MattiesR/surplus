@@ -25,4 +25,4 @@ Option 3 (`surplus/source.py`).
 - The note goes away after the restart, and also when the change is reverted.
 - A changed comment counts as a change too.
 - Hashing takes about 5 ms per status request.
-- A merge that only changes `frontend/` shows no note: it needs `make build`, not a restart. Nothing in the dashboard says so yet.
+- A merge that only changes `frontend/` shows no note: it needs `make build`, not a restart. ADR 0056 adds a note for that.

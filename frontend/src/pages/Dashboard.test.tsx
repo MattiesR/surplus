@@ -38,12 +38,13 @@ describe("Dashboard banner", () => {
   });
 });
 
-describe("Restart note", () => {
-  it("shows what the status API says about the running code", async () => {
-    const status = { buckets: [], sources: [], resets_fresh: true, week_split: null, restart: { service: true, active_runs: 0 } };
+describe("Restart and build notes", () => {
+  it("show what the status API says about the running code and the built pages", async () => {
+    const status = { buckets: [], sources: [], resets_fresh: true, week_split: null, restart: { service: true, active_runs: 0 }, rebuild: { install: false } };
     vi.spyOn(api, "status").mockResolvedValue(status as unknown as Status);
     show(null);
     expect(await screen.findByRole("region", { name: /Restart Surplus/ })).toBeTruthy();
+    expect(screen.getByRole("region", { name: /Build the dashboard/ })).toBeTruthy();
   });
 });
 
