@@ -164,6 +164,13 @@ class Dispatcher:
             for run_id in kept_going(activity, active, decision.stops):
                 self.runs.mark_kept_going(run_id, activity.last_seen)
         self._check_breakers()
+        if self.status.tripped:  # a project the user set active again needs nothing from them
+            paused = {
+                r.id
+                for r in self.projects.registry.rows(include_missing=False)
+                if r.status == repo.ProjectStatus.PAUSED.value
+            }
+            self.status.tripped = [p for p in self.status.tripped if p in paused]
         started: RunRow | None = None
         if not decision.auto_start or allowed is None:
             self._waiting = None  # nothing could start anyway: the agents do not wait on the user

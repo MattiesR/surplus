@@ -8,6 +8,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fixtures.fake_runtime import FakeRuntime, init, limits, report_block, result, text, tool
@@ -184,7 +185,9 @@ async def test_happy_path(env: Env) -> None:
     kinds = [e["kind"] for e in env.svc.log_entries(run.id)]
     assert {"system", "text", "tool", "limit", "result", "surplus"} <= set(kinds)
     seqs = [e["seq"] for e in env.svc.log_entries(run.id)]
-    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
+    await env.svc.discard(run.id)  # also what is logged after the run gets its own number
+    after = [e["seq"] for e in env.svc.log_entries(run.id)]
+    assert len(after) > len(seqs) and after == sorted(set(after))
     # Stream readings were stored as authoritative readings.
     with env.sm() as s:
         assert (
@@ -375,6 +378,14 @@ def test_preflight_needs_token_and_commits(env: Env, tmp_path: Path) -> None:
     assert any("setup-token" in p for p in env.svc.preflight("demo", "T-001").problems)
     (env.folder / "README.md").write_text("changed\n")
     assert any("uncommitted" in w for w in env.svc.preflight("demo", "T-001").warnings)
+
+
+def test_no_run_starts_on_an_almost_full_disk(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    for free_gb, starts in ((4.9, False), (5.0, True)):
+        usage = SimpleNamespace(free=int(free_gb * 1e9))
+        monkeypatch.setattr("surplus.runner.service.shutil.disk_usage", lambda path, u=usage: u)
+        problems = env.svc.preflight("demo", "T-001").problems
+        assert (problems == []) is starts and ("disk is almost full" in " ".join(problems)) is not starts
 
 
 async def test_start_refuses_when_preflight_fails(env: Env) -> None:
