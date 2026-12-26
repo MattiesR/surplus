@@ -102,6 +102,27 @@ test("run panel runs a preflight and refuses to start when something is missing"
   await expect(panel.getByRole("button", { name: "Start run on T-002" })).toBeDisabled();
 });
 
+test("a task can wait for another one, chosen in the backlog", async ({ page }) => {
+  await page.goto(`/auth?token=${token()}`);
+  const file = `${E2E}/projects/chart-maker/.surplus/backlog.md`;
+  appendFileSync(file, "- [ ] T-050 (P2, ~S) Draw the axes\n- [ ] T-051 (P2) After the axes are merged: draw a legend\n");
+  await page.goto("/projects/chart-maker/backlog");
+  const row = page.getByRole("listitem").filter({ hasText: "draw a legend" });
+  await expect(row.getByText("The title suggests that this waits for other work.")).toBeVisible();
+  await row.getByRole("button", { name: "Choose what T-051 waits for" }).click();
+  await row.getByLabel("Add a task that T-051 waits for").selectOption("T-050");
+  await expect(row.getByText("Waits for T-050 (not done yet)")).toBeVisible();
+  await expect(row.getByText("The title suggests")).toHaveCount(0);
+  expect(readFileSync(file, "utf8")).toContain("- [ ] T-051 (P2, after T-050) After the axes are merged: draw a legend\n");
+  await page.getByLabel("New task").fill("Colour the legend");
+  await page.getByRole("button", { name: "Choose what it waits for" }).click();
+  await page.getByLabel("Add a task it waits for").selectOption("T-051");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("Waits for T-051 (not done yet)")).toBeVisible();
+  await page.getByLabel("Mark T-050 done").click();
+  await expect(row.getByText("After T-050 (done)")).toBeVisible();
+});
+
 test("a broken backlog line is reported with its line number", async ({ page }) => {
   await page.goto(`/auth?token=${token()}`);
   await page.goto("/projects/chart-maker/backlog");

@@ -283,7 +283,7 @@ def parse(text: str) -> Backlog:
         m = _ITEM_RE.match(raw)
         if (not m and _AFTER_RE.match(raw)) or (m and "after" in m.group("flags").split(", ")):
             raise BacklogError(
-                lineno, "write what a task waits for last between the brackets: '(P2, ~S, after T-001, T-002)'"
+                lineno, "what a task waits for comes last between the brackets: '(P2, after T-001, T-002)'"
             )
         if not m:
             raise BacklogError(

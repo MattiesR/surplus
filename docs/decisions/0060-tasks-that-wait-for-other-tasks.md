@@ -25,6 +25,7 @@ this, but the user has to set and remove it by hand.
 
 ## Consequences
 - Discarding a run leaves its task ticked off, as before. A task that depends on it can then start; untick the first one to prevent that.
-- Titles are never interpreted. The Backlog tab only points out open tasks whose title says "After … merged" and that have no dependency.
+- Titles are never interpreted. The Backlog tab only points out open tasks without a dependency whose
+  title starts like "After … is merged" or "After …: ".
 - Dependencies work within one project only.
 - No database change: `backlog.md` stays the only place where dependencies are stored.

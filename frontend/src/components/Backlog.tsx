@@ -332,14 +332,14 @@ function TaskRow(props: {
         <WaitsFor task={t} />
         {titleSaysAfter(t) && (
           <p className="mt-0.5 text-xs muted">
-            <span aria-hidden>▲ </span>The title says that this waits for other work. Surplus only waits for tasks you choose with “After”.
+            <span aria-hidden>▲ </span>The title suggests that this waits for other work. Surplus only waits for tasks you choose with “After”.
           </p>
         )}
         {t.acceptance && <p className="mt-0.5 text-xs muted">Acceptance: {t.acceptance}</p>}
         {t.notes.length > 0 && <pre className="mt-1 whitespace-pre-wrap text-xs muted">{t.notes.join("\n")}</pre>}
         {props.runPanel}
       </div>
-      <div className="flex basis-full justify-end gap-1 sm:shrink-0 sm:basis-auto">
+      <div className="flex basis-full flex-wrap justify-end gap-1 sm:shrink-0 sm:basis-auto">
         {runnable && (
           <button
             className="btn"
@@ -392,7 +392,7 @@ function TaskRow(props: {
           ✕
         </button>
       </div>
-      {props.afterPanel && <div className="basis-full">{props.afterPanel}</div>}
+      {props.afterPanel && <div className="min-w-0 basis-full">{props.afterPanel}</div>}
       {props.filesPanel && <div className="basis-full">{props.filesPanel}</div>}
     </li>
   );
@@ -412,6 +412,7 @@ function AddTask({
   const [size, setSize] = useState<(typeof SIZES)[number]>("");
   const [acceptance, setAcceptance] = useState("");
   const [after, setAfter] = useState<string[]>([]);
+  const [choosing, setChoosing] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -419,6 +420,7 @@ function AddTask({
     setTitle("");
     setAcceptance("");
     setAfter([]);
+    setChoosing(false);
   };
   return (
     <form className="card flex flex-wrap items-end gap-2 p-3" onSubmit={submit} aria-label="Add a task">
@@ -450,11 +452,23 @@ function AddTask({
         Acceptance (optional)
         <input className="field mt-1" value={acceptance} onChange={(e) => setAcceptance(e.target.value)} placeholder="How do we know it is done?" />
       </label>
-      {tasks.length > 0 && (
-        <div className="flex basis-full flex-col gap-1 text-xs muted">
-          Start only after (optional)
+      {choosing && (
+        <div className="order-last flex min-w-0 basis-full flex-col gap-1 text-xs muted">
+          Automatic runs start it only when these tasks are done and their runs are merged:
           <DependencyPicker tasks={tasks} taskId={null} value={after} onChange={setAfter} disabled={disabled} />
         </div>
+      )}
+      {tasks.length > 0 && (
+        <button
+          className="btn"
+          type="button"
+          onClick={() => setChoosing(!choosing)}
+          aria-expanded={choosing}
+          aria-label="Choose what it waits for"
+          title="Choose the tasks that must be done first"
+        >
+          After{after.length > 0 ? ` (${after.length})` : ""}
+        </button>
       )}
       <button className="btn" type="submit" disabled={disabled || !title.trim()}>
         Add

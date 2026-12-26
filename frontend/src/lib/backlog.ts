@@ -41,7 +41,7 @@ export function canWaitFor(tasks: Task[], id: string | null): Task[] {
   return tasks.filter((t) => !circle.has(t.id));
 }
 
-/** A title such as "After T-133 is merged: …" says that the task waits, but Surplus only looks at `after`. */
+/** A title such as "After T-133 is merged, …" or "After the page exists: …" says that the task waits, but Surplus only looks at `after`. */
 export function titleSaysAfter(task: Pick<Task, "title" | "done" | "after">): boolean {
-  return !task.done && task.after.length === 0 && /^(once|when|after)\b.*\bmerged\b/i.test(task.title);
+  return !task.done && task.after.length === 0 && /^after\b.*(\bmerged\b|: )/i.test(task.title);
 }

@@ -51,7 +51,7 @@ export function DependencyPicker(props: {
         className="field min-w-0 max-w-full text-sm"
         value=""
         disabled={disabled || groups.length === 0}
-        aria-label={taskId ? `Add a task that ${taskId} waits for` : "Add a task that the new task waits for"}
+        aria-label={taskId ? `Add a task that ${taskId} waits for` : "Add a task it waits for"}
         onChange={(e) => e.target.value && props.onChange([...value, e.target.value])}
       >
         <option value="">{groups.length === 0 ? "No task to wait for" : value.length ? "And after…" : "Choose a task…"}</option>

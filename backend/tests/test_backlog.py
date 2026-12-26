@@ -126,9 +126,9 @@ def test_after_is_parsed_and_round_trips() -> None:
             2,
             "in a circle: T-002 → T-004 → T-003 → T-002",
         ),
-        (["(P1) a", "(P1, after T-001, blocked) b"], 2, "last between the brackets"),
-        (["(P1) a", "(P1, after T-1) b"], 2, "last between the brackets"),
-        (["(P1) a", "(P1, after) b"], 2, "last between the brackets"),
+        (["(P1) a", "(P1, after T-001, blocked) b"], 2, "comes last between the brackets"),
+        (["(P1) a", "(P1, after T-1) b"], 2, "comes last between the brackets"),
+        (["(P1) a", "(P1, after) b"], 2, "comes last between the brackets"),
     ],
 )
 def test_impossible_dependencies_are_errors_with_their_line(lines: list[str], line: int, msg: str) -> None:

@@ -54,6 +54,8 @@ describe("dependencies", () => {
   it("notices a title that says it waits, until the dependency is set", () => {
     const t = { ...task("T-009"), title: "After the file storage is merged: show the files" };
     expect(titleSaysAfter(t)).toBe(true);
+    expect(titleSaysAfter({ ...t, title: "After the dashboard shows run media: tell agents" })).toBe(true);
+    expect(titleSaysAfter({ ...t, title: "After a reset, ask for the time" })).toBe(false);
     expect(titleSaysAfter({ ...t, after: ["T-001"] })).toBe(false);
     expect(titleSaysAfter({ ...t, done: true })).toBe(false);
     expect(titleSaysAfter({ ...t, title: "Show the look after a merge" })).toBe(false);
